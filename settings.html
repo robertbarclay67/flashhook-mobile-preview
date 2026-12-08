@@ -9,7 +9,7 @@
   <h3>AI Director routing</h3>
   <p>Choose how Flash-Hook selects generation providers. Locked Key Data Points and Preserve Everything Else always take priority.</p>
   <label for="providerMode">Video engine</label>
-  <select id="providerMode"><option value="auto">AI Director chooses automatically</option><option value="pixverse">PixVerse</option><option value="runway">Runway</option><option value="openart">OpenArt</option><option value="musiclab">MusicLab (manual handoff)</option><option value="future">Future / other provider</option></select>
+  <select id="providerMode"><option value="auto">AI Director chooses automatically</option><option value="pixverse">PixVerse</option><option value="runway">Runway</option><option value="openart">OpenArt</option><option value="musiclab">MusicLab (manual handoff)</option><option value="videoexpress">VideoExpress.ai (manual handoff)</option><option value="future">Future / other provider</option></select>
   <label for="providerPriority">Routing priority</label>
   <select id="providerPriority"><option value="consistency">Consistency first</option><option value="quality">Quality first</option><option value="cost">Cost / free first</option><option value="speed">Speed first</option></select>
   <label for="freePreference">Free preference</label>
@@ -19,6 +19,7 @@
     <div class="ai-card"><div class="ai-card-head"><h3>Runway</h3><span class="badge">Trial / Paid</span></div><div class="provider-note">Best fit for surgical edits and Preserve Everything Else workflows.</div></div>
     <div class="ai-card"><div class="ai-card-head"><h3>OpenArt</h3><span class="badge">Trial / Connector</span></div><div class="provider-note">Useful for storyboard-heavy workflows and persistent characters/worlds.</div></div>
     <div class="ai-card"><div class="ai-card-head"><h3>MusicLab</h3><span class="badge">Manual handoff</span></div><div class="provider-note">Music/video workflow available as a handoff until a supported API is verified.</div></div>
+    <div class="ai-card"><div class="ai-card-head"><h3>VideoExpress.ai</h3><span class="badge">Paid / Manual handoff</span></div><div class="ai-tags"><span class="ai-tag">Text to video</span><span class="ai-tag">Image to video</span><span class="ai-tag">Character consistency</span><span class="ai-tag">Lip-sync</span><span class="ai-tag">Background editing</span><span class="ai-tag">Timeline editor</span></div><div class="provider-note">Strong fit for Creator, Venture, Comedy, and Music workflows. Flash-Hook can prepare the production package and hand it off until a supported public API is verified.</div></div>
     <div class="ai-card"><div class="ai-card-head"><h3>One More Shot</h3><span class="badge">Benchmark</span></div><div class="provider-note">Music-video benchmark until a supported developer integration is verified.</div></div>
   </div>
   <p id="providerStatus" class="provider-note"></p>
