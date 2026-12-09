@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlashHook · Local AI Manager</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<header><a href="/" class="brand">⚡ FlashHook</a><span>LOCAL BRIDGE <b>v0.1</b></span></header>
+<main>
+  <div class="intro"><p class="eyebrow">YOUR HARDWARE. YOUR AI.</p><h1>Local AI Manager</h1><p>Shape an idea with Qwen. Review it. Then let Shapecast build it.</p><div class="pills"><span>Loopback only</span><span>No cloud fallback</span><span>Approval required</span></div></div>
+  <p id="notice" role="status" aria-live="polite">Connecting to the local bridge…</p>
+  <section id="unlockPanel"><h2>Unlock this session</h2><p>Use the passphrase you created in the launch window. Credentials and drafts stay out of browser storage.</p><form id="unlockForm"><label for="passphrase">Bridge session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock manager</button></form></section>
+  <div id="manager" hidden>
+    <div class="toolbar"><p>Local processing · 127.0.0.1</p><button id="refresh" type="button" class="secondary">Check engines</button><button id="lock" type="button" class="secondary">Lock manager</button></div>
+    <div class="engines">
+      <section><div class="cardhead"><h2>Qwen</h2><span id="qwenBadge" class="badge">Unchecked</span></div><p class="address">Ollama · 127.0.0.1:11434 · qwen3:4b</p><p id="qwenState">Check engines to verify the installed model.</p><p class="muted">Drafting loads the local model. No model download starts automatically.</p></section>
+      <section><div class="cardhead"><h2>Shapecast</h2><span id="shapeBadge" class="badge">Unchecked</span></div><p class="address">127.0.0.1:47607 · expected install 0.3.31</p><p id="shapeState">Enter a token to check the installed API.</p><form id="tokenForm"><label for="token">Bearer token · this bridge run only</label><input id="token" type="password" autocomplete="off" maxlength="4096" spellcheck="false"><div class="actions"><button>Use session token</button><button id="forget" type="button" class="secondary">Forget token</button></div></form></section>
+    </div>
+    <div class="workspace">
+      <section><p class="eyebrow">01 · DEVELOP YOUR IDEA</p><h2>Draft with Qwen</h2><form id="draftForm"><label for="brief">What do you want to make?</label><textarea id="brief" rows="5" maxlength="8000" placeholder="A small stylized lighthouse, weathered copper roof, rounded proportions…" required></textarea><button id="draftButton" disabled>Create prompt draft</button></form><label for="draft">Creative prompt · editable</label><textarea id="draft" rows="8" maxlength="16000" placeholder="Your local Qwen draft will appear here."></textarea><button id="useDraft" type="button" class="secondary" disabled>Put draft in request’s prompt field</button><p class="muted">This only fills a declared top-level string field named “prompt”. For other schemas, copy the draft into the correct field yourself.</p></section>
+      <section><p class="eyebrow">02 · CHECK THE REAL CONTRACT</p><h2>Prepare a generation</h2><p id="generationState">Submission is disabled until the live schema is validated.</p><details><summary>Installed request schema</summary><pre id="schema">No validated schema.</pre></details><label for="payload">Shapecast request · JSON</label><textarea id="payload" rows="13" spellcheck="false">{}</textarea><p class="muted">Fill the required fields using the installed schema above. The bridge does not invent generation settings.</p><button id="prepare" type="button" disabled>Validate and review request</button></section>
+    </div>
+    <section id="reviewPanel" hidden><p class="eyebrow">03 · YOUR APPROVAL</p><h2>Review the exact request</h2><p id="destination"></p><p>Approval expires in five minutes. A changed request, changed schema, or changed token requires a fresh review.</p><pre id="reviewPayload"></pre><label class="check"><input id="approval" type="checkbox"> I approve this exact request and the use of my local hardware.</label><div class="actions"><button id="generate" type="button" disabled>Approve and generate once</button><button id="cancelReview" type="button" class="secondary">Cancel review</button></div></section>
+    <section><h2>Generation status</h2><p id="jobState">No generation has been submitted in this view.</p><button id="checkJob" type="button" class="secondary" hidden>Check submitted job</button><p id="assetState" class="muted">Use Shapecast to view and export assets. Automatic asset retrieval is not enabled in v0.1.</p></section>
+  </div>
+  <footer>FlashHook Local Bridge · Keep the launch window open. Locking closes browser access; forgetting the token removes the provider credential from this bridge run. Stop the bridge to clear all sessions.</footer>
+</main>
+</body></html>
