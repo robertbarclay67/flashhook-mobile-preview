@@ -87,3 +87,9 @@ My AI Cloud describes customer-owned hardware and compatible local engines, alon
 Settings routing selectors remain browser-local preference previews and explicitly do not connect engines, send generation requests or enforce privacy. Consumer subscriptions may not include API access. Local AI does not guarantee copyright or zero total cost.
 
 Release verification: JavaScript syntax checks, internal-link/ID checks, and desktop/mobile browser review of the homepage, 3D capture mode and settings. No paid or local AI generation is enabled by this content update. No private assets, credentials or private network addresses are included. Roll back the single website update commit if regressions appear.
+## Workshop and AI setup refinement
+
+Workshops now show different paths and browser-local direction/draft worksheets. Capture precedes planning, then composition, writing, validation or design. Music and Creator retain video finishing; Comedy focuses on rehearsal; Venture uses validation notes and pitch practice; 3D shows design and review briefs without camera/video tools. Video storyboarding is optional where relevant. Workshop drafts use `flashhook-workshop-drafts-v1`, save only on explicit request and do not sync. Download brief exports a plain-text creator-authored worksheet. These tools do not generate or validate a 3D model or prove a business assumption.
+
+Settings adds the three AI pillars with radio choices, plus Hybrid. Project Privacy & AI Processing follows the reference layout with Private, Hybrid / ask before sharing, Free Cloud First and Unrestricted Provider Selection. All settings are explicitly draft-only and unenforced. Local project names can be selected for separate drafts. Preferences use `flashhook-ai-setup-drafts-v1` and do not connect to the AI bridge, change account sync or collect credentials.
+

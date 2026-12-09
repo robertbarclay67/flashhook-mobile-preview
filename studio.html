@@ -149,7 +149,7 @@
 @media(max-width:560px){.phase2-row{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="sequencer.css">
+<link rel="stylesheet" href="sequencer.css"><link rel="stylesheet" href="workshops.css">
 <link rel="manifest" href="manifest.webmanifest">
 </head>
 <body>
@@ -409,7 +409,7 @@
         }
       }
     } catch { $('colorStatus').textContent = 'Saved categories are unavailable for this visit.'; }
-    let colors = {...defaults}, studio = new URLSearchParams(location.search).get('studio') === '3d' ? 'studio3d' : 'music', ideas = [];
+    let colors = {...defaults}, studio = ({music:'music',comedy:'comedy',creator:'creator',venture:'venture','3d':'studio3d'})[new URLSearchParams(location.search).get('studio')] || 'music', ideas = [];
     let ideasReadable = true;
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
@@ -472,6 +472,7 @@
         $(category+'Color').value = colors[category];
         $(category+'Sample').style.backgroundColor = palette[colors[category]][1];
       }
+      if(window.FH_WORKSHOPS) window.FH_WORKSHOPS.apply(studio);
     }
     function saveColors(message) {
       try { localStorage.setItem(themeKey,JSON.stringify(colors)); $('colorStatus').textContent = message + ' Saved in this browser.'; }
@@ -784,7 +785,7 @@ Do it to it`,
     }catch{}
 
   </script>
-<script src="sequencer.js"></script><script src="projects.js"></script><script src="imports.js"></script><script src="recorder.js"></script><script src="auth-config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0"></script><script src="pool-sync.js"></script>
+<script src="sequencer.js"></script><script src="workshops.js"></script><script src="projects.js"></script><script src="imports.js"></script><script src="recorder.js"></script><script src="auth-config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0"></script><script src="pool-sync.js"></script>
 </body>
 </html>
 
