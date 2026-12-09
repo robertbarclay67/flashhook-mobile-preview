@@ -164,6 +164,7 @@
   
 <main>
   <div class="eyebrow" id="mode" aria-live="polite">MUSIC STUDIO</div><p id="studioDescription">Hooks, lyrics, and musical ideas.</p>
+<section class="panel" id="studio3dScope" aria-labelledby="studio3dTitle" hidden style="border-color:#ffad66"><h2 id="studio3dTitle">3D Studio <small style="color:#ffad66">Under development</small></h2><p>Catch a character, prop, model, or collectible idea now with the shared capture tools and Idea Pool.</p><p>Planned production tools cover STL/3MF workflows, game characters and props, rigging, and animation. 3D generation and export are not active here.</p><p><a href="settings.html#myAiCloud" style="color:#cefc76">Explore My AI Cloud, under development</a></p></section>
   <h1>Catch that spark.</h1><p>Capture the idea before it disappears. Develop it when you're ready.</p>
   <div class="notice">Follow the steps or jump straight to the tool you need. Ideas save locally; sign in and enable Idea Pool sync to share them across devices.</div>
 
@@ -393,12 +394,12 @@
     const storageKey = 'flashhook-public-preview-ideas-v1';
     const themeKey = 'flashhook-public-preview-colors-v1';
     // Curated light accents keep text, focus rings and dark button labels readable.
-    const palette = {lime:['Electric lime','#cefc76'],purple:['Purple','#d6b8ff'],sky:['Sky blue','#8edbff'],coral:['Coral','#ffad99'],gold:['Gold','#ffdc80'],pink:['Pink','#ffb8df'],mint:['Mint','#89ebca']};
+    const palette = {lime:['Electric lime','#cefc76'],purple:['Purple','#d6b8ff'],sky:['Sky blue','#8edbff'],coral:['Coral','#ffad99'],gold:['Gold','#ffdc80'],pink:['Pink','#ffb8df'],mint:['Mint','#89ebca'],orange:['Orange','#ffad66']};
     const categoryKey = 'flashhook-public-preview-categories-v1';
-    const defaults = {music:'lime',comedy:'purple',creator:'sky',venture:'gold'};
-    const categories = [{id:'music',name:'Music'},{id:'comedy',name:'Comedy'},{id:'creator',name:'Creator'},{id:'venture',name:'Venture'}];
+    const defaults = {music:'lime',comedy:'purple',creator:'sky',venture:'gold',studio3d:'orange'};
+    const categories = [{id:'music',name:'Music'},{id:'comedy',name:'Comedy'},{id:'creator',name:'Creator'},{id:'venture',name:'Venture'},{id:'studio3d',name:'3D Studio'}];
     const builtInCount = categories.length;
-    const studioDescriptions = {music:'Hooks, lyrics, and musical ideas.',comedy:'Bits, jokes, and comedy ideas.',creator:'Social media, influencer content, and YouTube tutorials.',venture:'Business ideas, pitches, and new ventures.'};
+    const studioDescriptions = {music:'Hooks, lyrics, and musical ideas.',comedy:'Bits, jokes, and comedy ideas.',creator:'Social media, influencer content, and YouTube tutorials.',venture:'Business ideas, pitches, and new ventures.',studio3d:'Capture characters, props, and model ideas. 3D production tools are under development.'};
     try {
       const saved = JSON.parse(localStorage.getItem(categoryKey) || '[]');
       if (Array.isArray(saved)) for (const item of saved.slice(0,20)) {
@@ -408,7 +409,7 @@
         }
       }
     } catch { $('colorStatus').textContent = 'Saved categories are unavailable for this visit.'; }
-    let colors = {...defaults}, studio = 'music', ideas = [];
+    let colors = {...defaults}, studio = new URLSearchParams(location.search).get('studio') === '3d' ? 'studio3d' : 'music', ideas = [];
     let ideasReadable = true;
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
@@ -424,7 +425,8 @@
     function applyTheme() {
       if ($('sequencerSection')) { $('sequencerSection').hidden = studio !== 'music'; document.dispatchEvent(new CustomEvent('flashhook:studio',{detail:studio})); }
       document.documentElement.style.setProperty('--accent',palette[colors[studio]][1]);
-      $('mode').textContent = categories.find(c => c.id === studio).name.toUpperCase() + ' STUDIO';
+      $('mode').textContent = studio === 'studio3d' ? '3D STUDIO · IDEA CAPTURE' : categories.find(c => c.id === studio).name.toUpperCase() + ' STUDIO';
+      $('studio3dScope').hidden = studio !== 'studio3d';
       $('studioDescription').textContent = studioDescriptions[studio] || 'Capture and develop ideas for this category.';
       $('hook').textContent = studio === 'music' ? "✎ I've got a hook" : studio === 'comedy' ? "✎ I've got a bit" : "✎ I've got an idea";
       if ($('step2Desc')) {
@@ -432,7 +434,8 @@
           music:'Shape the song with beat, lyrics, and musical structure before planning visuals.',
           comedy:'Develop the bit, beats, callbacks, and timing before planning the performance.',
           creator:'Structure the tutorial, reel, or content idea before planning shots.',
-          venture:'Shape the pitch, commercial, or explainer before planning scenes.'
+          venture:'Shape the pitch, commercial, or explainer before planning scenes.',
+          studio3d:'Describe your model, character, or prop. The tools below capture and plan the idea; they do not generate 3D assets.'
         };
         $('step2Desc').textContent=buildCopy[studio]||'Shape the idea with the tools for this studio.';
       }
@@ -455,7 +458,7 @@
           creator:{eyebrow:'CREATOR • AI DIRECTOR™',title:'Concept to Scenes',intro:'Turn a tutorial, reel, short, or YouTube idea into ordered shots and AI-video instructions.',label:'Tutorial, content idea, or rough script',placeholder:'Hook: show the problem\nStep 1: demonstrate...\nStep 2: compare...\nCTA: show final result'},
           venture:{eyebrow:'VENTURE • AI DIRECTOR™',title:'Pitch to Scenes',intro:'Turn a product, pitch, or explainer idea into a clear visual story and AI-video instructions.',label:'Pitch, product concept, or explainer outline',placeholder:'Problem: ...\nSolution: ...\nDemo: ...\nProof: ...\nCTA: ...'}
         };
-        const c=configs[studio]||configs.creator;
+        const c=studio==='studio3d'?{eyebrow:'3D STUDIO · CONCEPT PLANNING',title:'Plan the 3D concept',intro:'Capture appearance, scale, purpose, and continuity notes. This shared planning tool does not generate a model or animation.',label:'Character, prop, or model concept',placeholder:'Asset: ...\nPurpose: print / game / animation\nScale: ...\nMaterials and details: ...'}:configs[studio]||configs.creator;
         $('storyboardEyebrow').textContent=c.eyebrow;
         $('storyboardTitle').textContent=c.title;
         $('storyboardIntro').textContent=c.intro;
@@ -484,7 +487,7 @@
         const select = document.createElement('select'); select.id = category+'Color'; select.setAttribute('aria-describedby','colorHelp');
         field.append(label,select); $('colorFields').append(field);
       }
-      if (!$(category)) { const button=document.createElement('button');button.id=category;button.className='pill';button.textContent=info.name;button.setAttribute('aria-pressed','false');$('studioButtons').append(button); }
+      if (!$(category)) { const button=document.createElement('button');button.id=category;button.className='pill';button.textContent=category==='studio3d'?'3D Studio · Preview':info.name;button.setAttribute('aria-pressed','false');$('studioButtons').append(button); }
       for (const [value,[name]] of Object.entries(palette)) {
         const option = document.createElement('option'); option.value = value; option.textContent = name;
         $(category+'Color').append(option);
@@ -784,4 +787,5 @@ Do it to it`,
 <script src="sequencer.js"></script><script src="projects.js"></script><script src="imports.js"></script><script src="recorder.js"></script><script src="auth-config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0"></script><script src="pool-sync.js"></script>
 </body>
 </html>
+
 

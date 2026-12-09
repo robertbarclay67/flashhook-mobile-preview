@@ -75,3 +75,15 @@ Users explicitly choose Sync this device to upload that device's ideas, recordin
 Verification: owner read and cross-account denial tested with a temporary database transaction rolled back afterward; RLS enabled; anonymous reads denied; private bucket verified; file limit 25 MB; body update denied and project update allowed. Eight local behavior tests cover canceled microphone permission, countdown timing, stop-on-hidden, sync opt-in, verified ownership, safe upload failure, and account-switch races. Actual browser tests passed document/photo import, local Capture-to-app idea sharing, project dropdowns at row end and assignment persistence after reload. A physical phone-to-PC round trip and real microphone recording require the user's device check.
 
 Rollback: revert the capture/sync frontend release if local capture, imports or assignments regress. Keep private storage and local databases intact; do not drop user data. Disabling sync from the UI is reversible and does not delete account copies. Checkout stays disabled.
+
+
+
+## December 8, 2026: capture-first product evolution
+
+The existing Flash-Hook identity, hero, capture tools, accounts, pricing and storage keys are retained. The homepage adds an orange 3D Studio entry, three complementary AI options, and the founding-values marketing message. 3D Studio offers shared idea capture and concept planning only. Generation, STL/3MF workflows, rigging and animation remain under development.
+
+My AI Cloud describes customer-owned hardware and compatible local engines, alongside free and paid cloud options. Hybrid routing, private-only mode, project/asset privacy controls and provider rights profiles are proposals, not enforced settings. Existing optional account sync remains separate from local processing. Independent user-reported engine API success is not evidence of an end-to-end bridge test.
+
+Settings routing selectors remain browser-local preference previews and explicitly do not connect engines, send generation requests or enforce privacy. Consumer subscriptions may not include API access. Local AI does not guarantee copyright or zero total cost.
+
+Release verification: JavaScript syntax checks, internal-link/ID checks, and desktop/mobile browser review of the homepage, 3D capture mode and settings. No paid or local AI generation is enabled by this content update. No private assets, credentials or private network addresses are included. Roll back the single website update commit if regressions appear.
