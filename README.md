@@ -93,3 +93,13 @@ Workshops now show different paths and browser-local direction/draft worksheets.
 
 Settings adds the three AI pillars with radio choices, plus Hybrid. Project Privacy & AI Processing follows the reference layout with Private, Hybrid / ask before sharing, Free Cloud First and Unrestricted Provider Selection. All settings are explicitly draft-only and unenforced. Local project names can be selected for separate drafts. Preferences use `flashhook-ai-setup-drafts-v1` and do not connect to the AI bridge, change account sync or collect credentials.
 
+
+## 3D Studio workshop plan: Buildings & Spaces
+
+3D Studio now offers General 3D brief plus Buildings & Spaces, Props & Objects, Characters & Animation, and Prepare to Print. These are available browser-local planning worksheets; model import, generation, print checks, rigging, animation, and STL/3MF production remain under development on the public website. Capture remains the first step, followed by Plan, Design, Review and Organize.
+
+Buildings & Spaces records source measurements and units, scale, overall dimensions, floor plan / walls / openings / roof, components and removable floors, and the source CAD revision. Keep dimension-sensitive CAD geometry as the source of truth. Plan7Architect Pro is an external tool candidate with vendor-documented STL/OBJ/3DS export. Compatibility testing is pending; no API, embedding rights, 3MF exchange, direct integration or successful Flash-Hook model import is asserted. An STL export is not a printability guarantee.
+
+Proposed external-tool workflow: Capture a sketch or idea → Plan dimensions → Design in CAD → Export → Import into Flash-Hook when supported → Check and prepare in a modeling/slicing tool. Printing checks include scale, thin walls, disconnected parts, mesh integrity and assembly fit.
+
+Existing general drafts retain the studio3d key within flashhook-workshop-drafts-v1. New profiles use studio3d-buildings, studio3d-props, studio3d-characters and studio3d-print, preserving separate fields and checklists. Save remains explicit; switching retains in-memory drafts, and downloaded briefs include the selected profile's limits. Direct entry: studio.html?studio=3d&workshop=buildings.
