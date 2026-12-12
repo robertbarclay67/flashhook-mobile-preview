@@ -1,0 +1,595 @@
+{
+  "syntheticOnly": true,
+  "controlledAdmissionNotIntegrated": true,
+  "gpuBound": [
+    {
+      "scenario": "1 combined",
+      "nodes": 1,
+      "qwen": 1,
+      "gpu": 1,
+      "repeats": 3,
+      "completedPerRun": [
+        8,
+        8,
+        8
+      ],
+      "medianBatchSeconds": 12.0472594999992,
+      "minBatchSeconds": 11.948811500000375,
+      "maxBatchSeconds": 12.094182700000601,
+      "medianP95WorkflowSeconds": 11.890527963638306,
+      "medianThroughputPerMinute": 39.84308630523248,
+      "medianPlanningSeconds": 0.9228588000005402,
+      "medianStartupSeconds": 0.18235790000107954,
+      "generationPosts": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "2 split",
+      "nodes": 2,
+      "qwen": 1,
+      "gpu": 1,
+      "repeats": 3,
+      "completedPerRun": [
+        8,
+        8,
+        8
+      ],
+      "medianBatchSeconds": 12.038580899999943,
+      "minBatchSeconds": 12.021893600000112,
+      "maxBatchSeconds": 12.064523300001383,
+      "medianP95WorkflowSeconds": 11.890501737594604,
+      "medianThroughputPerMinute": 39.87180914321905,
+      "medianPlanningSeconds": 0.9279986000001372,
+      "medianStartupSeconds": 0.35603360000095563,
+      "generationPosts": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "3: more Qwen",
+      "nodes": 3,
+      "qwen": 2,
+      "gpu": 1,
+      "repeats": 3,
+      "completedPerRun": [
+        8,
+        8,
+        8
+      ],
+      "medianBatchSeconds": 12.135730300000432,
+      "minBatchSeconds": 12.090475400000287,
+      "maxBatchSeconds": 12.15922800000044,
+      "medianP95WorkflowSeconds": 11.97189998626709,
+      "medianThroughputPerMinute": 39.552625852272186,
+      "medianPlanningSeconds": 0.9386654999998427,
+      "medianStartupSeconds": 0.578960000000734,
+      "generationPosts": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "3: more GPU",
+      "nodes": 3,
+      "qwen": 1,
+      "gpu": 2,
+      "repeats": 3,
+      "completedPerRun": [
+        8,
+        8,
+        8
+      ],
+      "medianBatchSeconds": 6.826963000001342,
+      "minBatchSeconds": 6.751577600000019,
+      "maxBatchSeconds": 6.892919699999766,
+      "medianP95WorkflowSeconds": 6.6192193031311035,
+      "medianThroughputPerMinute": 70.30944799318608,
+      "medianPlanningSeconds": 0.9527205000013055,
+      "medianStartupSeconds": 0.561721199999738,
+      "generationPosts": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "4 balanced",
+      "nodes": 4,
+      "qwen": 2,
+      "gpu": 2,
+      "repeats": 3,
+      "completedPerRun": [
+        8,
+        8,
+        8
+      ],
+      "medianBatchSeconds": 6.803381299998364,
+      "minBatchSeconds": 6.765605999999025,
+      "maxBatchSeconds": 6.823770599999989,
+      "medianP95WorkflowSeconds": 6.601934909820557,
+      "medianThroughputPerMinute": 70.55315273893518,
+      "medianPlanningSeconds": 0.9572658999986743,
+      "medianStartupSeconds": 0.7440189999997529,
+      "generationPosts": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "6 GPU-heavy",
+      "nodes": 6,
+      "qwen": 2,
+      "gpu": 4,
+      "repeats": 3,
+      "completedPerRun": [
+        8,
+        8,
+        8
+      ],
+      "medianBatchSeconds": 4.176285200001075,
+      "minBatchSeconds": 4.141106700000819,
+      "maxBatchSeconds": 4.177447699999902,
+      "medianP95WorkflowSeconds": 4.048158645629883,
+      "medianThroughputPerMinute": 114.93467926948007,
+      "medianPlanningSeconds": 0.9715104000006249,
+      "medianStartupSeconds": 1.2894802999999229,
+      "generationPosts": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "8 balanced",
+      "nodes": 8,
+      "qwen": 4,
+      "gpu": 4,
+      "repeats": 3,
+      "completedPerRun": [
+        8,
+        8,
+        8
+      ],
+      "medianBatchSeconds": 4.185568999999305,
+      "minBatchSeconds": 3.7648037999988446,
+      "maxBatchSeconds": 4.2041472000000795,
+      "medianP95WorkflowSeconds": 4.006675958633423,
+      "medianThroughputPerMinute": 114.6797484404342,
+      "medianPlanningSeconds": 0.9356262000001152,
+      "medianStartupSeconds": 1.4700880000000325,
+      "generationPosts": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "12 GPU-heavy",
+      "nodes": 12,
+      "qwen": 4,
+      "gpu": 8,
+      "repeats": 3,
+      "completedPerRun": [
+        8,
+        8,
+        8
+      ],
+      "medianBatchSeconds": 2.6190341000001354,
+      "minBatchSeconds": 2.587965200000326,
+      "maxBatchSeconds": 3.2691375000013068,
+      "medianP95WorkflowSeconds": 2.575444459915161,
+      "medianThroughputPerMinute": 183.27367329809687,
+      "medianPlanningSeconds": 0.9021814000006998,
+      "medianStartupSeconds": 2.4926094000002195,
+      "generationPosts": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "16 balanced",
+      "nodes": 16,
+      "qwen": 8,
+      "gpu": 8,
+      "repeats": 3,
+      "completedPerRun": [
+        8,
+        8,
+        8
+      ],
+      "medianBatchSeconds": 3.2253659999987576,
+      "minBatchSeconds": 3.223081500000262,
+      "maxBatchSeconds": 3.2875144999998156,
+      "medianP95WorkflowSeconds": 3.0465359687805176,
+      "medianThroughputPerMinute": 148.8203199265401,
+      "medianPlanningSeconds": 0.9888987000013003,
+      "medianStartupSeconds": 3.17744280000079,
+      "generationPosts": [
+        8,
+        8,
+        8
+      ]
+    }
+  ],
+  "qwenBound": [
+    {
+      "scenario": "3: more GPU",
+      "nodes": 3,
+      "qwen": 1,
+      "gpu": 2,
+      "repeats": 2,
+      "completedPerRun": [
+        8,
+        8
+      ],
+      "medianBatchSeconds": 9.058230749999893,
+      "minBatchSeconds": 9.031077300000106,
+      "maxBatchSeconds": 9.08538419999968,
+      "medianP95WorkflowSeconds": 8.886125206947327,
+      "medianThroughputPerMinute": 52.99095668186439,
+      "medianPlanningSeconds": 0.9763351499996133,
+      "medianStartupSeconds": 0.5467965999996522,
+      "generationPosts": [
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "4 balanced",
+      "nodes": 4,
+      "qwen": 2,
+      "gpu": 2,
+      "repeats": 2,
+      "completedPerRun": [
+        8,
+        8
+      ],
+      "medianBatchSeconds": 5.226798499999859,
+      "minBatchSeconds": 5.193433099999311,
+      "maxBatchSeconds": 5.260163900000407,
+      "medianP95WorkflowSeconds": 5.065841913223267,
+      "medianThroughputPerMinute": 91.83816068407316,
+      "medianPlanningSeconds": 0.9597361500000261,
+      "medianStartupSeconds": 0.8060348000008162,
+      "generationPosts": [
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "6 GPU-heavy",
+      "nodes": 6,
+      "qwen": 2,
+      "gpu": 4,
+      "repeats": 2,
+      "completedPerRun": [
+        8,
+        8
+      ],
+      "medianBatchSeconds": 5.2146761500007415,
+      "minBatchSeconds": 5.186706700000286,
+      "maxBatchSeconds": 5.242645600001197,
+      "medianP95WorkflowSeconds": 5.0710225105285645,
+      "medianThroughputPerMinute": 92.05055028171137,
+      "medianPlanningSeconds": 0.9668260500002361,
+      "medianStartupSeconds": 1.0983709499996621,
+      "generationPosts": [
+        8,
+        8
+      ]
+    },
+    {
+      "scenario": "8 balanced",
+      "nodes": 8,
+      "qwen": 4,
+      "gpu": 4,
+      "repeats": 2,
+      "completedPerRun": [
+        8,
+        8
+      ],
+      "medianBatchSeconds": 3.429798799999844,
+      "minBatchSeconds": 3.4293297000003804,
+      "maxBatchSeconds": 3.4302678999993077,
+      "medianP95WorkflowSeconds": 3.213500142097473,
+      "medianThroughputPerMinute": 139.9499028861878,
+      "medianPlanningSeconds": 0.9627898999997342,
+      "medianStartupSeconds": 1.4674372999998013,
+      "generationPosts": [
+        8,
+        8
+      ]
+    }
+  ],
+  "burst": [
+    {
+      "scenario": "2 split",
+      "nodes": 2,
+      "completed": 1,
+      "needsAttention": 7,
+      "generationPosts": 1,
+      "clientErrors": [
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        }
+      ]
+    },
+    {
+      "scenario": "4 balanced",
+      "nodes": 4,
+      "completed": 2,
+      "needsAttention": 6,
+      "generationPosts": 2,
+      "clientErrors": [
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        }
+      ]
+    },
+    {
+      "scenario": "8 balanced",
+      "nodes": 8,
+      "completed": 4,
+      "needsAttention": 4,
+      "generationPosts": 4,
+      "clientErrors": [
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_2",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_2",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_3",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_3",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        }
+      ]
+    },
+    {
+      "scenario": "16 balanced",
+      "nodes": 16,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "clientErrors": []
+    }
+  ],
+  "resilience": [
+    {
+      "scenario": "disconnect",
+      "passed": true,
+      "state": "completed",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "completed"
+    },
+    {
+      "scenario": "worker-restart",
+      "passed": true,
+      "state": "completed",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "completed"
+    },
+    {
+      "scenario": "coordinator-restart",
+      "passed": true,
+      "state": "completed",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "completed"
+    },
+    {
+      "scenario": "lost-submit-response",
+      "passed": true,
+      "state": "needs_attention",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "uncertain"
+    }
+  ],
+  "scalingBatches": 39,
+  "syntheticProjects": 316
+}

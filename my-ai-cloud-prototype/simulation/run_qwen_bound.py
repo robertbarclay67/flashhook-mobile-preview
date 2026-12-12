@@ -1,0 +1,26 @@
+"""Second workload: writing is slower than GPU work; same production modules."""
+import argparse
+import json
+from pathlib import Path
+from run_scaling import run_case, TOPOLOGIES
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--output', type=Path, required=True)
+    args = p.parse_args()
+    args.output.mkdir(parents=True, exist_ok=False)
+    args.workflows, args.plan, args.write, args.gpu, args.rtt = 8, .06, .9, .3, .03
+    records = []
+    for index in (3, 4, 5, 6):
+        for repeat in range(2):
+            result = run_case(args.output / f'qwen-bound-{index}-{repeat}', *TOPOLOGIES[index], 'controlled', args, repeat)
+            records.append(result)
+            print(json.dumps({k: result[k] for k in ('scenario', 'repeat', 'nodes', 'completed', 'batchSeconds')}), flush=True)
+    result = {'syntheticOnly': True, 'simulationInputs': {'planSeconds': args.plan, 'writeSeconds': args.write,
+        'gpuSeconds': args.gpu, 'adapterRoundtripSeconds': args.rtt, 'workflowsPerBatch': 8}, 'runs': records}
+    (args.output / 'results.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+    print('QWEN-BOUND SIMULATION COMPLETE', flush=True)
+
+
+if __name__ == '__main__': main()
