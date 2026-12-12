@@ -22,7 +22,7 @@ function render() {
   $('detail').hidden = !w;
   $('workflowList').replaceChildren();
   for (const item of snapshot.workflows) {
-    const b = button(item.brief.slice(0, 80), () => { selected = item.id; reviewing = null; dirty = false; $('payload').value = '{}'; $('schema').textContent = 'Not checked in this view.'; render(); }, item.id === selected);
+    const b = button(item.brief.slice(0, 80), () => { selected = item.id; reviewing = null; dirty = false; $('payload').value = JSON.stringify(item.requestSettings || {}, null, 2); $('schema').textContent = 'Not checked in this view.'; render(); }, item.id === selected);
     const state = document.createElement('small'); state.textContent = item.state.replaceAll('_', ' '); b.append(state); $('workflowList').append(b);
   }
   if (!snapshot.workflows.length) $('workflowList').textContent = 'No projects yet.';
@@ -37,12 +37,18 @@ function render() {
     $(prefix + 'Timing').textContent = 'Started ' + formatTime(task.started) + (task.finished ? ' · finished ' + formatTime(task.finished) : '');
   }
   $('assetDiagnostic').textContent = w.tasks.asset.diagnostic || 'Waiting for validation and explicit approval.';
+  const reservation = snapshot.reservations?.find(item => item.workflowId === w.id);
+  $('assetQueue').textContent = w.resumeRequired ? 'Queued settings restored. Review again in this session to resume.' :
+    w.tasks.asset.queuePosition ? 'Queue position ' + w.tasks.asset.queuePosition + ' on the selected GPU worker.' :
+    reservation ? 'GPU slot reserved for this project · ' + reservation.phase.replaceAll('_', ' ') : '';
   $('assetJob').textContent = w.tasks.asset.jobId ? 'Job ' + w.tasks.asset.jobId : '';
   $('writingTask').textContent = w.plan?.writingTask || '';
   $('writingOutput').textContent = w.tasks.writing.output || w.tasks.writing.diagnostic || 'Writing starts after approval; it does not wait for the GPU job to finish.';
   $('reconcile').disabled = !w.dispatchId;
-  $('preparePanel').hidden = !['awaiting_review', 'awaiting_approval', 'preparing'].includes(w.state);
-  $('prepare').disabled = w.state === 'preparing';
+  const waiting = ['queued_for_capacity', 'preparing'].includes(w.state);
+  $('preparePanel').hidden = !['awaiting_review', 'awaiting_approval', 'preparing', 'queued_for_capacity', 'queued'].includes(w.state);
+  $('prepare').disabled = waiting || w.state === 'queued';
+  $('payload').disabled = waiting || w.state === 'queued';
   const review = w.review && !w.review.otherSession ? w.review : null;
   $('reviewPanel').hidden = !review;
   if (review) {
@@ -66,7 +72,8 @@ async function refresh() {
       }
       populated = true;
     }
-    if (!selected && snapshot.workflows.length) selected = snapshot.workflows[0].id;
+    if (!selected && snapshot.workflows.length) { selected = snapshot.workflows[0].id; $('payload').value = JSON.stringify(snapshot.workflows[0].requestSettings || {}, null, 2); }
+    if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
   } finally { polling = false; }
 }
@@ -92,12 +99,12 @@ $('projectForm').addEventListener('submit', event => { event.preventDefault(); a
 }); });
 $('getSchema').addEventListener('click', () => attempt(async () => { say('Reading the selected worker’s installed contract…'); const result = await api('/api/cloud/schema', { workflowId: selected }); $('schema').textContent = JSON.stringify(result.schema, null, 2); say('Live schema received. Use only its supported settings.'); }));
 $('payload').addEventListener('input', () => { dirty = true; $('approval').checked = false; $('start').disabled = true; });
-$('prepare').addEventListener('click', () => attempt(async () => { const payload = JSON.parse($('payload').value); await api('/api/cloud/prepare', { workflowId: selected, payload }); $('approval').checked = false; await refresh(); say('Validating the exact request on the selected worker…'); }));
+$('prepare').addEventListener('click', () => attempt(async () => { const payload = JSON.parse($('payload').value); await api('/api/cloud/prepare', { workflowId: selected, payload }); $('approval').checked = false; await refresh(); say('Request queued. Validation and review will appear when this worker has a free GPU slot.'); }));
 $('approval').addEventListener('change', render);
 $('start').addEventListener('click', () => attempt(async () => {
   const w = snapshot.workflows.find(item => item.id === selected); if (!w?.review || dirty || !$('approval').checked) return;
   $('start').disabled = true; await api('/api/cloud/start', { workflowId: selected, reviewId: w.review.id, approved: true });
-  $('approval').checked = false; await refresh(); say('Both tasks dispatched independently. Watch each lane for progress or a required action.');
+  $('approval').checked = false; await refresh(); say('Both tasks approved and queued. Watch each lane for dispatch, progress or a required action.');
 }));
 $('reconcile').addEventListener('click', () => attempt(async () => { await api('/api/cloud/reconcile', { workflowId: selected }); say('Checking the worker’s existing dispatch record. No generation is being resubmitted.'); }));
 $('cancel').addEventListener('click', () => attempt(async () => { await api('/api/cloud/cancel', { workflowId: selected }); await refresh(); }));

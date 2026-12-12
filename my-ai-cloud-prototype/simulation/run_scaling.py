@@ -12,7 +12,7 @@ import time
 
 APP = Path(__file__).resolve().parents[1] / 'my-ai-cloud'
 sys.path.insert(0, str(APP))
-from common import Problem, PROTOCOL, canonical, strict_json
+from common import Problem, WorkerRefusal, PROTOCOL, canonical, strict_json
 from coordinator import Coordinator, Store
 
 TOPOLOGIES = [
@@ -60,6 +60,9 @@ class ProcessClient:
         reply = self.exchange(dict(data, operation=operation, protocol=PROTOCOL, nodeId=self.spec['id']))
         if 'error' in reply:
             self.errors.append({'operation': operation, 'status': reply.get('status'), 'message': reply['error']})
+            if (reply.get('notSubmitted') is True and reply.get('refusal') in WorkerRefusal.CODES
+                    and reply.get('protocol') == PROTOCOL and reply.get('nodeId') == self.spec['id']):
+                raise WorkerRefusal(reply['error'], reply['refusal'], reply.get('status', 409))
             raise Problem(reply.get('status', 502), reply['error'])
         if reply.get('nodeId') != self.spec['id'] or reply.get('protocol') != PROTOCOL:
             raise Problem(403, 'Simulation response identity mismatch.')
@@ -233,6 +236,8 @@ def main():
     parser.add_argument('--gpu', type=float, default=1.2)
     parser.add_argument('--rtt', type=float, default=.03)
     args = parser.parse_args()
+    if getattr(Coordinator, 'QUEUE_VERSION', 0):
+        parser.error('This historical harness targets the pre-queue prototype (commit add21bfee3a3aef329afd09c10c3108a9964fe90). Use run_queue.py for the current native queue.')
     if not 1 <= args.workflows <= 8 or not 1 <= args.repeats <= 5:
         parser.error('Use 1–8 workflows and 1–5 repeats.')
     args.output.mkdir(parents=True, exist_ok=False)

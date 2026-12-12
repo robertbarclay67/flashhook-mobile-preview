@@ -1,5 +1,15 @@
 # My AI Cloud prototype architecture
 
+## v0.2 queue update
+
+`scheduler.py` now implements durable FIFO admission, a uniquely owned GPU
+reservation per worker, bounded engine dispatch and an independent status pool.
+`coordinator.py` retains the SQLite store and re-exports that scheduler. Review
+tickets are created only after capacity is reserved. Terminal state and slot
+release commit atomically. Queue intent survives restart, while approval must
+be recreated in the new browser session. Known pre-POST refusals are distinct
+from uncertain submissions in worker protocol v2. See [QUEUE.md](QUEUE.md).
+
 ## Scope and data flow
 
 The first workflow is a two-branch graph:
@@ -10,6 +20,8 @@ User brief + locked constraints
        Qwen director (structured plan)
                |
       deterministic plan validation
+               |
+     FIFO queue + GPU reservation
                |
    live Shapecast schema + payload review
                |
@@ -36,8 +48,9 @@ This prevents model-generated commands from becoming shell or proxy requests.
 - `worker.py`: fixed operation allowlist, capability checks, per-node request
   lease, installed credential access, live schema validation, signed single-use
   tickets and durable Shapecast dispatch ownership.
-- `coordinator.py`: background execution, project state, approval owner/expiry,
-  two independent task futures, manual/periodic status reconciliation and join.
+- `coordinator.py`: SQLite project/queue state and atomic reservation ownership.
+- `scheduler.py`: FIFO admission, approval owner/expiry, two independent task
+  futures, manual/periodic status reconciliation and dependency join.
 - `server.py`: reuses the snapshot bridge's session authentication, Host/Origin
   and fetch metadata checks, CSRF, CSP, request limits, literal loopback binding,
   optional exact private HTTPS origin, and exclusive Windows port ownership.
@@ -54,12 +67,14 @@ transaction. Each connection is explicitly closed (important for Windows file
 ownership and recovery). The local coordinator holds an exclusive state-folder
 lock, so a second instance cannot share its state under a different web port.
 
-An eight-thread executor can handle multiple workflows. Adapter requests on
-different enrolled nodes run independently. Requests sharing one physical node
-are serialized to avoid overlapping inference/submit calls. An asynchronous
-Shapecast job can continue while Qwen works. Worker-side SQLite fencing rejects
-concurrent adapter requests and retains active/uncertain GPU dispatches across
-process restarts. Status calls do not start work.
+Eight engine-call threads handle multiple workflows, with at most one engine
+call per enrolled physical node. Waiting work stays in SQLite. Four independent
+control threads keep status polling available while inference is busy. A FIFO
+queue reserves a GPU slot before live validation creates an approval ticket;
+the slot remains held through review and active/uncertain execution. Completion
+and release commit atomically. Worker-side SQLite fencing retains GPU dispatches
+across process restarts. An asynchronous Shapecast job can continue while Qwen
+works; status calls do not start generation.
 
 Approval and dispatch are different records. Reviews are immutable, session-bound
 and short-lived. A worker HMAC binds an exact payload hash, full schema hash,
@@ -74,12 +89,13 @@ received response stays uncertain and requires inspection.
 | Failure | Behavior |
 |---|---|
 | Invalid Qwen plan/tool instructions | Reject plan; start neither task |
-| Worker offline during validation | Show diagnostic; no approval/submission |
+| Worker busy/offline during validation | Retain queued request and diagnostic; no approval/submission |
+| Explicit verified pre-POST busy refusal | Wait under unexpired approval; no duplicate generation |
 | Payload, credentials or schema changed | Worker rejects ticket; no generation |
 | Submission timeout or missing job ID | Persist uncertainty; block another GPU dispatch |
 | Writing fails | Keep tracking the independent GPU job |
 | Worker disconnects during status check | Retain last known job/status; no resubmission |
-| Coordinator restarts | Clear reviews, retain outputs and reconcile known dispatches |
+| Coordinator restarts | Retain queue intent/outputs; require fresh reviews; reconcile known dispatches |
 | Reference selection required | Show awaiting selection; user acts in Shapecast |
 | Both tasks complete | Join writing with the asset job reference |
 

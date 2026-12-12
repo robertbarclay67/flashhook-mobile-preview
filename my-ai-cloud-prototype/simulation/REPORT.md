@@ -1,5 +1,9 @@
 # My AI Cloud node-scaling simulation
 
+**Historical pre-queue baseline:** the queue has since been implemented. Read
+[QUEUE-RESULTS.md](QUEUE-RESULTS.md) for the current native-queue regression.
+The measurements and limitations below describe the original recorded revision.
+
 **Synthetic software integration measurements, not hardware benchmarks.**
 The current production coordinator, worker, SQLite state, approval checks and
 dependency join ran unchanged inside an isolated Python virtual environment.

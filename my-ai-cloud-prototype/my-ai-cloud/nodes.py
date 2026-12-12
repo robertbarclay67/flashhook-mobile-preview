@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from common import PROTOCOL, Problem, canonical, identifier, strict_json
+from common import PROTOCOL, Problem, WorkerRefusal, canonical, identifier, strict_json
 from worker import Worker
 
 
@@ -85,6 +85,9 @@ class NodeClient:
             raise Problem(502, 'Worker returned an invalid response.')
         if 'error' in reply:
             # Worker emits local diagnostics only; no stderr or raw engine body.
+            if (reply.get('notSubmitted') is True and reply.get('refusal') in WorkerRefusal.CODES and
+                    reply.get('protocol') == PROTOCOL and reply.get('nodeId') == self.spec['id']):
+                raise WorkerRefusal(str(reply['error'])[:500], reply['refusal'], reply.get('status', 409))
             raise Problem(reply.get('status', 502), str(reply['error'])[:500])
         if reply.get('protocol') != PROTOCOL or reply.get('nodeId') != self.spec['id'] or 'result' not in reply:
             raise Problem(403, 'Response did not match the enrolled worker identity and protocol.')

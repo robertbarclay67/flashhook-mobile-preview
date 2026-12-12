@@ -293,7 +293,7 @@ class CoordinatorTests(unittest.TestCase):
         wid = self.plan()
         with self.assertRaises(Problem): self.cloud.prepare(wid, [], 'session_one')
         self.cloud.prepare(wid, {'arbitrary_url': 'http://evil'}, 'session_one')
-        w = wait_for(lambda: self.store.get(wid), lambda w: w['state'] != 'preparing')
+        w = wait_for(lambda: self.store.get(wid), lambda w: w['state'] == 'awaiting_review' and bool(w.get('diagnostic')))
         self.assertEqual(w['state'], 'awaiting_review')
         self.assertEqual(self.engine.posts, 0)
 
@@ -327,6 +327,7 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(self.store.get(wid)['state'], 'cancelled')
         with self.assertRaises(Problem): self.review(wid)
         wid = self.plan(); self.start(wid)
+        wait_for(lambda: self.store.get(wid), lambda w: bool(w.get('dispatchId')))
         with self.assertRaises(Problem): self.cloud.cancel(wid)
 
     def test_snapshot_never_exports_worker_ticket(self):

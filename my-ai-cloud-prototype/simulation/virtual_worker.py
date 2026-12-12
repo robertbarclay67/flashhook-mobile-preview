@@ -11,7 +11,7 @@ import time
 
 APP = Path(__file__).resolve().parents[1] / 'my-ai-cloud'
 sys.path.insert(0, str(APP))
-from common import Problem, PROTOCOL, canonical, strict_json
+from common import Problem, WorkerRefusal, PROTOCOL, canonical, strict_json
 from worker import Worker
 
 
@@ -98,6 +98,9 @@ def main():
                 time.sleep(args.roundtrip_seconds / 2)
                 reply = worker.handle(req)
                 time.sleep(args.roundtrip_seconds / 2)
+        except WorkerRefusal as e:
+            reply = {'error': e.message, 'status': e.status, 'refusal': e.code, 'notSubmitted': True,
+                     'protocol': PROTOCOL, 'nodeId': args.node_id}
         except Problem as e:
             reply = {'error': e.message, 'status': e.status}
         except Exception:

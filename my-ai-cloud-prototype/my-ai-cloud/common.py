@@ -8,8 +8,19 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'local-bridge'))
 from bridge import LocalTransport, Manager, Problem, strict_json, text, MODEL
 
-PROTOCOL = 'flashhook-worker/1'
-OPERATIONS = {'health', 'plan', 'write', 'prepare', 'submit', 'status'}
+PROTOCOL = 'flashhook-worker/2'
+OPERATIONS = {'health', 'capacity', 'plan', 'write', 'prepare', 'submit', 'status'}
+
+
+class WorkerRefusal(Problem):
+    """Authenticated adapter refusal that occurred before generation submission."""
+    CODES = {'busy', 'review_required', 'rejected'}
+
+    def __init__(self, message, code='rejected', status=409):
+        if code not in self.CODES:
+            raise ValueError('Unsupported worker refusal code.')
+        super().__init__(status, message)
+        self.code = code
 
 
 def canonical(value):

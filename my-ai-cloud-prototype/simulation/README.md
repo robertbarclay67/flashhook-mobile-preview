@@ -1,5 +1,14 @@
 # Isolated virtual-node simulation
 
+**Current queue regression:** run `.\.venv\Scripts\python.exe run_queue.py --output results-native-queue-release --repeats 2`.
+This uses the application's native admission queue and only supplies scripted
+human approval when a real review appears. Read [QUEUE-RESULTS.md](QUEUE-RESULTS.md).
+
+The original experiments and measurements below target the pre-queue prototype,
+commit `add21bfee3a3aef329afd09c10c3108a9964fe90`. Use that revision to reproduce
+those baseline experiments; their historical measurements remain unchanged. They are
+not a claim that the newer application still lacks a queue.
+
 This runs the existing My AI Cloud coordinator and worker code with synthetic
 engine responses in separate Python processes. A Python virtual environment
 isolates the run. It does **not** start hardware VMs, emulate Pi/BC-250 hardware,
@@ -8,8 +17,9 @@ load real AI models, generate real assets or contact external services.
 The actual unmodified coordinator, SQLite workflow state, worker approval
 tickets/ledgers and task join are exercised. Engine time and adapter round-trip
 time are explicit programmed inputs. All virtual workers share the execution
-host's CPU, memory, disk and clock. No production queue was added: the controlled
-experiment driver performs capacity admission outside the application.
+host's CPU, memory, disk and clock. In that historical baseline, the controlled
+experiment driver performed capacity admission outside the application. The
+current `run_queue.py` instead exercises the application's native queue.
 
 ## Repeat the experiment
 

@@ -50,11 +50,12 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
     await until(() => !element('reviewPanel').hidden, 'review panel');
     assert.match(element('reviewPayload').textContent, /Copper roof, no lettering/);
     assert.equal(element('start').disabled, true, 'No implicit generation approval');
+    const originalReview = vm.runInContext('reviewing', context);
     element('payload').value = '{"unexpected":true}'; element('payload').fire('input');
     element('approval').checked = true; element('approval').fire('change');
     assert.equal(element('start').disabled, true, 'Editing invalidates approval');
     element('payload').value = '{}'; element('prepare').fire('click');
-    await until(() => !element('reviewPanel').hidden && !element('approval').checked, 'fresh review');
+    await until(() => !element('reviewPanel').hidden && !element('approval').checked && vm.runInContext('reviewing', context) !== originalReview, 'fresh review');
     element('approval').checked = true; element('approval').fire('change');
     assert.equal(element('start').disabled, false);
     element('start').fire('click');

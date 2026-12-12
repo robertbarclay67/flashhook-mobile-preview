@@ -16,7 +16,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from common import (LocalTransport, Manager, Problem, PROTOCOL, OPERATIONS,
+from common import (LocalTransport, Manager, Problem, WorkerRefusal, PROTOCOL, OPERATIONS,
                     canonical, fingerprint, identifier, ollama, strict_json, text)
 from schema import Invalid, validate
 
@@ -63,7 +63,7 @@ class Worker:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT * FROM lease WHERE id=1').fetchone()
             if row and row['expires'] > time.time():
-                raise Problem(409, 'Node is busy. No request was sent to an engine.')
+                raise WorkerRefusal('Node is busy. No request was sent to an engine.', 'busy')
             db.execute('INSERT OR REPLACE INTO lease VALUES (1,?,?)', (owner, time.time() + seconds))
         return owner
 
@@ -80,19 +80,37 @@ class Worker:
         op = request.get('operation')
         if op not in OPERATIONS:
             raise Problem(400, 'Worker operation is not allowed.')
-        capability = 'qwen' if op in ('plan', 'write') else 'shapecast' if op in ('prepare', 'submit', 'status') else None
+        capability = 'qwen' if op in ('plan', 'write') else 'shapecast' if op in ('capacity', 'prepare', 'submit', 'status') else None
         if capability and capability not in self.capabilities:
             raise Problem(403, 'This enrolled node does not have the required capability.')
         # Status can run during a local text task, but it cannot start generation.
-        owner = self.acquire() if op != 'status' else None
+        owner = self.acquire() if op not in ('status', 'capacity') else None
         try:
-            result = self.execute(op, request)
+            try:
+                result = self.execute(op, request)
+            except WorkerRefusal:
+                raise
+            except Problem as e:
+                # Submission-network failures are converted to an uncertain
+                # result inside execute(). An escaping submit error is therefore
+                # a known refusal before the generation POST.
+                if op == 'submit':
+                    raise WorkerRefusal('Worker could not validate the approved request before submission. Review again.', 'review_required') from None
+                raise
             return {'protocol': PROTOCOL, 'nodeId': self.node_id, 'result': result}
         finally:
             if owner:
                 self.release(owner)
 
     def execute(self, op, req):
+        if op == 'capacity':
+            with self.connect() as db:
+                active = db.execute("SELECT state FROM dispatches WHERE state NOT IN ('completed','succeeded','failed','cancelled') ORDER BY updated LIMIT 1").fetchone()
+                lease = db.execute('SELECT expires FROM lease WHERE id=1').fetchone()
+            state = active['state'] if active else 'busy' if lease and lease['expires'] > time.time() else 'idle'
+            return {'available': state == 'idle', 'state': state,
+                    'diagnostic': 'Worker capacity is available.' if state == 'idle' else
+                    'Worker has an active or unresolved job; waiting without submission.'}
         if op == 'health':
             checks = {}
             for cap in sorted(self.capabilities):
@@ -143,27 +161,32 @@ class Worker:
             ticket = req.get('ticket')
             payload = req.get('payload')
             if req.get('approved') is not True or not isinstance(ticket, dict) or set(ticket) != {'nonce', 'nodeId', 'schemaHash', 'payloadHash', 'expires', 'signature'}:
-                raise Problem(403, 'An explicitly approved worker ticket is required.')
+                raise WorkerRefusal('An explicitly approved worker ticket is required.', 'rejected', 403)
             unsigned = {k: v for k, v in ticket.items() if k != 'signature'}
             signature = hmac.new(manager.token.encode(), canonical(unsigned).encode(), hashlib.sha256).hexdigest()
             if (not isinstance(ticket['signature'], str) or not hmac.compare_digest(signature, ticket['signature']) or
                     ticket['nodeId'] != self.node_id or ticket['payloadHash'] != fingerprint(payload)):
-                raise Problem(409, 'Approval payload, worker identity or credentials changed. Review again.')
+                raise WorkerRefusal('Approval payload, worker identity or credentials changed. Review again.', 'review_required')
             if type(ticket['expires']) is not int or ticket['expires'] < time.time():
-                raise Problem(409, 'Worker approval expired. Review again.')
+                raise WorkerRefusal('Worker approval expired. Review again.', 'review_required')
             schema, digest, _ = manager.schema()
             if digest != ticket['schemaHash']:
-                raise Problem(409, 'Installed schema changed. Review again.')
-            validate(schema, payload)
+                raise WorkerRefusal('Installed schema changed. Review again.', 'review_required')
+            try:
+                validate(schema, payload)
+            except Invalid:
+                raise WorkerRefusal('Payload no longer satisfies the installed schema.', 'review_required') from None
             with self.connect() as db:
                 db.execute('BEGIN IMMEDIATE')
+                if ticket['expires'] < time.time():
+                    raise WorkerRefusal('Worker approval expired during validation. Review again.', 'review_required')
                 old = db.execute('SELECT * FROM dispatches WHERE id=? OR ticket=?', (dispatch_id, ticket['nonce'])).fetchone()
                 if old:
                     if old['id'] != dispatch_id or old['hash'] != fingerprint(payload):
-                        raise Problem(409, 'Approval was already consumed by another request.')
+                        raise WorkerRefusal('Approval was already consumed by another request.', 'rejected')
                     return {'state': old['state'], 'jobId': old['job'], 'diagnostic': 'Existing dispatch record; no request was resubmitted.'}
                 if db.execute("SELECT 1 FROM dispatches WHERE state NOT IN ('completed','succeeded','failed','cancelled')").fetchone():
-                    raise Problem(409, 'A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another.')
+                    raise WorkerRefusal('A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another.', 'busy')
                 db.execute('INSERT INTO dispatches VALUES (?,?,?,?,?,?)',
                            (dispatch_id, ticket['nonce'], 'uncertain', None, fingerprint(payload), time.time()))
             # Persist uncertainty first: a process/network failure must never retry this POST.
@@ -185,14 +208,17 @@ class Worker:
                 record = db.execute('SELECT * FROM dispatches WHERE id=?', (dispatch_id,)).fetchone()
             if not record:
                 raise Problem(404, 'Worker has no record of this dispatch. No generation was retried.')
+            if record['state'] in ('completed', 'succeeded', 'failed', 'cancelled'):
+                return {'state': record['state'], 'jobId': record['job'], 'diagnostic': 'Terminal worker record retained.'}
             if not record['job']:
                 return {'state': 'uncertain', 'jobId': None, 'diagnostic': 'Inspect Shapecast directly; the stored dispatch has no confirmed job ID.'}
             # Manager.job verifies the current contract and documented GET path.
             _, digest, _ = manager.schema()
             result = manager.job({'jobs': {record['job']: digest}}, record['job'])
             with self.connect() as db:
-                db.execute('UPDATE dispatches SET state=?, updated=? WHERE id=?', (result['status'], time.time(), dispatch_id))
-            return {'state': result['status'], 'jobId': record['job'], 'diagnostic': result['diagnostic']}
+                db.execute("UPDATE dispatches SET state=?, updated=? WHERE id=? AND state NOT IN ('completed','succeeded','failed','cancelled')", (result['status'], time.time(), dispatch_id))
+                current = db.execute('SELECT state FROM dispatches WHERE id=?', (dispatch_id,)).fetchone()['state']
+            return {'state': current, 'jobId': record['job'], 'diagnostic': result['diagnostic']}
         raise Problem(400, 'Unsupported operation.')
 
 
@@ -208,6 +234,9 @@ def main():
             raise Problem(413, 'Worker request is too large.')
         worker = Worker(args.state_dir, args.node_id, args.capabilities.split(','))
         result = worker.handle(strict_json(raw))
+    except WorkerRefusal as e:
+        result = {'error': e.message, 'status': e.status, 'refusal': e.code, 'notSubmitted': True,
+                  'protocol': PROTOCOL, 'nodeId': args.node_id}
     except Problem as e:
         result = {'error': e.message, 'status': e.status}
     except Exception:

@@ -1,10 +1,20 @@
 # Build-session verification
 
+## v0.2 native queue verification
+
+The current release passes 48 Python tests, including 16 queue/protocol
+regressions, plus the frontend functional smoke test. The application now owns
+FIFO admission, GPU reservations, expiry/cancellation, restart retention and
+separate polling capacity. See QUEUE.md and simulation/QUEUE-RESULTS.md for the
+process-isolated native-queue results. Workers and coordinator must both use the
+new worker/2 protocol. Historical synthetic scaling results are retained as a
+baseline; no result is a Pi/BC-250 hardware benchmark or real asset validation.
+
 Environment: Windows, Python 3.14.6, Node 24.24.0.
 
 ## Passed
 
-- **32 Python tests**, `python -m unittest discover -s tests -v` from my-ai-cloud.
+- **48 Python tests**, `python -m unittest discover -s tests -v` from my-ai-cloud.
 - **One frontend functional smoke test**, `node tests/ui_smoke.cjs`, against the
   clearly labeled synthetic preview HTTP server. It completed in about 24 s.
 - JavaScript syntax check, `node --check web/app.js`.

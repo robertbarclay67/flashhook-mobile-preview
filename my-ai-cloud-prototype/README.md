@@ -1,4 +1,4 @@
-# My AI Cloud · two-task director prototype
+# My AI Cloud · two-task director prototype v0.2
 
 Qwen decomposes one project into two independent tasks. After you review and
 approve the exact Shapecast request, the coordinator dispatches a GPU asset task
@@ -7,6 +7,11 @@ only after both tasks report completion.
 
 This is runnable prototype code, not a completed cluster deployment or evidence
 of Pi/BC-250 performance. The existing live bridge and diagnostics are untouched.
+
+**New in v0.2:** a durable FIFO queue reserves Shapecast capacity before creating
+an approval ticket. Busy workers retain pending projects rather than rejecting
+them. Read [QUEUE.md](QUEUE.md) for behavior, recovery and upgrade steps.
+Update both the coordinator and enrolled workers to the worker/2 protocol.
 
 ## Quick start: one Windows AI PC
 
@@ -23,11 +28,13 @@ of Pi/BC-250 performance. The existing live bridge and diagnostics are untouched
 6. Read the worker's live Shapecast schema. Supply any desired supported request
    settings in the JSON editor; the director's prompt and your original locked
    constraints fill the `prompt` field. Empty `{}` adds no extra settings.
-7. Validate and prepare a review, inspect the exact request, then approve and
-   run both tasks. Watch the independent task lanes and durable workflow board.
+7. Queue the request for validation. When the selected GPU slot is reserved,
+   inspect the exact request, then approve both tasks. Watch the independent task
+   lanes, queue position and durable workflow board.
 
 The local configuration represents one physical PC with both capabilities.
-Only one adapter request is issued to that node at a time; once Shapecast has
+Only one engine request is issued to that node at a time; read-only status
+requests have separate control capacity. Once Shapecast has
 accepted its asynchronous job, Qwen may work while the job continues. Both
 engines still compete for that PC's resources. No speedup is promised.
 
@@ -114,8 +121,10 @@ workflow editor. New engines require a separately implemented validated adapter.
   uncertain, the worker blocks further generation until the real job is
   reconciled. No automatic generation retry, migration to another worker or paid
   fallback exists.
-- Restarting clears unsubmitted approvals, preserves completed writing and job
-  IDs, and reconciles submitted asset records without resubmission. An interrupted
+- Restarting clears unsubmitted approvals, retains pending settings and FIFO
+  order, preserves completed writing and job IDs, and reconciles submitted asset
+  records without resubmission. Resume pending requests in the new session.
+  An interrupted
   writing task is marked interrupted; it is not silently rerun. A never-submitted
   reviewed plan can be reviewed again after restart.
 - When Shapecast reaches **awaiting selection**, use Shapecast on the GPU PC to
@@ -158,5 +167,5 @@ script against its HTTP server using a minimal DOM harness. It checks plan,
 review, approval invalidation, simultaneous task lanes and the dependency join.
 It is a functional test, **not** browser layout or visual verification.
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) and [TEST-RESULTS.md](TEST-RESULTS.md)
+Read [ARCHITECTURE.md](ARCHITECTURE.md), [QUEUE.md](QUEUE.md) and [TEST-RESULTS.md](TEST-RESULTS.md)
 for the design boundaries and actual verification results.
