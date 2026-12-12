@@ -1,0 +1,6 @@
+{
+  "director": "this-pc",
+  "nodes": [
+    {"id": "this-pc", "label": "This PC · Qwen and Shapecast", "capabilities": ["qwen", "shapecast"], "transport": "local"}
+  ]
+}
