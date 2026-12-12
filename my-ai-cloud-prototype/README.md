@@ -1,0 +1,171 @@
+# My AI Cloud · two-task director prototype v0.2
+
+Qwen decomposes one project into two independent tasks. After you review and
+approve the exact Shapecast request, the coordinator dispatches a GPU asset task
+and a Qwen writing task independently. A joined project result becomes ready
+only after both tasks report completion.
+
+This is runnable prototype code, not a completed cluster deployment or evidence
+of Pi/BC-250 performance. The existing live bridge and diagnostics are untouched.
+
+**New in v0.2:** a durable FIFO queue reserves Shapecast capacity before creating
+an approval ticket. Busy workers retain pending projects rather than rejecting
+them. Read [QUEUE.md](QUEUE.md) for behavior, recovery and upgrade steps.
+Update both the coordinator and enrolled workers to the worker/2 protocol.
+
+## Quick start: one Windows AI PC
+
+1. Extract the complete package, keeping **my-ai-cloud** and **local-bridge**
+   beside each other. Python 3.11+ is the only runtime dependency.
+2. Start the existing Ollama and Shapecast installations. Ollama must have
+   **qwen3:4b** installed. Configure the Shapecast API token in Shapecast itself.
+   Its configured token is read locally from the current Windows user's
+   `AppData/Roaming/Shapecast/settings.json`; it never leaves that PC.
+3. Double-click `my-ai-cloud/Start-My-AI-Cloud.cmd`. Create and confirm a new
+   session passphrase in the launch window. Nothing is echoed or saved.
+4. Open **http://127.0.0.1:47841/** and unlock the coordinator.
+5. Check nodes, describe a project, select its workers, and ask Qwen to plan.
+6. Read the worker's live Shapecast schema. Supply any desired supported request
+   settings in the JSON editor; the director's prompt and your original locked
+   constraints fill the `prompt` field. Empty `{}` adds no extra settings.
+7. Queue the request for validation. When the selected GPU slot is reserved,
+   inspect the exact request, then approve both tasks. Watch the independent task
+   lanes, queue position and durable workflow board.
+
+The local configuration represents one physical PC with both capabilities.
+Only one engine request is issued to that node at a time; read-only status
+requests have separate control capacity. Once Shapecast has
+accepted its asynchronous job, Qwen may work while the job continues. Both
+engines still compete for that PC's resources. No speedup is promised.
+
+The console must remain open. Ctrl+C stops the coordinator. Existing Shapecast
+jobs continue in Shapecast; stopping the coordinator does not cancel them.
+
+## Separate Qwen director and GPU PC
+
+Use this arrangement to avoid making Qwen and Shapecast share one GPU:
+
+```text
+My AI Cloud coordinator + Qwen director
+  |-- Qwen writing task on the selected Qwen node
+  |-- authenticated SSH stdin -> enrolled GPU worker -> local Shapecast
+  `-- join the writing result with the completed asset job reference
+```
+
+1. Put the complete package on the GPU PC in a separate folder, for example
+   `C:\Users\YOUR_USER\FlashHook-My-AI-Cloud`. Do not replace the existing bridge.
+2. Use an **existing, authorized, key-based SSH connection** to that PC. Create
+   a personal SSH profile named `flashhook-gpu`, using the intended account and
+   identity file. Verify the host-key fingerprint against the GPU PC before
+   enrolling it in known_hosts. This prototype never accepts unknown/changed
+   host keys, prompts for passwords, creates keys, changes SSH/firewall settings,
+   or copies Windows or provider credentials between machines.
+3. Copy `my-ai-cloud/config.cluster.example.json` to
+   `my-ai-cloud/config.cluster.json`. Replace its GPU worker's `python` and
+   `root` paths with the actual absolute Windows paths. Keep `sshAlias` equal
+   to your verified SSH profile. The GPU script runs as that enrolled account;
+   its Shapecast token and installation must belong to that account.
+4. On the director PC run:
+
+   ```powershell
+   python .\my-ai-cloud\server.py --config .\my-ai-cloud\config.cluster.json
+   ```
+
+5. Use Check nodes before planning. The SSH worker has **no listening port**.
+   SSH starts its fixed Python adapter for each request and carries bounded JSON
+   on stdin. All engine requests stay on the worker's own loopback interfaces.
+
+The current SSH command adapter targets Windows workers. The coordinator and
+local Qwen adapter use portable Python; Linux/Pi/BC-250 director hardware still
+needs real runtime qualification. Remote Linux worker command support is a
+future adapter, not implemented here.
+
+For an existing, separately approved private HTTPS setup, `server.py` accepts
+`--private-origin` with the exact supported Tailscale HTTPS device URL. It reuses
+the bridge's Secure-cookie/origin boundary. This command does not configure a
+proxy, enroll devices, expose APIs publicly, or alter network settings.
+
+## Adding nodes and workflows
+
+The explicit configuration accepts up to 16 enrolled nodes. Each declares only
+its supported `qwen` and/or `shapecast` capabilities. Select the worker for each
+task in the UI. Additional nodes allow separate workflows to execute on separate
+resources, subject to the eight-thread prototype executor and per-node request
+locks. One Shapecast dispatch at a time is allowed by each worker's ledger.
+
+Stop the coordinator before editing its trusted config; restart to load it.
+Use one entry per actual physical host/profile, with all capabilities in that
+entry. Do not create alternate aliases for the same GPU to invent extra capacity.
+Workers need unique stable IDs and one persistent state folder each.
+
+This version has one coordinator, a maximum of eight open workflows and 100
+saved workflows, manual worker selection, and two task types. It does not yet
+provide automatic load balancing, peer discovery/enrollment, a distributed
+consensus system, coordinator failover, arbitrary AI tool execution or a general
+workflow editor. New engines require a separately implemented validated adapter.
+
+## Approval, recovery and outputs
+
+- Qwen only returns `summary`, `assetPrompt` and `writingTask`. It cannot choose
+  a shell command, endpoint, credential, engine setting or unregistered node.
+- The Shapecast worker validates its live installed contract using the bundled
+  conservative validator and reviewed 0.3.31 adapter. Unsupported contracts or
+  failed live authentication checks disable submission.
+- Approval binds the exact payload, worker identity, installed schema, provider
+  credential and five-minute expiry. The browser must explicitly approve it.
+  The worker signs a bounded single-use ticket; the coordinator never gets the
+  provider token. Tickets are stored as short-lived capabilities, not credentials
+  that grant general provider access.
+- Both coordinator and worker persist dispatch identity **before** submission.
+  Replayed tickets or dispatches cannot cause a second POST. If acceptance is
+  uncertain, the worker blocks further generation until the real job is
+  reconciled. No automatic generation retry, migration to another worker or paid
+  fallback exists.
+- Restarting clears unsubmitted approvals, retains pending settings and FIFO
+  order, preserves completed writing and job IDs, and reconciles submitted asset
+  records without resubmission. Resume pending requests in the new session.
+  An interrupted
+  writing task is marked interrupted; it is not silently rerun. A never-submitted
+  reviewed plan can be reviewed again after restart.
+- When Shapecast reaches **awaiting selection**, use Shapecast on the GPU PC to
+  choose/approve the reference. This prototype cannot skip that approval stage.
+- A joined result contains the writing and the Shapecast worker/job reference.
+  It does **not** download, verify, import or render a 3D file. Inspect/export the
+  asset in Shapecast. A reported completed job is not independent asset validation.
+- Cancel before dispatch removes the pending workflow approval. Once dispatched,
+  inspect/cancel the real job in Shapecast; closing the browser does not cancel it.
+
+State defaults to `my-ai-cloud/state/` on the coordinator and the configured
+`worker-state/` on remote workers. It contains project text, results, job IDs and
+temporary approval tickets. Keep these folders private to the OS account. This
+is a single-owner personal prototype, not an account-isolated public service.
+Every authenticated browser session on this installation shares its projects;
+generation approvals remain session-bound. Do not delete worker ledgers to retry
+an uncertain job. Stop processes before backing up complete state folders.
+
+## Test and safe simulation
+
+```powershell
+cd .\my-ai-cloud
+python -m unittest discover -s tests -v
+node --check web/app.js
+```
+
+Node is optional; it is used for JavaScript checks. For the clearly labeled
+synthetic interface demonstration:
+
+```powershell
+python tests/preview_demo.py
+```
+
+Open **http://127.0.0.1:47842/**. Its printed passphrase is disposable demo data:
+`synthetic-demo-only-123`. Both engines are synthetic; no real credentials,
+models, GPUs, network workers or assets are used. Stop it with Ctrl+C.
+
+With that simulation running, `node tests/ui_smoke.cjs` tests the actual frontend
+script against its HTTP server using a minimal DOM harness. It checks plan,
+review, approval invalidation, simultaneous task lanes and the dependency join.
+It is a functional test, **not** browser layout or visual verification.
+
+Read [ARCHITECTURE.md](ARCHITECTURE.md), [QUEUE.md](QUEUE.md) and [TEST-RESULTS.md](TEST-RESULTS.md)
+for the design boundaries and actual verification results.

@@ -1,0 +1,10 @@
+**/__pycache__/
+*.pyc
+state/
+.test-temp/
+worker-state/
+*.sqlite3*
+*.lock
+config.cluster.json
+*.log
+.env

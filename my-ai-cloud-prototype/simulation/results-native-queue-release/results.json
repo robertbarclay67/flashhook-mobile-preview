@@ -1,0 +1,253 @@
+{
+  "manifest": {
+    "syntheticOnly": true,
+    "isolatedVenv": true,
+    "nativeQueue": true,
+    "externalAdmissionDriver": false,
+    "humanApproval": "Scripted zero-delay approval only when an application-created review appears.",
+    "inputs": {
+      "projects": 8,
+      "planSeconds": 0.06,
+      "writeSeconds": 0.35,
+      "gpuSeconds": 1.2,
+      "roundtripSeconds": 0.03
+    },
+    "sourceHashes": {
+      "coordinator.py": "49c01c36c701ca0767506fbb8431e8c0701274bfa8fa534229375d1208bb5f94",
+      "scheduler.py": "91969e2e4b03b82c4743957351f02a13136b36218b9049442df417b6606da6f9",
+      "worker.py": "050c28f764701db2fde43f5d6641f9af40f802e6121a78ff91d3b4aadec8bf31",
+      "common.py": "9af7c8d831c6beb12a17d548af6e2aa59c24ec92498f85f48296eafe465e2d60",
+      "nodes.py": "854e5a55da53c137a527ead279dd8247af7df0ae74f37a136b5eeaa1d2b8f426"
+    }
+  },
+  "runs": [
+    {
+      "nativeQueue": true,
+      "repeat": 0,
+      "nodes": 2,
+      "qwenNodes": 1,
+      "gpuNodes": 1,
+      "projects": 8,
+      "completed": 8,
+      "posts": 8,
+      "dispatchLedgerRows": 8,
+      "peakQueued": 7,
+      "batchSeconds": 13.843559999999343,
+      "submitRefusals": 0,
+      "reservationsAfterCompletion": 0,
+      "clientErrors": []
+    },
+    {
+      "nativeQueue": true,
+      "repeat": 1,
+      "nodes": 2,
+      "qwenNodes": 1,
+      "gpuNodes": 1,
+      "projects": 8,
+      "completed": 8,
+      "posts": 8,
+      "dispatchLedgerRows": 8,
+      "peakQueued": 7,
+      "batchSeconds": 13.749296799998774,
+      "submitRefusals": 0,
+      "reservationsAfterCompletion": 0,
+      "clientErrors": []
+    },
+    {
+      "nativeQueue": true,
+      "repeat": 0,
+      "nodes": 4,
+      "qwenNodes": 2,
+      "gpuNodes": 2,
+      "projects": 8,
+      "completed": 8,
+      "posts": 8,
+      "dispatchLedgerRows": 8,
+      "peakQueued": 6,
+      "batchSeconds": 7.940263699998468,
+      "submitRefusals": 0,
+      "reservationsAfterCompletion": 0,
+      "clientErrors": []
+    },
+    {
+      "nativeQueue": true,
+      "repeat": 1,
+      "nodes": 4,
+      "qwenNodes": 2,
+      "gpuNodes": 2,
+      "projects": 8,
+      "completed": 8,
+      "posts": 8,
+      "dispatchLedgerRows": 8,
+      "peakQueued": 6,
+      "batchSeconds": 7.944594299999153,
+      "submitRefusals": 0,
+      "reservationsAfterCompletion": 0,
+      "clientErrors": []
+    },
+    {
+      "nativeQueue": true,
+      "repeat": 0,
+      "nodes": 8,
+      "qwenNodes": 4,
+      "gpuNodes": 4,
+      "projects": 8,
+      "completed": 8,
+      "posts": 8,
+      "dispatchLedgerRows": 8,
+      "peakQueued": 4,
+      "batchSeconds": 5.3244735000007495,
+      "submitRefusals": 0,
+      "reservationsAfterCompletion": 0,
+      "clientErrors": []
+    },
+    {
+      "nativeQueue": true,
+      "repeat": 1,
+      "nodes": 8,
+      "qwenNodes": 4,
+      "gpuNodes": 4,
+      "projects": 8,
+      "completed": 8,
+      "posts": 8,
+      "dispatchLedgerRows": 8,
+      "peakQueued": 4,
+      "batchSeconds": 5.66728619999958,
+      "submitRefusals": 0,
+      "reservationsAfterCompletion": 0,
+      "clientErrors": []
+    },
+    {
+      "nativeQueue": true,
+      "repeat": 0,
+      "nodes": 16,
+      "qwenNodes": 8,
+      "gpuNodes": 8,
+      "projects": 8,
+      "completed": 8,
+      "posts": 8,
+      "dispatchLedgerRows": 8,
+      "peakQueued": 1,
+      "batchSeconds": 4.278538200000185,
+      "submitRefusals": 0,
+      "reservationsAfterCompletion": 0,
+      "clientErrors": []
+    },
+    {
+      "nativeQueue": true,
+      "repeat": 1,
+      "nodes": 16,
+      "qwenNodes": 8,
+      "gpuNodes": 8,
+      "projects": 8,
+      "completed": 8,
+      "posts": 8,
+      "dispatchLedgerRows": 8,
+      "peakQueued": 1,
+      "batchSeconds": 4.289803600000596,
+      "submitRefusals": 0,
+      "reservationsAfterCompletion": 0,
+      "clientErrors": []
+    }
+  ],
+  "summary": [
+    {
+      "nodes": 2,
+      "qwen": 1,
+      "gpu": 1,
+      "completedEachRun": [
+        8,
+        8
+      ],
+      "postsEachRun": [
+        8,
+        8
+      ],
+      "medianBatchSeconds": 13.796428399999058,
+      "minSeconds": 13.749296799998774,
+      "maxSeconds": 13.843559999999343
+    },
+    {
+      "nodes": 4,
+      "qwen": 2,
+      "gpu": 2,
+      "completedEachRun": [
+        8,
+        8
+      ],
+      "postsEachRun": [
+        8,
+        8
+      ],
+      "medianBatchSeconds": 7.9424289999988105,
+      "minSeconds": 7.940263699998468,
+      "maxSeconds": 7.944594299999153
+    },
+    {
+      "nodes": 8,
+      "qwen": 4,
+      "gpu": 4,
+      "completedEachRun": [
+        8,
+        8
+      ],
+      "postsEachRun": [
+        8,
+        8
+      ],
+      "medianBatchSeconds": 5.495879850000165,
+      "minSeconds": 5.3244735000007495,
+      "maxSeconds": 5.66728619999958
+    },
+    {
+      "nodes": 16,
+      "qwen": 8,
+      "gpu": 8,
+      "completedEachRun": [
+        8,
+        8
+      ],
+      "postsEachRun": [
+        8,
+        8
+      ],
+      "medianBatchSeconds": 4.28417090000039,
+      "minSeconds": 4.278538200000185,
+      "maxSeconds": 4.289803600000596
+    }
+  ],
+  "resilience": [
+    {
+      "scenario": "disconnect",
+      "passed": true,
+      "state": "completed",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "completed"
+    },
+    {
+      "scenario": "worker-restart",
+      "passed": true,
+      "state": "completed",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "completed"
+    },
+    {
+      "scenario": "coordinator-restart",
+      "passed": true,
+      "state": "completed",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "completed"
+    },
+    {
+      "scenario": "lost-submit-response",
+      "passed": true,
+      "state": "needs_attention",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "uncertain"
+    }
+  ]
+}
