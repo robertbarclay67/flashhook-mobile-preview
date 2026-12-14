@@ -77,12 +77,12 @@ class Engine:
             raise Problem(502, 'Synthetic engine offline.')
         if path == '/api/tags': return {'models': [{'name': 'qwen3:4b'}]}
         if path == '/api/chat':
-            if 'format' in body:
+            if 'summary' in body.get('format', {}).get('properties', {}):
                 return {'done': True, 'message': {'content': canonical(self.plan_override or PLAN)}}
             self.write_seen.set()
             if self.overlap and not self.submit_seen.wait(3):
                 raise AssertionError('Writing did not overlap GPU dispatch.')
-            return {'done': True, 'message': {'content': 'The lighthouse welcomed the evening tide.'}}
+            return {'done': True, 'message': {'content': canonical({'text': 'The lighthouse welcomed the evening tide.'})}}
         if path == '/v1/system': return {'version': 'synthetic'}
         if path == '/openapi.json': return copy.deepcopy(self.doc)
         if path == '/v1/jobs':
@@ -135,6 +135,29 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(self.call('health')['capabilities']['shapecast']['ready'])
         self.assertIn('schema', self.call('prepare', payload=None))
         self.assertEqual(self.reviewed()['payload'], PAYLOAD)
+        self.assertEqual(self.engine.posts, 0)
+
+    def test_qwen_writing_returns_only_validated_final_text(self):
+        worker = Worker(self.tmp.name, 'qwen', ['qwen'], self.engine)
+        result = worker.handle(dict(protocol=PROTOCOL, nodeId='qwen', operation='write', instruction='Write one sentence.'))['result']
+        self.assertEqual(result, {'text': 'The lighthouse welcomed the evening tide.'})
+        request = next(body for _, path, body in self.engine.calls if path == '/api/chat')
+        self.assertEqual(request['format']['required'], ['text'])
+        self.assertFalse(request['format']['additionalProperties'])
+        self.assertEqual(self.engine.posts, 0)
+
+    def test_qwen_writing_rejects_bad_shapes_and_truncated_drafts(self):
+        for content, reason in (({'analysis': 'not a draft'}, 'stop'),
+                                ({'text': None}, 'stop'), ({'text': ' '}, 'stop'),
+                                ({'text': 'draft', 'extra': 'unrequested'}, 'stop'),
+                                ({'text': 'truncated draft'}, 'length')):
+            def engine(kind, path, token='', body=None, timeout=6):
+                if path == '/api/chat':
+                    return {'done': True, 'done_reason': reason, 'message': {'content': canonical(content)}}
+                return self.engine(kind, path, token, body, timeout)
+            worker = Worker(self.tmp.name, 'qwen', ['qwen'], engine)
+            with self.subTest(content=content, reason=reason), self.assertRaises(Problem):
+                worker.handle(dict(protocol=PROTOCOL, nodeId='qwen', operation='write', instruction='Write one sentence.'))
         self.assertEqual(self.engine.posts, 0)
 
     def test_valid_ticket_submits_once_and_survives_worker_restart(self):
@@ -342,10 +365,10 @@ class CoordinatorTests(unittest.TestCase):
         wait_for(lambda: self.store.get(wid), lambda w: w['tasks']['writing']['state'] == 'completed' and w['tasks']['asset'].get('jobId'))
         self.cloud.close()
         self.store.change(wid, lambda w: w['tasks']['writing'].update(state='running', output=''))
-        writes_before = sum(path == '/api/chat' and 'format' not in (body or {}) for _, path, body in self.engine.calls)
+        writes_before = sum(path == '/api/chat' and 'text' in (body or {}).get('format', {}).get('properties', {}) for _, path, body in self.engine.calls)
         self.cloud = Coordinator(self.cfg, self.clients, self.store, poll_interval=100)
         self.assertEqual(self.store.get(wid)['tasks']['writing']['state'], 'interrupted')
-        self.assertEqual(sum(path == '/api/chat' and 'format' not in (body or {}) for _, path, body in self.engine.calls), writes_before)
+        self.assertEqual(sum(path == '/api/chat' and 'text' in (body or {}).get('format', {}).get('properties', {}) for _, path, body in self.engine.calls), writes_before)
 
 
 class ConfigTransportTests(unittest.TestCase):

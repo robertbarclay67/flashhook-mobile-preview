@@ -30,7 +30,7 @@ class TimedEngine(Engine):
             return {'id': job}
         if path.startswith('/v1/jobs/'):
             return {'status': 'completed' if time.monotonic() >= self.jobs[path.rsplit('/', 1)[-1]] else 'running'}
-        if path == '/api/chat' and 'format' not in body and self.write_delay:
+        if path == '/api/chat' and 'text' in body.get('format', {}).get('properties', {}) and self.write_delay:
             time.sleep(self.write_delay)
         return super().__call__(engine, path, token, body, timeout)
 

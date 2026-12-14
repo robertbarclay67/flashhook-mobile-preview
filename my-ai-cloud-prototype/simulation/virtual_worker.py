@@ -39,7 +39,7 @@ class SyntheticEngine:
         if path == '/api/tags':
             return {'models': [{'name': 'qwen3:4b'}]}
         if path == '/api/chat':
-            if 'format' in body:
+            if 'summary' in body.get('format', {}).get('properties', {}):
                 self.data['plans'] += 1
                 self.data['planServiceSeconds'] += self.plan_seconds
                 time.sleep(self.plan_seconds)
@@ -49,7 +49,7 @@ class SyntheticEngine:
                 self.data['writes'] += 1
                 self.data['writeServiceSeconds'] += self.write_seconds
                 time.sleep(self.write_seconds)
-                result = 'Synthetic scene writing. No real Qwen model was run.'
+                result = canonical({'text': 'Synthetic scene writing. No real Qwen model was run.'})
             self.save()
             return {'done': True, 'message': {'content': result}}
         if path == '/v1/system':

@@ -1,4 +1,4 @@
-# My AI Cloud · two-task director prototype v0.2
+# My AI Cloud · two-task director prototype v0.2.1
 
 Qwen decomposes one project into two independent tasks. After you review and
 approve the exact Shapecast request, the coordinator dispatches a GPU asset task
@@ -7,6 +7,12 @@ only after both tasks report completion.
 
 This is runnable prototype code, not a completed cluster deployment or evidence
 of Pi/BC-250 performance. The existing live bridge and diagnostics are untouched.
+
+**v0.2.1 compatibility update:** Qwen writing uses a validated final-text JSON
+response, avoiding a real local model's truncated reasoning output. Four real
+CPU inference/worker checks and 50 regression tests passed. See
+[QWEN-LOCAL-QUALIFICATION.md](QWEN-LOCAL-QUALIFICATION.md). Existing state and
+worker/2 protocol are retained; update the coordinator/worker code together.
 
 **New in v0.2:** a durable FIFO queue reserves Shapecast capacity before creating
 an approval ticket. Busy workers retain pending projects rather than rejecting

@@ -1,5 +1,13 @@
 # Build-session verification
 
+## v0.2.1 real local Qwen qualification
+
+50 Python tests and four real local Qwen health/inference/worker checks passed.
+Writing now validates a single-field final-text JSON response. Read
+[QWEN-LOCAL-QUALIFICATION.md](QWEN-LOCAL-QUALIFICATION.md) for the initial failure,
+compatibility fix, exact observed timings and remaining live-system limits.
+The v0.2 queue measurements below retain their original source hashes.
+
 ## v0.2 native queue verification
 
 The current release passes 48 Python tests, including 16 queue/protocol

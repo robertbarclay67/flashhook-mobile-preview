@@ -17,7 +17,7 @@ class DemoEngine(Engine):
 
     def __call__(self, engine, path, token='', body=None, timeout=6):
         if path == '/api/chat':
-            time.sleep(2 if 'format' in body else 5)
+            time.sleep(2 if 'summary' in body.get('format', {}).get('properties', {}) else 5)
         if path == '/v1/jobs':
             self.accepted_at = time.monotonic()
             time.sleep(1)
