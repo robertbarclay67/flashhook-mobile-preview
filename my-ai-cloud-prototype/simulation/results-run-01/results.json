@@ -1,0 +1,2323 @@
+{
+  "manifest": {
+    "syntheticOnly": true,
+    "isolatedVenv": true,
+    "python": "3.14.6 (tags/v3.14.6:c63aec6, Jun 10 2026, 10:26:10) [MSC v.1944 64 bit (AMD64)]",
+    "simulationInputs": {
+      "planSeconds": 0.06,
+      "writeSeconds": 0.35,
+      "gpuSeconds": 1.2,
+      "adapterRoundtripSeconds": 0.03,
+      "workflowsPerBatch": 8
+    },
+    "prototypeHashes": {
+      "coordinator.py": "f3374191c9c02d38ba9d8ae65f654d284a8691c290851dac51214677ecdaa13a",
+      "worker.py": "0d80c8db6e51429015d438c45164f7c04b8c67a8827d1e6ceb2152302c69e200",
+      "common.py": "f23e67d45b752e2e9b89dbfc6f0c46fa602127331a9432628697027b909b152d"
+    },
+    "controlledAdmission": "Experiment driver holds each GPU slot until the previous asset completes. This policy is NOT integrated into the production coordinator.",
+    "excluded": [
+      "real inference",
+      "GPU VRAM contention",
+      "hardware power/thermal behavior",
+      "SSH/TLS overhead",
+      "human approval time",
+      "asset quality"
+    ]
+  },
+  "runs": [
+    {
+      "scenario": "1 combined",
+      "mode": "controlled",
+      "repeat": 0,
+      "nodes": 1,
+      "qwenNodes": 1,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.18235790000107954,
+      "batchSeconds": 12.0472594999992,
+      "throughputPerMinute": 39.84308630523248,
+      "p50WorkflowSeconds": 7.300484657287598,
+      "p95WorkflowSeconds": 11.890527963638306,
+      "maxAdmissionWaitSeconds": 9.37500369999907,
+      "planningPhaseSeconds": 0.919379700000718,
+      "reviewPhaseSeconds": 0.4234885999994731,
+      "modeledGpuBusyFraction": 0.7968617261046496,
+      "modeledQwenBusyFraction": 0.27226108975242197,
+      "clientErrors": [],
+      "workflowStates": {
+        "3fc12d23a3371fe9cf4b170a665656b6": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "377443c4aa6573cc1e2df16f929f7be3": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "e749fc727cc15e7263502d63722b435f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "5bc9ad48681ee49a43a3fb2efb059190": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "1802f1d7add9c2161d13334e080c0596": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "1e9ea52de62c977087227d78e198c555": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "87111456356724880896e86734954b66": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "000f3919c720ebc2574d1bb2970106f0": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "1 combined",
+      "mode": "controlled",
+      "repeat": 1,
+      "nodes": 1,
+      "qwenNodes": 1,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.18088760000136972,
+      "batchSeconds": 11.948811500000375,
+      "throughputPerMinute": 40.171359302135194,
+      "p50WorkflowSeconds": 7.2560343742370605,
+      "p95WorkflowSeconds": 11.792641878128052,
+      "maxAdmissionWaitSeconds": 9.286561700000675,
+      "planningPhaseSeconds": 0.9228588000005402,
+      "reviewPhaseSeconds": 0.43390609999914886,
+      "modeledGpuBusyFraction": 0.8034271860427038,
+      "modeledQwenBusyFraction": 0.2745042885645905,
+      "clientErrors": [],
+      "workflowStates": {
+        "73b77cabd0df6f6aa1f5f77ec7e17e16": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c42261bf2542806c45bd6a24be277ffa": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "cde1c5b6feda927c22e3d5cf3acb1320": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "de9498794069557276daa27b23372d1d": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "65d233a8b5b19c928a1af2061f3bca0a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "674b7840fb25391e8587f9ef0e5f632a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "4c92fb23f00efacfe472c214dd10e672": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6cb671e67c80415ca790f3fd3a5ee129": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "1 combined",
+      "mode": "controlled",
+      "repeat": 2,
+      "nodes": 1,
+      "qwenNodes": 1,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.18372249999993073,
+      "batchSeconds": 12.094182700000601,
+      "throughputPerMinute": 39.68850247317466,
+      "p50WorkflowSeconds": 7.3523629903793335,
+      "p95WorkflowSeconds": 11.903690099716187,
+      "maxAdmissionWaitSeconds": 9.311214200000904,
+      "planningPhaseSeconds": 0.9918696000004275,
+      "reviewPhaseSeconds": 0.4636774999999034,
+      "modeledGpuBusyFraction": 0.793770049463493,
+      "modeledQwenBusyFraction": 0.2712047669000268,
+      "clientErrors": [],
+      "workflowStates": {
+        "34d9b7518fe337bea253e8bd6cbeb18a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "2843cf0c8d2a902722de9797138dbee9": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6a511356a5a3382a28fb34d08e6d1118": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "0b0a8857a7ef4bcf3870f94b4ae02432": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c23e868ec21c78b93b27ecbdd5265605": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "4f2a31fc9aeb6564a3254e8965a9a7aa": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "73a25f332ed0aacbdab00ff9b371c4b0": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "e331293060badeffcc840ac162494662": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "2 split",
+      "mode": "controlled",
+      "repeat": 0,
+      "nodes": 2,
+      "qwenNodes": 1,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.35476009999911184,
+      "batchSeconds": 12.021893600000112,
+      "throughputPerMinute": 39.92715423799754,
+      "p50WorkflowSeconds": 7.303284287452698,
+      "p95WorkflowSeconds": 11.890501737594604,
+      "maxAdmissionWaitSeconds": 9.357959400000254,
+      "planningPhaseSeconds": 0.9279986000001372,
+      "reviewPhaseSeconds": 0.4316603999996005,
+      "modeledGpuBusyFraction": 0.7985430847599508,
+      "modeledQwenBusyFraction": 0.27283555395964987,
+      "clientErrors": [],
+      "workflowStates": {
+        "071cb3d8003f23cd3b1f61050c82f0dd": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "184136d112f643f9e697430b475d4b75": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ddddeda2ae4bc67a6d9158d9a505b698": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d1beb4236dda80c87da29d7856bc5b58": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "56bb757727b48f53d26f97ff0157f969": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "75c17ba334529a5cd296c01f1011861b": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "fc2061fb6ebfb1265f25b561f0017f69": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c879ed0f51b151345036c2c0ce6f6d57": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "2 split",
+      "mode": "controlled",
+      "repeat": 1,
+      "nodes": 2,
+      "qwenNodes": 1,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.4577084000011382,
+      "batchSeconds": 12.038580899999943,
+      "throughputPerMinute": 39.87180914321905,
+      "p50WorkflowSeconds": 7.279977083206177,
+      "p95WorkflowSeconds": 11.888612508773804,
+      "maxAdmissionWaitSeconds": 9.344888199999332,
+      "planningPhaseSeconds": 0.9389271000000008,
+      "reviewPhaseSeconds": 0.43807120000019495,
+      "modeledGpuBusyFraction": 0.7974361828643811,
+      "modeledQwenBusyFraction": 0.2724573624786636,
+      "clientErrors": [],
+      "workflowStates": {
+        "bda3da7735b43a6e3f7dabd15199ff26": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c8f73c073969aa03ed7a7ee33d199673": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "f96b52a070f2a743be7574dd23742888": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "24ab685104621b0a6f1e03a886d0327e": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "13f2cd9f938e23a7ffbcf2d0fb6ca55b": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "5a68aa548fab00bed2f1b3063f3afe27": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "9e7ee902b029d15187444d0f557fb52a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "e7373626c81f3187b7ae9393bcd4e6df": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "2 split",
+      "mode": "controlled",
+      "repeat": 2,
+      "nodes": 2,
+      "qwenNodes": 1,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.35603360000095563,
+      "batchSeconds": 12.064523300001383,
+      "throughputPerMinute": 39.7860726084341,
+      "p50WorkflowSeconds": 7.265921592712402,
+      "p95WorkflowSeconds": 11.906784296035767,
+      "maxAdmissionWaitSeconds": 9.356295199999295,
+      "planningPhaseSeconds": 0.9205146000003879,
+      "reviewPhaseSeconds": 0.4268943000006402,
+      "modeledGpuBusyFraction": 0.795721452168682,
+      "modeledQwenBusyFraction": 0.271871496157633,
+      "clientErrors": [],
+      "workflowStates": {
+        "8c4da5698ac98f5b4118633e91ff7e88": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "817e5fbba1d5625c8977192d8e5de3db": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "f6fa722ba2b0aaa5ed8a8f1b87001030": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "963d66459f0393d400aa4e26be318256": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "264d29abf5b9a4ccc5922c33f8f31c3f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ee171173950ad7338ea11362fd913740": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "14f0a79b4fcad591fafde1c5286fe3c8": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "0616ccce96b05d514423e17e87208b50": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "3: more Qwen",
+      "mode": "controlled",
+      "repeat": 0,
+      "nodes": 3,
+      "qwenNodes": 2,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.578960000000734,
+      "batchSeconds": 12.135730300000432,
+      "throughputPerMinute": 39.552625852272186,
+      "p50WorkflowSeconds": 7.387869715690613,
+      "p95WorkflowSeconds": 11.97189998626709,
+      "maxAdmissionWaitSeconds": 9.403095100000428,
+      "planningPhaseSeconds": 0.9336334000017814,
+      "reviewPhaseSeconds": 0.44696709999880113,
+      "modeledGpuBusyFraction": 0.7910525170454437,
+      "modeledQwenBusyFraction": 0.13513813832859664,
+      "clientErrors": [],
+      "workflowStates": {
+        "687cd0ae592096eca51dad9932374acc": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6454c347c807973cb69920900afd3b7d": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c83346ccbc93cd534d0b962c5bcee152": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "64e9d8fec7ab585097a9a6774e91e950": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d1145062f0de3d36a45e177978baa2ed": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "4c7f103ff520bdd647b3e3fab852a60e": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "667c1a2e4c57edf5f33dba28d153b872": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "42b57485dfe0052562b65aeba20fd245": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "3: more Qwen",
+      "mode": "controlled",
+      "repeat": 1,
+      "nodes": 3,
+      "qwenNodes": 2,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.5979090000000724,
+      "batchSeconds": 12.090475400000287,
+      "throughputPerMinute": 39.70067215057471,
+      "p50WorkflowSeconds": 7.320704698562622,
+      "p95WorkflowSeconds": 11.938491106033325,
+      "maxAdmissionWaitSeconds": 9.394751699999688,
+      "planningPhaseSeconds": 0.9386654999998427,
+      "reviewPhaseSeconds": 0.4468620000006922,
+      "modeledGpuBusyFraction": 0.7940134430114941,
+      "modeledQwenBusyFraction": 0.13564396318113026,
+      "clientErrors": [],
+      "workflowStates": {
+        "0eb5ea100ca04c5a86fc9477925620ff": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "776c971adf4502b07232e420d9cdc151": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "65c15fc6bdec0192f6be3658b0561a31": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ea1a9f514e94195da0caeff32a054a3d": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c89c2642834731159468063bee816c41": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "7f0cdb4aba6c5fa878d6d882022dc6b2": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "035f2bbee3be42b3f250ebc90e104907": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "16d22db972cfd5e90aefef0e91420593": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "3: more Qwen",
+      "mode": "controlled",
+      "repeat": 2,
+      "nodes": 3,
+      "qwenNodes": 2,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.5641622000002826,
+      "batchSeconds": 12.15922800000044,
+      "throughputPerMinute": 39.476190429193586,
+      "p50WorkflowSeconds": 7.418525576591492,
+      "p95WorkflowSeconds": 12.013058423995972,
+      "maxAdmissionWaitSeconds": 9.328485399999408,
+      "planningPhaseSeconds": 0.957755499999621,
+      "reviewPhaseSeconds": 0.5155290000002424,
+      "modeledGpuBusyFraction": 0.7895238085838717,
+      "modeledQwenBusyFraction": 0.1348769839664114,
+      "clientErrors": [],
+      "workflowStates": {
+        "a8a92082cffaa3a3af21e9cbf6ee591a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d163b6b8b88bed8105001313449491b4": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "37fcac0126ce0fd88c361d973f62ccb3": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ee2b18758ddf437e520f9fab26e942d2": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "db2edec56f68ecfd453bee35a9c673b6": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "69940a3f7a191ad674b13d834e9a0839": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "5ecd5942cf70ae36ce1096be808c6155": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "e225a902f3591e87d9c955d9ae046015": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "3: more GPU",
+      "mode": "controlled",
+      "repeat": 0,
+      "nodes": 3,
+      "qwenNodes": 1,
+      "gpuNodes": 2,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.5581764999988081,
+      "batchSeconds": 6.826963000001342,
+      "throughputPerMinute": 70.30944799318608,
+      "p50WorkflowSeconds": 4.590126276016235,
+      "p95WorkflowSeconds": 6.6718430519104,
+      "maxAdmissionWaitSeconds": 4.222345000000132,
+      "planningPhaseSeconds": 0.9454777000009926,
+      "reviewPhaseSeconds": 0.2991800999989209,
+      "modeledGpuBusyFraction": 0.7030944799318608,
+      "modeledQwenBusyFraction": 0.48044789462010495,
+      "clientErrors": [],
+      "workflowStates": {
+        "851a60d89005f024325630a8c4dcaeef": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "03a5b2db27e4e01c919d6148e5ec4367": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "1512a151c26b1dc3603870da2f67754e": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ba40760f3c1d33f9f40f077ca0d08743": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "35c4bd0a8165832cd252b7b55edb652a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "1c2935d942a843c74c9ba410f33d3a1c": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "e15b5b4dbdc22e2a94415dc10172bce4": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c53210c439d2f4ed03fadb09884e3d83": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "3: more GPU",
+      "mode": "controlled",
+      "repeat": 1,
+      "nodes": 3,
+      "qwenNodes": 1,
+      "gpuNodes": 2,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.561721199999738,
+      "batchSeconds": 6.751577600000019,
+      "throughputPerMinute": 71.09449501106211,
+      "p50WorkflowSeconds": 4.565449118614197,
+      "p95WorkflowSeconds": 6.600592851638794,
+      "maxAdmissionWaitSeconds": 4.172180199999275,
+      "planningPhaseSeconds": 0.9527205000013055,
+      "reviewPhaseSeconds": 0.2816856999997981,
+      "modeledGpuBusyFraction": 0.7109449501106211,
+      "modeledQwenBusyFraction": 0.4858123825755911,
+      "clientErrors": [],
+      "workflowStates": {
+        "fc781a8baa684405be8b7475a55e65cc": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "13f4598d0571d747359bc1369d8ebb9f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "9e9edc2cfff4cc767b32977a8209f5eb": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d7d568d3277acd8a920b2466e023363d": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d415953ad0b7de73d1b736286eed97e6": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "17f8f7cb8a1f8df776df3e5159721bcc": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "f3269ca007b108c8508f79575227a8d4": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "61136d5cfcc806fde8c9321cf15a753f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "3: more GPU",
+      "mode": "controlled",
+      "repeat": 2,
+      "nodes": 3,
+      "qwenNodes": 1,
+      "gpuNodes": 2,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.5699842000012723,
+      "batchSeconds": 6.892919699999766,
+      "throughputPerMinute": 69.63667370156892,
+      "p50WorkflowSeconds": 4.646621942520142,
+      "p95WorkflowSeconds": 6.6192193031311035,
+      "maxAdmissionWaitSeconds": 4.201862300000357,
+      "planningPhaseSeconds": 1.0130093999996461,
+      "reviewPhaseSeconds": 0.3044659999995929,
+      "modeledGpuBusyFraction": 0.6963667370156892,
+      "modeledQwenBusyFraction": 0.4758506036273876,
+      "clientErrors": [],
+      "workflowStates": {
+        "2bbe7b45615d2e31791b4f190e95863b": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "9ddc7644b3fc28c912cf5a183549d204": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "5833de7813d4200ad5aa5a3fd71ff1d2": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "94be89cce67afac4258d2814730d0f62": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "8e6f31479aa7040b87b0dc6899b2c4b5": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "f785fedcb4fe5c8b1333116f9e5ea7d8": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "e45bea2916e3acb34e086699cb57f2df": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "52a249c64301e803e38d3c9f8462eba2": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "4 balanced",
+      "mode": "controlled",
+      "repeat": 0,
+      "nodes": 4,
+      "qwenNodes": 2,
+      "gpuNodes": 2,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.7440189999997529,
+      "batchSeconds": 6.823770599999989,
+      "throughputPerMinute": 70.34234122700444,
+      "p50WorkflowSeconds": 4.647456169128418,
+      "p95WorkflowSeconds": 6.664520978927612,
+      "maxAdmissionWaitSeconds": 4.192626800000653,
+      "planningPhaseSeconds": 0.9685294999999314,
+      "reviewPhaseSeconds": 0.34130089999962365,
+      "modeledGpuBusyFraction": 0.7034234122700443,
+      "modeledQwenBusyFraction": 0.24033633252559847,
+      "clientErrors": [],
+      "workflowStates": {
+        "df87e5112449ff0186b9723e670fed2d": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c4fae5e928843471baf597df5fad9083": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "10db99d8ab7c3d8689e5d34c21182ccd": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "45b858b112e4f9139c2f7875a0fd0ee7": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "030c92df06258c79247208753811acbc": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d875f617a6a29a14dea16ea6f279ae24": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "53991f55c832e3f8e26360c695a41cd0": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ba2af56c5d6f907dba5b43db0730c3c5": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "4 balanced",
+      "mode": "controlled",
+      "repeat": 1,
+      "nodes": 4,
+      "qwenNodes": 2,
+      "gpuNodes": 2,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.7411495000014838,
+      "batchSeconds": 6.803381299998364,
+      "throughputPerMinute": 70.55315273893518,
+      "p50WorkflowSeconds": 4.49897027015686,
+      "p95WorkflowSeconds": 6.54340386390686,
+      "maxAdmissionWaitSeconds": 4.143569799998659,
+      "planningPhaseSeconds": 0.9572658999986743,
+      "reviewPhaseSeconds": 0.33444560000134516,
+      "modeledGpuBusyFraction": 0.7055315273893519,
+      "modeledQwenBusyFraction": 0.24105660519136188,
+      "clientErrors": [],
+      "workflowStates": {
+        "b7689f3d2900fee5e890e72114168fb4": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "4d9e5139431dbb34941d3556ce18aa83": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "b2ca3ee8e601e45ac7c197e3cb524a0e": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "8e89438737e7bc7416c9ca9b03bad0b8": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "3952e872c944912b95c40b067bae089d": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "594e9f476d9399090e90311a95a70fd8": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c4b09651950dd799c38d6d368048f99a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c1c022dc6bc631e8a30e44c2ae578623": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "4 balanced",
+      "mode": "controlled",
+      "repeat": 2,
+      "nodes": 4,
+      "qwenNodes": 2,
+      "gpuNodes": 2,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.8670314000009967,
+      "batchSeconds": 6.765605999999025,
+      "throughputPerMinute": 70.94708145878865,
+      "p50WorkflowSeconds": 4.509944319725037,
+      "p95WorkflowSeconds": 6.601934909820557,
+      "maxAdmissionWaitSeconds": 4.180325700001049,
+      "planningPhaseSeconds": 0.9314543999989837,
+      "reviewPhaseSeconds": 0.3010742999995273,
+      "modeledGpuBusyFraction": 0.7094708145878864,
+      "modeledQwenBusyFraction": 0.24240252831752784,
+      "clientErrors": [],
+      "workflowStates": {
+        "faae60c4736c3671d2d3ec4b7e720b15": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "b069bbfa8db5f01242d6ffc50b38bb1b": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "f921219006768acc69002541368cce86": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "aa74d9195784ea3d432594f25b0e6c4e": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "20a35389552a464eacd5c84a3c396568": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6695f3049fd8690bb1942f865139ade9": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "0cf138def0a99e795095defe5c6cf332": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "57dadf7d50c2f6a536d808da42a4f695": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "6 GPU-heavy",
+      "mode": "controlled",
+      "repeat": 0,
+      "nodes": 6,
+      "qwenNodes": 2,
+      "gpuNodes": 4,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 1.3032593999996607,
+      "batchSeconds": 4.177447699999902,
+      "throughputPerMinute": 114.90269525098093,
+      "p50WorkflowSeconds": 3.280422329902649,
+      "p95WorkflowSeconds": 4.048158645629883,
+      "maxAdmissionWaitSeconds": 1.544598300000871,
+      "planningPhaseSeconds": 0.9298466999989614,
+      "reviewPhaseSeconds": 0.3174017000001186,
+      "modeledGpuBusyFraction": 0.5745134762549047,
+      "modeledQwenBusyFraction": 0.3925842087741848,
+      "clientErrors": [],
+      "workflowStates": {
+        "f15bf5328bf54f23f6efbb9c85476783": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "571275e05fdc752f5a4cd46ef401cff6": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "e20cbb23506047bfc9c18d5b1b083f72": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "3c32aee78110582800b45684fbb00212": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "8720bf7af4ba85438f1921b5d2d2a384": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "64b042b3991328baa5bd54b42803cc26": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "7b9d6c45ce278e249e78cc520b4921ed": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "1d2a0f6ebe86b619d172f54cf1ff3e07": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "6 GPU-heavy",
+      "mode": "controlled",
+      "repeat": 1,
+      "nodes": 6,
+      "qwenNodes": 2,
+      "gpuNodes": 4,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 1.2894802999999229,
+      "batchSeconds": 4.141106700000819,
+      "throughputPerMinute": 115.91104377965075,
+      "p50WorkflowSeconds": 3.2543888092041016,
+      "p95WorkflowSeconds": 4.002780199050903,
+      "maxAdmissionWaitSeconds": 1.4954024999988178,
+      "planningPhaseSeconds": 0.9715104000006249,
+      "reviewPhaseSeconds": 0.2881756000006135,
+      "modeledGpuBusyFraction": 0.5795552188982538,
+      "modeledQwenBusyFraction": 0.3960293995804734,
+      "clientErrors": [],
+      "workflowStates": {
+        "d8d3d3ef7cb345cd40c2de6fad324fc4": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "316d7b850291953cb7cca4a0ccd7f7b1": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "9204d99559428c07e548f3000b490076": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "5347c5bd18928a9a0f12510e3aa42a3a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "cc48eea2fb5f6fb23d2ecc2cbf867fa8": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "0a8868b7b672180575d9a808ae308408": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "84a747abb33d0d667d1343117a38acf9": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ea497f4f8fe77d6c7dd802b70b0873b9": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "6 GPU-heavy",
+      "mode": "controlled",
+      "repeat": 2,
+      "nodes": 6,
+      "qwenNodes": 2,
+      "gpuNodes": 4,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 1.127140500000678,
+      "batchSeconds": 4.176285200001075,
+      "throughputPerMinute": 114.93467926948007,
+      "p50WorkflowSeconds": 3.303856134414673,
+      "p95WorkflowSeconds": 4.067734956741333,
+      "maxAdmissionWaitSeconds": 1.5638095000012981,
+      "planningPhaseSeconds": 0.9881889000007504,
+      "reviewPhaseSeconds": 0.27841329999864683,
+      "modeledGpuBusyFraction": 0.5746733963474003,
+      "modeledQwenBusyFraction": 0.39269348750405686,
+      "clientErrors": [],
+      "workflowStates": {
+        "f5f45665ea695ada10fc9aa8a0c1e52c": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ef75e5ee95d0e772900644f637b8771b": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "bfb7ffad112921b1c6a73eab52c1316c": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6815e5f3febd58d59344befbb43231f0": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "2d3bd42390b92bb20563db1c7a0537a7": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "473cacad3dc6ff0ada0eb9b36d94f92e": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6c69081d5e5616401f068664b1e0a6fd": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "5eff4854e35c218842cbf91114cb641d": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "8 balanced",
+      "mode": "controlled",
+      "repeat": 0,
+      "nodes": 8,
+      "qwenNodes": 4,
+      "gpuNodes": 4,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 1.4700880000000325,
+      "batchSeconds": 4.185568999999305,
+      "throughputPerMinute": 114.6797484404342,
+      "p50WorkflowSeconds": 3.2968770265579224,
+      "p95WorkflowSeconds": 4.0089805126190186,
+      "maxAdmissionWaitSeconds": 1.5737747000002855,
+      "planningPhaseSeconds": 0.9356262000001152,
+      "reviewPhaseSeconds": 0.27872259999821836,
+      "modeledGpuBusyFraction": 0.573398742202171,
+      "modeledQwenBusyFraction": 0.19591123691907508,
+      "clientErrors": [],
+      "workflowStates": {
+        "aa6f1021c1aca123c5315730e040ef17": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "cf27d4e299ebd08e42d7c682ffe5d4d9": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "b8ad1864a0c6af100d55aaeb04dd8d00": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "431e217216dcc288914e8e83af5249eb": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "01051a6b6d7288b7d13ff8e229917821": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6558226846dddcac9dc16d400f081736": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "a0678ad0b92dc773defcf0925c1e1ca7": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "33afe8bcf15d372e3be309e84be29203": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "8 balanced",
+      "mode": "controlled",
+      "repeat": 1,
+      "nodes": 8,
+      "qwenNodes": 4,
+      "gpuNodes": 4,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 1.7630697000004147,
+      "batchSeconds": 4.2041472000000795,
+      "throughputPerMinute": 114.17297662650607,
+      "p50WorkflowSeconds": 3.254619002342224,
+      "p95WorkflowSeconds": 4.006675958633423,
+      "maxAdmissionWaitSeconds": 1.5948762000007264,
+      "planningPhaseSeconds": 0.9627913999993325,
+      "reviewPhaseSeconds": 0.27201489999970363,
+      "modeledGpuBusyFraction": 0.5708648831325304,
+      "modeledQwenBusyFraction": 0.19504550173694785,
+      "clientErrors": [],
+      "workflowStates": {
+        "5efdc8243772d086fe466d8d5fbb354a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "af134d2bcffcbf8ed27c7b992e93a22b": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "5adf6d6ce263e3b51bcd0dc67b6d250a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "45bb0b87d3da2078ca401a307db2ecc1": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c1ba3947c5f13f5b1592ce7a399b177a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d7f8ee0f1d67436cb5585ad3e2334ebb": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "9b2be7b1dca090c083b7e3ed0e35a9c5": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "29e1766633c512568c42961b0a051b93": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "8 balanced",
+      "mode": "controlled",
+      "repeat": 2,
+      "nodes": 8,
+      "qwenNodes": 4,
+      "gpuNodes": 4,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 1.3924597000004724,
+      "batchSeconds": 3.7648037999988446,
+      "throughputPerMinute": 127.49668389097656,
+      "p50WorkflowSeconds": 3.0056560039520264,
+      "p95WorkflowSeconds": 3.7014477252960205,
+      "maxAdmissionWaitSeconds": 1.3982414000001882,
+      "planningPhaseSeconds": 0.8987242999992304,
+      "reviewPhaseSeconds": 0.1394841000001179,
+      "modeledGpuBusyFraction": 0.6374834194548827,
+      "modeledQwenBusyFraction": 0.21780683498041825,
+      "clientErrors": [],
+      "workflowStates": {
+        "e88bfb15a0a328cb532d824e714ef294": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "89a5503295119625dcd1ef501ac48240": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "20f12694569a1435760f448c61387544": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "a0481a7b4a5b232df09c76474d89495a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "e5be507d3193f8f4c9736a0b2a477cc2": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "2ac06f9dae0c45ae4a4a6347256ec3e3": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "809c21d2ed8c1c2483a7ac9c81ff9cf7": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6e11f4796c6bd3d39a8349b15bbf68bc": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "12 GPU-heavy",
+      "mode": "controlled",
+      "repeat": 0,
+      "nodes": 12,
+      "qwenNodes": 4,
+      "gpuNodes": 8,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 2.0878057000008994,
+      "batchSeconds": 2.6190341000001354,
+      "throughputPerMinute": 183.27367329809687,
+      "p50WorkflowSeconds": 2.4160529375076294,
+      "p95WorkflowSeconds": 2.5256190299987793,
+      "maxAdmissionWaitSeconds": 0.13198860000011337,
+      "planningPhaseSeconds": 0.9021814000006998,
+      "reviewPhaseSeconds": 0.12328239999988,
+      "modeledGpuBusyFraction": 0.4581841832452422,
+      "modeledQwenBusyFraction": 0.31309252521758213,
+      "clientErrors": [],
+      "workflowStates": {
+        "8312387671863b7160652cc8bd6953f3": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "e1c90033d23bb7bba2a809b0851b4f91": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6e6b1b3d8ed5bc6b0f5ba1e177666cbf": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "6a5f64e3f8781a9138cbec808f36314c": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d969ab457e4f55f8b000844f1b12cbde": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "f9a34340d45c1a509d582f6b6e681c24": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "1afba2092950acfd76e28e08d565668f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "37d387444410ccd6df1f75b5080dd737": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "12 GPU-heavy",
+      "mode": "controlled",
+      "repeat": 1,
+      "nodes": 12,
+      "qwenNodes": 4,
+      "gpuNodes": 8,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 2.5030294000007416,
+      "batchSeconds": 2.587965200000326,
+      "throughputPerMinute": 185.47390049910234,
+      "p50WorkflowSeconds": 2.461532235145569,
+      "p95WorkflowSeconds": 2.575444459915161,
+      "maxAdmissionWaitSeconds": 0.12478340000052413,
+      "planningPhaseSeconds": 0.8924695000005158,
+      "reviewPhaseSeconds": 0.14528409999911673,
+      "modeledGpuBusyFraction": 0.4636847512477559,
+      "modeledQwenBusyFraction": 0.3168512466859665,
+      "clientErrors": [],
+      "workflowStates": {
+        "e3cc59deee7410d0272c28c0769fdfad": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "4ae0bb5e7c5cbac45ad67a5e8031134c": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "5009b40344a019d904ebd9624c35646a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "5f334601a5aa4a017922f7ec29349efe": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "44289f6f102e320fbf1c7f2d0aacf76c": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "0561d176972dea00faeb1e9cbeca12d9": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "1f72f1cd34626c9ccb0fcf2267984672": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "a03f731f72a2b9c7f18168fef2097536": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "12 GPU-heavy",
+      "mode": "controlled",
+      "repeat": 2,
+      "nodes": 12,
+      "qwenNodes": 4,
+      "gpuNodes": 8,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 2.4926094000002195,
+      "batchSeconds": 3.2691375000013068,
+      "throughputPerMinute": 146.82771832014043,
+      "p50WorkflowSeconds": 2.9061282873153687,
+      "p95WorkflowSeconds": 3.0731804370880127,
+      "maxAdmissionWaitSeconds": 0.35210300000107964,
+      "planningPhaseSeconds": 1.0363418000015372,
+      "reviewPhaseSeconds": 0.3096068999984709,
+      "modeledGpuBusyFraction": 0.3670692958003511,
+      "modeledQwenBusyFraction": 0.25083068546357323,
+      "clientErrors": [],
+      "workflowStates": {
+        "dc951b1277a51facb90659930727e586": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ffeaf35c391a6b253064c9146642f86d": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "264d5b901e224416ed4959b24973faa2": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "65484a2a01bbd160dd93f6ebd69a28c2": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "0dd67eccc4a0f9123ca520b9399675eb": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "afa022437b5e20fd085d337fa08715e3": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "41c33f8fbf73c33f41001e7b9728de22": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "aaad2718acdf9b3f7059834082cb301a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "16 balanced",
+      "mode": "controlled",
+      "repeat": 0,
+      "nodes": 16,
+      "qwenNodes": 8,
+      "gpuNodes": 8,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 3.2952876999988803,
+      "batchSeconds": 3.223081500000262,
+      "throughputPerMinute": 148.9258028380483,
+      "p50WorkflowSeconds": 2.854991912841797,
+      "p95WorkflowSeconds": 3.046124219894409,
+      "maxAdmissionWaitSeconds": 0.36860210000122606,
+      "planningPhaseSeconds": 0.9873124000005191,
+      "reviewPhaseSeconds": 0.31775589999961085,
+      "modeledGpuBusyFraction": 0.3723145070951207,
+      "modeledQwenBusyFraction": 0.1272074565908329,
+      "clientErrors": [],
+      "workflowStates": {
+        "aa03a0c25ac78e127211ac24ccaa3e5a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "0f1f418e11fdf37a0cba31240438a32f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "04e72a2b8b1f4623c0221b1fce92ad71": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "df5783b1d7cbd50ae59f3d653b770371": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "2e870b60ecd4333afc3618a4883ba473": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "736c72a9503731b4a535dbeb907560a5": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "09ded56ada7a5989e752aaf20229d0ed": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d7fdb737b1e5129dfaf1ca9332273b02": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "16 balanced",
+      "mode": "controlled",
+      "repeat": 1,
+      "nodes": 16,
+      "qwenNodes": 8,
+      "gpuNodes": 8,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 3.17744280000079,
+      "batchSeconds": 3.2253659999987576,
+      "throughputPerMinute": 148.8203199265401,
+      "p50WorkflowSeconds": 2.9121013879776,
+      "p95WorkflowSeconds": 3.047981023788452,
+      "maxAdmissionWaitSeconds": 0.3300293000011152,
+      "planningPhaseSeconds": 0.9895758999991813,
+      "reviewPhaseSeconds": 0.3182214999997086,
+      "modeledGpuBusyFraction": 0.3720507998163502,
+      "modeledQwenBusyFraction": 0.12711735660391965,
+      "clientErrors": [],
+      "workflowStates": {
+        "f423d8afbf39437724e984c45fc641aa": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "19f3896cce867177c08c65646571ce54": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "f9167889c1a8b85c7798e15426957940": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "d6cdf228416ccfa2c2dcbead6e46936f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "8b92281a2cc65b735ac137c62b700afe": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "c8d22ce661a17d2f6e630c291d4d2f1b": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "53847341a8fb5e9c37e159550535397f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "a1737bde06661c89388065ef7a1287fa": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "16 balanced",
+      "mode": "controlled",
+      "repeat": 2,
+      "nodes": 16,
+      "qwenNodes": 8,
+      "gpuNodes": 8,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 2.9750115999995614,
+      "batchSeconds": 3.2875144999998156,
+      "throughputPerMinute": 146.00696057767257,
+      "p50WorkflowSeconds": 2.9147146940231323,
+      "p95WorkflowSeconds": 3.0465359687805176,
+      "maxAdmissionWaitSeconds": 0.3781509999989794,
+      "planningPhaseSeconds": 0.9888987000013003,
+      "reviewPhaseSeconds": 0.32996540000021923,
+      "modeledGpuBusyFraction": 0.3650174014441814,
+      "modeledQwenBusyFraction": 0.12471427882676198,
+      "clientErrors": [],
+      "workflowStates": {
+        "43becc9f07897a5f13f2d42623fd8c6a": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "de70e2015d3249efabece30e93d40379": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "3ca557777802ed19934e186a210c4a3f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "0ceb1f651bfff84fce7aec125a28ca6f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "38299469e0fd7475e9248f8aa12d2df3": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "050a76683cddfd03ada8b6c62e5a133f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "8299f8f1e7855706f62e56ab298dd8be": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "a0fbae09eb5f61c3fdb2b7b5f321e4e4": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "2 split",
+      "mode": "burst",
+      "repeat": 0,
+      "nodes": 2,
+      "qwenNodes": 1,
+      "gpuNodes": 1,
+      "workflows": 8,
+      "completed": 1,
+      "needsAttention": 7,
+      "generationPosts": 1,
+      "duplicatePosts": 0,
+      "startupSeconds": 0.3680110999994213,
+      "batchSeconds": 4.784617700001036,
+      "throughputPerMinute": 12.540186857559593,
+      "p50WorkflowSeconds": 2.7870678901672363,
+      "p95WorkflowSeconds": 2.7870678901672363,
+      "maxAdmissionWaitSeconds": 0.2549763000006351,
+      "planningPhaseSeconds": 0.9791374000014912,
+      "reviewPhaseSeconds": 0.47383829999853333,
+      "modeledGpuBusyFraction": 0.25080373715119186,
+      "modeledQwenBusyFraction": 0.6855302148799245,
+      "clientErrors": [
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        }
+      ],
+      "workflowStates": {
+        "5e1902846e99c074b57c11c5d01f145c": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "53a0f2565f55e0bad30a2430714e3f9b": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "fd61abbbe66dc2278749aa6bf4f21b62": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "4557d2e8a000f0bae6284a923a958c8c": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "3b06f2edde0d3e35e319f49911ab5ebe": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "0fa6c6d23bcf89b24c577351c92df90d": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "f95ac8c0363445bb47dbd94bec2ad431": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "d4456aaf95312b97ab3a8b5326b33abd": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "4 balanced",
+      "mode": "burst",
+      "repeat": 0,
+      "nodes": 4,
+      "qwenNodes": 2,
+      "gpuNodes": 2,
+      "workflows": 8,
+      "completed": 2,
+      "needsAttention": 6,
+      "generationPosts": 2,
+      "duplicatePosts": 0,
+      "startupSeconds": 1.0304353999999876,
+      "batchSeconds": 3.070750599999883,
+      "throughputPerMinute": 39.07839340648653,
+      "p50WorkflowSeconds": 2.618206262588501,
+      "p95WorkflowSeconds": 2.638518810272217,
+      "maxAdmissionWaitSeconds": 0.334065199998804,
+      "planningPhaseSeconds": 0.974955300000147,
+      "reviewPhaseSeconds": 0.3033362999995006,
+      "modeledGpuBusyFraction": 0.39078393406486533,
+      "modeledQwenBusyFraction": 0.534071376555316,
+      "clientErrors": [
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        }
+      ],
+      "workflowStates": {
+        "93b39c21f0ff74b30ee3b8c0a2448e0a": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "8e7ba614294ecbbc2ac095e75ba92279": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "24fecf0f61085755c4b77778c758cc52": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "59761a8e416323b3fe17572bb27c94af": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "9acd293b25d20d70ea2d5d843c975dab": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "fa17ff2cebf6f089a75315498742d475": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "8b59135bd7ef24f3da6c22b7a0742215": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "06caf606ad1ade35b0ab0aa88d5459bc": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "8 balanced",
+      "mode": "burst",
+      "repeat": 0,
+      "nodes": 8,
+      "qwenNodes": 4,
+      "gpuNodes": 4,
+      "workflows": 8,
+      "completed": 4,
+      "needsAttention": 4,
+      "generationPosts": 4,
+      "duplicatePosts": 0,
+      "startupSeconds": 1.7600566000000981,
+      "batchSeconds": 2.7990411999999196,
+      "throughputPerMinute": 85.74364678876712,
+      "p50WorkflowSeconds": 2.643535017967224,
+      "p95WorkflowSeconds": 2.701239824295044,
+      "maxAdmissionWaitSeconds": 0.33982860000105575,
+      "planningPhaseSeconds": 0.9817383999998128,
+      "reviewPhaseSeconds": 0.2928744999990158,
+      "modeledGpuBusyFraction": 0.4287182339438356,
+      "modeledQwenBusyFraction": 0.29295745986162103,
+      "clientErrors": [
+        {
+          "node": "gpu_0",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_0",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_1",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_2",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_2",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        },
+        {
+          "node": "gpu_3",
+          "operation": "submit",
+          "status": 409,
+          "message": "A Shapecast job is active or uncertain on this worker. Reconcile it before submitting another."
+        },
+        {
+          "node": "gpu_3",
+          "operation": "status",
+          "status": 404,
+          "message": "Worker has no record of this dispatch. No generation was retried."
+        }
+      ],
+      "workflowStates": {
+        "aad38fff92a56376fdff39ec8bc5b22e": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "f1e0e1f09fbc9427431ded60a9558ee8": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "919b9607ac544edcb2534a9fa1c0579f": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "6eea42db487851d847a66fb1f1f429f7": {
+          "state": "needs_attention",
+          "asset": "uncertain",
+          "writing": "completed"
+        },
+        "d46909a6d7bf540d0f8de564165347b5": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "26f77ab32d3046fe63e7cf91c4f3bb88": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "ce2f05826006ab9bc76762f9b987c3e6": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "f5ccbdffeec8d60e844e2428fd1c616c": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    },
+    {
+      "scenario": "16 balanced",
+      "mode": "burst",
+      "repeat": 0,
+      "nodes": 16,
+      "qwenNodes": 8,
+      "gpuNodes": 8,
+      "workflows": 8,
+      "completed": 8,
+      "needsAttention": 0,
+      "generationPosts": 8,
+      "duplicatePosts": 0,
+      "startupSeconds": 3.40047659999982,
+      "batchSeconds": 3.08398169999964,
+      "throughputPerMinute": 155.64294690855527,
+      "p50WorkflowSeconds": 2.8345983028411865,
+      "p95WorkflowSeconds": 2.9125850200653076,
+      "maxAdmissionWaitSeconds": 0.27607030000035593,
+      "planningPhaseSeconds": 0.9768905000000814,
+      "reviewPhaseSeconds": 0.2894974999999249,
+      "modeledGpuBusyFraction": 0.38910736727138817,
+      "modeledQwenBusyFraction": 0.1329450171510576,
+      "clientErrors": [],
+      "workflowStates": {
+        "2f2c0bb48c1b0e6faa1130558c4fa150": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "3e2535f83db3fe2adc9f17aaf86fd82f": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "3f9254411088381073ca93abc73e45f7": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "14efeee03d56e5eef852dd45fef03ec2": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "25cf7d298e83411e9cd6af50547656c1": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "0ec293d442b34b86ee77c437f8495f46": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "b6de5d49fe8eb93a42dcfc961ddceb3b": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        },
+        "f889f5b48a758cdeaef9e96874962290": {
+          "state": "completed",
+          "asset": "completed",
+          "writing": "completed"
+        }
+      }
+    }
+  ],
+  "resilience": [
+    {
+      "scenario": "disconnect",
+      "passed": true,
+      "state": "completed",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "completed"
+    },
+    {
+      "scenario": "worker-restart",
+      "passed": true,
+      "state": "completed",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "completed"
+    },
+    {
+      "scenario": "coordinator-restart",
+      "passed": true,
+      "state": "completed",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "completed"
+    },
+    {
+      "scenario": "lost-submit-response",
+      "passed": true,
+      "state": "needs_attention",
+      "generationPosts": 1,
+      "writing": "completed",
+      "asset": "uncertain"
+    }
+  ]
+}
