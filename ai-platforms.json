@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-12-19",
+  "platforms": [
+    {
+      "id": "ollama-local",
+      "name": "Ollama · local Qwen",
+      "website": "https://ollama.com/",
+      "pricing": ["free"],
+      "deployment": "offline",
+      "myAiCloud": true,
+      "capabilities": ["Planning", "Writing"],
+      "description": "Run the configured qwen3:4b model on your own computer through the My AI Cloud worker.",
+      "costNote": "Local use has no subscription or provider inference fee. Hardware, electricity and model licence terms still apply.",
+      "integration": "Local worker adapter implemented; availability is checked in your private coordinator.",
+      "source": "https://ollama.com/"
+    },
+    {
+      "id": "shapecast-local",
+      "name": "Shapecast",
+      "website": "https://shapecast.io/",
+      "pricing": ["paid"],
+      "deployment": "offline",
+      "myAiCloud": true,
+      "capabilities": ["3D assets", "GLB models"],
+      "description": "Generate 3D assets on your own AI PC through the My AI Cloud worker.",
+      "costNote": "Paid software licence. Processing runs locally after setup; hardware and operating costs still apply.",
+      "integration": "Local worker adapter implemented; end-to-end export and physical phone qualification remain pending.",
+      "source": "https://shapecast.io/"
+    }
+  ]
+}
