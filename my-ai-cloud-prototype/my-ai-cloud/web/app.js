@@ -8,7 +8,7 @@ async function api(route, data = {}) {
     headers: { 'Content-Type': 'application/json', 'X-FlashHook-CSRF': csrf }, body: JSON.stringify(data) });
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 401) { importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
     throw new Error(result.error || 'Coordinator request failed.');
   }
   return result;
@@ -64,6 +64,7 @@ function render() {
   if (!snapshot.workflows.length) $('workflowList').textContent = 'No projects yet.';
   lastListKey = listKey;
   }
+  updateModel(w);
   if (!w) return;
   $('projectTitle').textContent = w.brief.slice(0, 140);
   $('workflowState').textContent = w.state.replaceAll('_', ' ');
@@ -116,6 +117,81 @@ async function refresh() {
     render();
   } finally { polling = false; }
 }
+// Model attachment is independent of generation and writing; no provider call.
+let modelKey = null, modelSequence = 0, modelViewer = null, modelReady = false;
+function clearModel() {
+  modelSequence++; modelKey = null; modelReady = false;
+  modelViewer?.dispose(); modelViewer = null;
+  $('modelViewport').hidden = true; $('modelAttach').hidden = true;
+  $('modelFile').value = ''; $('modelPanel').hidden = true;
+  $('viewModel').disabled = true; $('downloadModel').disabled = true;
+}
+async function modelRequest(action, id, file = null) {
+  const response = await fetch('/api/preview/' + action + '/' + id, {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+    headers: {'Content-Type': file ? 'model/gltf-binary' : 'application/json', 'X-FlashHook-CSRF': csrf},
+    body: file || '{}'
+  });
+  if (!response.ok) {
+    if (response.status === 401) { clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
+    const result = await response.json(); throw new Error(result.error || 'Model request failed.');
+  }
+  return action === 'view' ? response.arrayBuffer() : response.json();
+}
+function modelInfo(info) {
+  modelReady = info.attached;
+  $('modelBadge').textContent = info.attached ? 'Owner-attached GLB' : 'Export required';
+  $('modelStatus').textContent = info.attached ? 'Saved on this coordinator · ' + (info.bytes / 1048576).toFixed(1) + ' MiB. Open the preview on this device.' : 'The job completed, but no model file has been attached yet.';
+  $('modelAttach').hidden = info.attached;
+  $('viewModel').disabled = !info.attached; $('downloadModel').disabled = !info.attached;
+}
+function updateModel(w) {
+  const key = !snapshot?.demo && w?.tasks.asset.state === 'completed' && w.tasks.asset.jobId ? w.id : null;
+  if (key === modelKey) return;
+  clearModel();
+  if (!key) return;
+  modelKey = key; $('modelPanel').hidden = false;
+  $('modelBadge').textContent = 'Checking'; $('modelStatus').textContent = 'Checking for an attached model…';
+  const sequence = modelSequence;
+  modelRequest('info',key).then(info=>{if(sequence===modelSequence)modelInfo(info);}).catch(e=>{
+    if(sequence===modelSequence){$('modelStatus').textContent=e.message+' Refresh model status to retry.';$('modelAttach').hidden=true;}
+  });
+}
+$('refreshModel').addEventListener('click',()=>{if(snapshot && !$('workspace').hidden){clearModel();updateModel(snapshot.workflows.find(w=>w.id===selected));}});
+$('attachModel').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey, sequence=modelSequence, file=$('modelFile').files?.[0];
+  if(!id||modelReady||!file||!/\.glb$/i.test(file.name)||file.size>32*1024*1024)throw new Error('Choose an exported GLB file no larger than 32 MiB.');
+  $('attachModel').disabled=true; $('modelStatus').textContent='Saving model privately on this coordinator…';
+  try{
+    const info=await modelRequest('attach',id,file);
+    if(sequence===modelSequence){$('modelFile').value='';modelInfo(info);}
+  }catch(e){if(sequence===modelSequence){$('modelStatus').textContent=e.message;try{const info=await modelRequest('info',id);if(sequence===modelSequence)modelInfo(info);}catch{} }throw e;}
+  finally{$('attachModel').disabled=false;}
+}));
+$('viewModel').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,sequence=++modelSequence;if(!id||!modelReady)return;
+  modelViewer?.dispose();modelViewer=null;
+  $('viewModel').disabled=true;$('modelStatus').textContent='Loading the saved model…';
+  try{
+    const raw=await modelRequest('view',id);if(sequence!==modelSequence)return;
+    $('modelViewport').hidden=false;
+    const canvas=$('modelCanvas').cloneNode(false);$('modelCanvas').replaceWith(canvas);
+    const viewer=await window.ModelPreview.open(canvas,raw);
+    if(sequence!==modelSequence){viewer.dispose();return;}
+    modelViewer=viewer;$('modelStatus').textContent='Model displayed · owner-attached export, not independently certified.';
+  }catch(e){if(sequence===modelSequence){$('modelViewport').hidden=true;$('modelStatus').textContent=e.message;}throw e;}
+  finally{if(sequence===modelSequence)$('viewModel').disabled=false;}
+}));
+$('downloadModel').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,sequence=modelSequence;if(!id||!modelReady)return;
+  const raw=await modelRequest('view',id);if(sequence!==modelSequence)return;
+  const url=URL.createObjectURL(new Blob([raw],{type:'model/gltf-binary'}));
+  const link=document.createElement('a');link.href=url;link.download='flashhook-'+id+'.glb';
+  try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+}));
+$('zoomIn').addEventListener('click',()=>modelViewer?.zoomIn());
+$('zoomOut').addEventListener('click',()=>modelViewer?.zoomOut());
+$('resetModel').addEventListener('click',()=>modelViewer?.reset());
 $('unlockForm').addEventListener('submit', event => { event.preventDefault(); attempt(async () => {
   const passphrase = $('passphrase').value; $('passphrase').value = '';
   const result = await api('/api/unlock', { passphrase }); csrf = result.csrf;
@@ -125,7 +201,7 @@ $('newProject').addEventListener('click', () => {
   if (!snapshot) return;
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
 });
-$('lock').addEventListener('click', () => attempt(async () => { importSequence++; await api('/api/lock'); location.reload(); }));
+$('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearModel(); await api('/api/lock'); location.reload(); }));
 $('checkNodes').addEventListener('click', () => attempt(async () => {
   $('checkNodes').disabled = true; say('Checking enrolled workers and their actual engines…');
   try {
