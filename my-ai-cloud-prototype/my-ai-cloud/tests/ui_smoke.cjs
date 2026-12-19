@@ -12,6 +12,7 @@ class Element {
   addEventListener(event, callback) { this.handlers[event] = callback; }
   replaceChildren(...children) { this.children = children; }
   append(child) { this.children.push(child); if (['assetNode', 'textNode'].includes(this.id) && !this.value) this.value = child.value; }
+  click() { this.clicked = true; }
   fire(event) { assert.ok(this.handlers[event], `Missing ${event} handler on ${this.id}`); this.handlers[event]({ preventDefault() {} }); }
 }
 
@@ -19,9 +20,11 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
   const elements = new Map();
   const element = id => { if (!elements.has(id)) elements.set(id, new Element(id)); return elements.get(id); };
   const intervals = [];
-  let cookie = '';
+  let cookie = '', createCalls = 0, downloadedBlob = null;
+  const file = (text, name='flash-hook-studio3d-brief.txt') => { const bytes = new TextEncoder().encode(text); return {name, size:bytes.byteLength, arrayBuffer:async()=>bytes.buffer}; };
   const origin = 'http://127.0.0.1:47842';
   const fetchWithCookie = async (route, options = {}) => {
+    if (route === '/api/cloud/create') createCalls++;
     const headers = { ...options.headers, ...(cookie ? { Cookie: cookie } : {}) };
     if (options.method === 'POST') headers.Origin = origin;
     const response = await fetch(origin + route, { ...options, headers });
@@ -29,6 +32,7 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
     return response;
   };
   const context = vm.createContext({ document: { getElementById: element, createElement: () => new Element() },
+    TextDecoder, Blob, URL: {createObjectURL(blob) { downloadedBlob = blob; return 'blob:synthetic'; }, revokeObjectURL() {}}, setTimeout,
     fetch: fetchWithCookie, location: { reload() {} }, Date, console,
     setInterval: (fn, ms) => { const handle = setInterval(fn, ms); intervals.push(handle); return handle; } });
   const until = async (predicate, label, timeout = 25000) => {
@@ -45,10 +49,30 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
     element('checkNodes').fire('click');
     await until(() => element('notice').textContent.includes('Worker checks complete'), 'read-only worker checks');
     assert.equal(element('demo').hidden, false, 'Demo must be labeled');
-    element('brief').value = 'Create a lighthouse prop and a scene introduction.';
+    const imported = '3D Studio brief\n\nGoal\nCreate a lighthouse prop and a scene introduction.\n\nCreator notes only.';
+    const picker = element('briefFile');
+    picker.files = [file(imported)]; picker.fire('change');
+    await until(() => element('brief').value === imported, 'local brief import');
+    assert.equal(createCalls, 0, 'Import must not submit a plan');
+    picker.files = [file('Replacement')]; picker.fire('change');
+    await until(() => element('notice').textContent.includes('Existing text was preserved'), 'non-destructive import');
+    assert.equal(element('brief').value, imported);
+    element('brief').value = '';
+    picker.files = [file('x'.repeat(4001))]; picker.fire('change');
+    await until(() => element('notice').textContent.includes('4,000 characters'), 'oversized brief rejected');
+    assert.equal(element('brief').value, '');
+    picker.files = [file('not plain text', 'file.html')]; picker.fire('change');
+    await until(() => element('notice').textContent.includes('UTF-8 .txt'), 'wrong file type rejected');
+    picker.files = [file('bad\u0000text')]; picker.fire('change');
+    await until(() => element('notice').textContent.includes('nonempty plain-text'), 'binary content rejected');
+    picker.files = [file(imported)]; picker.fire('change');
+    await until(() => element('brief').value === imported, 'valid import restored');
+    assert.equal(createCalls, 0);
     element('constraints').value = 'Copper roof, no lettering.';
     element('projectForm').fire('submit');
     await until(() => element('workflowState').textContent === 'awaiting review', 'Qwen plan');
+    assert.equal(createCalls, 1, 'Planning is explicit');
+    assert.equal(element('exportResult').disabled, true);
     assert.equal(element('composer').hidden, true);
     assert.equal(element('stageQueue')['aria-current'], 'step');
     assert.match(element('writingTask').textContent, /scene introduction/);
@@ -72,6 +96,15 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
     assert.match(element('joinedText').textContent, /job_1/);
     assert.equal(element('workflowState').textContent, 'completed');
     assert.equal(element('stageResult')['aria-current'], 'step');
+    assert.equal(element('exportResult').disabled,false);
+    element('exportResult').fire('click');
+    await until(()=>downloadedBlob !== null,'local result download');
+    const result=await downloadedBlob.text();
+    assert.match(result,/SIMULATED FlashHook result/);
+    assert.match(result,/job_1/);
+    assert.match(result,/evening tide/);
+    assert.match(result,/no asset file/);
+    assert.doesNotMatch(result,/ticket|schemaHash|synthetic-demo-token/);
     element('newProject').fire('click');
     assert.equal(element('composer').hidden, false);
     assert.equal(element('detail').hidden, true);
