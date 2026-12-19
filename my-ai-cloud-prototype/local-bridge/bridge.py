@@ -34,6 +34,31 @@ class Problem(Exception):
         self.upstream_status = upstream_status
 
 
+def job_failure(error):
+    """Classify provider failures without forwarding logs, paths, or credentials."""
+    raw = error[:12000] if isinstance(error, str) else ''
+    lower = raw.lower()
+    failure = {'code': 'provider_failed', 'reference': hashlib.sha256(raw.encode()).hexdigest()[:16],
+               'summary': 'Shapecast reports that this job failed without a recognized failure reason.'}
+    exit_code = re.search(r'engine exited with\s+(-?\d{1,10})', lower)
+    if 'out of memory' in lower or 'cannot allocate memory' in lower:
+        failure.update(code='memory_exhausted', summary='The worker ran out of memory. Free worker memory or reduce asset settings before reviewing a retry.')
+    elif exit_code:
+        failure.update(code='engine_crash', engineExitCode=int(exit_code.group(1)),
+            summary='The Shapecast engine crashed while loading or running the model. Check worker model readiness before reviewing a retry.')
+        if 'loading pipeline components' in lower:
+            failure['summary'] = 'The reference-image engine crashed while loading the model. Check local model readiness before reviewing a retry.'
+        if 'offline mode is enabled' in lower:
+            failure['offlineModeReported'] = True
+    elif any(value in lower for value in ('no such host', 'name resolution', 'getaddrinfo', 'name or service not known')):
+        failure.update(code='dns_unavailable', summary='The worker could not resolve a required service. Restore its DNS connection before reviewing a retry.')
+    elif 'offline' in lower and any(value in lower for value in ('not found', 'not in the cache', 'localentrynotfound', 'cannot find')):
+        failure.update(code='local_model_missing', summary='Offline mode could not find a required local model. Repair its local model installation before reviewing a retry.')
+    elif any(value in lower for value in ('connection refused', 'connection timed out', 'cannot reach', 'download failed')):
+        failure.update(code='model_service_unavailable', summary='The worker could not reach a required model service. Check its connection and local model availability before reviewing a retry.')
+    return failure
+
+
 def strict_json(raw):
     def pairs(items):
         out = {}
@@ -258,6 +283,8 @@ class Manager:
             raise Problem(409, 'Installed schema does not document job monitoring. Inspect Shapecast directly.')
         result = self.call('shapecast', '/v1/jobs/' + job_id)
         state = result.get('status')
+        if state == 'complete':
+            state = 'completed'
         allowed = {'pending', 'queued', 'running', 'processing', 'completed', 'succeeded', 'failed', 'cancelled',
                    'generating_image', 'awaiting_selection'}
         diagnostic = ('Reference image ready. Review and approve it in Shapecast to begin the 3D mesh.'
@@ -265,8 +292,16 @@ class Manager:
                       'Creating the reference image; the 3D mesh is not complete.'
                       if state == 'generating_image' else
                       'Only recognized status is shown. Open Shapecast for outputs and detailed errors.')
-        return {'jobId': job_id, 'status': state if isinstance(state, str) and state in allowed else 'unknown',
-                'diagnostic': diagnostic}
+        reply = {'jobId': job_id, 'status': state if isinstance(state, str) and state in allowed else 'unknown',
+                 'diagnostic': diagnostic}
+        if state == 'failed':
+            reply['failure'] = job_failure(result.get('error'))
+            reply['diagnostic'] = reply['failure']['summary']
+        elif state in ('completed', 'succeeded'):
+            reply['diagnostic'] = 'Shapecast reports that this job completed.'
+        elif state == 'cancelled':
+            reply['diagnostic'] = 'Shapecast reports that this job was cancelled.'
+        return reply
 
 
 class BridgeServer(ThreadingHTTPServer):

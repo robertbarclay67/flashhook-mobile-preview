@@ -20,13 +20,13 @@ FILE = '33333333-3333-4333-8333-333333333333'
 class ExportAPI:
     def __init__(self):
         self.raw = glb(); self.posts = 0; self.ready = False; self.lost = False
-        self.wrong_job = False; self.auth = True; self.calls = []
+        self.wrong_job = False; self.auth = True; self.calls = []; self.job_status = 'completed'
     def verify_export_auth(self, token, asset): return self.auth
     def __call__(self, path, token, body=None, binary=False):
         self.calls.append(path)
         if path == '/openapi.json':
             return {'info':copy.deepcopy(REVIEWED['info']), 'paths':copy.deepcopy(REVIEWED['paths']), 'components':{'schemas':copy.deepcopy(REVIEWED['schemas'])}}
-        if path == '/v1/jobs/' + JOB: return {'id':JOB,'status':'completed','files':[]}
+        if path == '/v1/jobs/' + JOB: return {'id':JOB,'status':self.job_status,'files':[]}
         if path == '/v1/assets?limit=500': return [{'id':ASSET,'job_id':JOB}]
         if path == '/v1/assets/' + ASSET:
             return {'id':ASSET,'job_id':'different' if self.wrong_job else JOB,
@@ -109,13 +109,14 @@ class AutoPreviewTests(unittest.TestCase):
             self.assertEqual(store.get('workflow')['tasks']['asset']['jobId'],JOB)
         finally:cloud.close()
     def test_phone_request_approval_automatically_attaches_completed_job(self):
+        self.api.job_status = 'complete'
         class PhoneEngine(Engine):
             def __call__(self, engine, path, token='', body=None, timeout=6):
                 if path == '/v1/jobs':
                     self.posts += 1
                     return {'id':JOB}
                 if path == '/v1/jobs/' + JOB:
-                    return {'status':'completed'}
+                    return {'status':'complete'}
                 return super().__call__(engine,path,token,body,timeout)
         engine=PhoneEngine()
         doc=self.api('/openapi.json','fixture');doc['openapi']='3.1.0'

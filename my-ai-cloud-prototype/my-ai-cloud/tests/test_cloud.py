@@ -340,7 +340,7 @@ class CoordinatorTests(unittest.TestCase):
         wid = self.plan(); self.start(wid)
         wait_for(lambda: self.store.get(wid), lambda w: w['tasks']['writing']['state'] == 'completed' and w['tasks']['asset'].get('jobId'))
         self.engine.offline = True; self.cloud.reconcile(wid)
-        w = wait_for(lambda: self.store.get(wid), lambda w: 'unavailable' in w['tasks']['asset'].get('diagnostic', ''))
+        w = wait_for(lambda: self.store.get(wid), lambda w: w['tasks']['asset'].get('checkState') == 'error')
         self.assertEqual(w['tasks']['writing']['state'], 'completed')
         self.assertEqual(w['tasks']['asset']['jobId'], 'job_1')
         self.assertEqual(self.engine.posts, 1)

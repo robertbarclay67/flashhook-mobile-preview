@@ -139,7 +139,7 @@ class WorkerExports:
         call = lambda path, **kwargs: self.transport(path, token, **kwargs)
         check_contract(call('/openapi.json'))
         current = call('/v1/jobs/' + job)
-        if current.get('id') != job or current.get('status') not in ('completed', 'succeeded'):
+        if current.get('id') != job or current.get('status') not in ('complete', 'completed', 'succeeded'):
             raise Problem(409, 'Shapecast has not confirmed this exact job as completed.')
         file = self.glb(current.get('files', []))
         if not file:

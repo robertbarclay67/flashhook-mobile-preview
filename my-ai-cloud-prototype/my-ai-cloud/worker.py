@@ -217,17 +217,23 @@ class Worker:
                 record = db.execute('SELECT * FROM dispatches WHERE id=?', (dispatch_id,)).fetchone()
             if not record:
                 raise Problem(404, 'Worker has no record of this dispatch. No generation was retried.')
-            if record['state'] in ('completed', 'succeeded', 'failed', 'cancelled'):
-                return {'state': record['state'], 'jobId': record['job'], 'diagnostic': 'Terminal worker record retained.'}
             if not record['job']:
-                return {'state': 'uncertain', 'jobId': None, 'diagnostic': 'Inspect Shapecast directly; the stored dispatch has no confirmed job ID.'}
+                return {'state': 'uncertain', 'jobId': None, 'statusVerified': False,
+                        'diagnostic': 'The stored dispatch has no confirmed job ID. A new generation cannot safely be retried.'}
             # Manager.job verifies the current contract and documented GET path.
             _, digest, _ = manager.schema()
             result = manager.job({'jobs': {record['job']: digest}}, record['job'])
             with self.connect() as db:
                 db.execute("UPDATE dispatches SET state=?, updated=? WHERE id=? AND state NOT IN ('completed','succeeded','failed','cancelled')", (result['status'], time.time(), dispatch_id))
                 current = db.execute('SELECT state FROM dispatches WHERE id=?', (dispatch_id,)).fetchone()['state']
-            return {'state': current, 'jobId': record['job'], 'diagnostic': result['diagnostic']}
+            normalize = lambda state: 'completed' if state in ('completed', 'succeeded') else state
+            verified = normalize(current) == normalize(result['status'])
+            reply = {'state': current, 'jobId': record['job'], 'providerState': result['status'],
+                     'statusVerified': verified, 'diagnostic': result['diagnostic'] if verified else
+                     'Provider state differs from the saved terminal record. Reconcile this mismatch before retrying.'}
+            if result.get('failure'):
+                reply['failure'] = result['failure']
+            return reply
         raise Problem(400, 'Unsupported operation.')
 
 

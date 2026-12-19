@@ -82,7 +82,7 @@
           <section class="card review-card" id="reviewPanel" hidden>
             <h2>Review the exact request</h2><p class="muted">GPU slot reserved. Check what will be sent to Shapecast before proceeding.</p>
             <p id="reviewDestination" class="mono"></p><pre id="reviewPayload"></pre>
-            <label class="check"><input id="approval" type="checkbox"><span>I approve this exact Shapecast request, the Qwen writing task, and automatic GLB export and private preview storage after the asset completes.</span></label>
+            <label class="check"><input id="approval" type="checkbox"><span id="approvalText">I approve this exact Shapecast request, the Qwen writing task, and automatic GLB export and private preview storage after the asset completes.</span></label>
             <button id="start" disabled>Approve and run both tasks</button>
             <p class="muted">Approval expires in five minutes and is bound to this session. A restart requires fresh approval. Uncertain submissions are never retried automatically.</p>
           </section>
@@ -91,9 +91,11 @@
             <div class="task-grid">
               <article class="task asset-task">
                 <div class="titleRow"><h3>3D asset</h3><span id="assetState" class="badge"></span></div>
-                <p id="assetDestination" class="muted"></p><p id="assetQueue" class="queue-status"></p><p id="assetDiagnostic"></p><p id="assetJob" class="mono"></p><p id="assetTiming" class="muted"></p>
-                <button id="reconcile" class="secondary">Check existing job record</button>
-                <p class="muted">If reference selection is required, approve it in Shapecast on the GPU PC.</p>
+                <p id="assetDestination" class="muted"></p><p id="assetQueue" class="queue-status"></p><p id="assetDiagnostic" role="status" aria-live="polite"></p><p id="assetJob" class="mono"></p><p id="assetTiming" class="muted"></p>
+                <p id="assetCheckStatus" class="muted" role="status" aria-live="polite"></p>
+                <details id="assetFailureDetails" hidden><summary id="assetFailureSummary">Failure details</summary><pre id="assetFailureText"></pre></details>
+                <div class="actions"><button id="reconcile" class="secondary">Check existing job record</button><button id="retryAsset" class="secondary" hidden>Review 3D asset retry</button></div>
+                <p id="assetRecoveryHint" class="muted"></p>
               </article>
               <article class="task writing-task">
                 <div class="titleRow"><h3>Writing</h3><span id="writingState" class="badge"></span></div>

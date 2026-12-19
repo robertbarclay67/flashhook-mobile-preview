@@ -89,6 +89,8 @@ class CloudHandler(Handler):
                 result = cloud.start(data.get('workflowId'), data.get('reviewId'), data.get('approved'), owner)
             elif route == 'reconcile':
                 result = cloud.reconcile(data.get('workflowId'))
+            elif route == 'retry-asset':
+                result = cloud.retry_asset(data.get('workflowId'), owner)
             elif route == 'cancel':
                 result = cloud.cancel(data.get('workflowId'))
             else:

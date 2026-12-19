@@ -1,7 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let csrf = '', selected = null, snapshot = null, reviewing = null, dirty = false, polling = false, populated = false, creating = false;
-let lastListKey = '', importSequence = 0;
+let lastListKey = '', importSequence = 0, checkingWorkflow = null, retryingWorkflow = null;
+const assetActionErrors = new Map();
 const say = (message, error = false) => { $('notice').textContent = message; $('notice').classList.toggle('error', error); };
 async function api(route, data = {}) {
   const response = await fetch(route, { method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
@@ -40,6 +41,9 @@ function showStage(w) {
     needs_attention: [-1, 'Action required. Check the task diagnostics; uncertain submissions must not be repeated.']
   };
   let [current, hint] = guide[w.state] || [-1, 'Check the workflow and task status below.'];
+  if(w.assetOnlyRetry && w.state === 'awaiting_approval') hint = 'Inspect and approve the new 3D asset request. Existing writing will be kept.';
+  if(w.assetOnlyRetry && w.state === 'queued') hint = 'The approved 3D asset retry is queued. Existing writing is kept.';
+  if(w.assetOnlyRetry && w.state === 'running') hint = 'Track the 3D asset retry below. Existing writing is kept.';
   if (w.review?.otherSession) hint = 'The active review belongs to another browser session. No approval is available here.';
   else if (w.resumeRequired) hint = 'Pending request restored. Queue it for fresh validation and session review.';
   else if (w.tasks.asset.state === 'awaiting_selection') hint = 'Action required: select the reference in Shapecast on the asset worker.';
@@ -84,7 +88,26 @@ function render() {
   $('assetJob').textContent = w.tasks.asset.jobId ? 'Job ' + w.tasks.asset.jobId : '';
   $('writingTask').textContent = w.plan?.writingTask || '';
   $('writingOutput').textContent = w.tasks.writing.output || w.tasks.writing.diagnostic || 'Writing starts after approval; it does not wait for the GPU job to finish.';
-  $('reconcile').disabled = !w.dispatchId;
+  const asset = w.tasks.asset, checking = checkingWorkflow === w.id || asset.checkState === 'checking';
+  $('reconcile').disabled = !w.dispatchId || checking;
+  $('reconcile').textContent = checking ? 'Checking existing job…' : 'Check existing job record';
+  $('assetCheckStatus').textContent = checking ? 'Checking the existing Shapecast job. No new generation is being submitted.' : assetActionErrors.get(w.id) ||
+    (asset.checkDiagnostic || '') + (asset.lastChecked ? ' Checked ' + formatTime(asset.lastChecked) + '.' : '');
+  const failure = asset.failure || w.assetAttempts?.[w.assetAttempts.length - 1]?.asset.failure;
+  $('assetFailureSummary').textContent = asset.failure ? 'Failure details' : 'Previous failure details';
+  $('assetFailureDetails').hidden = !failure;
+  $('assetFailureText').textContent = failure ? [asset.failure ? 'Current attempt' : 'Previous attempt', failure.summary, 'Reason: ' + failure.code,
+    failure.engineExitCode !== undefined ? 'Engine exit: ' + failure.engineExitCode : '',
+    failure.offlineModeReported ? 'Offline mode was reported during model loading.' : '',
+    'Diagnostic reference: ' + failure.reference].filter(Boolean).join('\n') : '';
+  $('retryAsset').hidden = asset.state !== 'failed';
+  $('retryAsset').disabled = !w.dispatchId || !asset.jobId || asset.retryBlocked === true || checking || retryingWorkflow === w.id;
+  $('retryAsset').textContent = retryingWorkflow === w.id ? 'Verifying failed job…' : 'Review 3D asset retry';
+  $('assetRecoveryHint').textContent = asset.state === 'failed' ?
+    (w.tasks.writing.state === 'completed' ? 'Your completed writing is saved. ' : '') +
+    (asset.retryBlocked ? 'Check the existing job record successfully before reviewing a retry.' : 'A retry checks the failed job and opens a fresh approval for the 3D asset only.') :
+    ['uncertain','unknown'].includes(asset.state) ? 'Submission is unresolved. Check the existing record before any new generation.' :
+    asset.state === 'awaiting_selection' ? 'Reference selection is required in Shapecast on the worker.' : '';
   const waiting = ['queued_for_capacity', 'preparing'].includes(w.state);
   $('preparePanel').hidden = !['awaiting_review', 'awaiting_approval', 'preparing', 'queued_for_capacity', 'queued'].includes(w.state);
   $('prepare').disabled = waiting || w.state === 'queued';
@@ -98,6 +121,10 @@ function render() {
     $('reviewDestination').textContent = 'Worker ' + w.tasks.asset.nodeId + ' · POST /v1/jobs · schema ' + review.schemaHash.slice(0, 12) + ' · expires ' + formatTime(review.expires);
   }
   $('start').disabled = !review || dirty || !$('approval').checked || review.expires <= Date.now() / 1000;
+  $('start').textContent = w.assetOnlyRetry ? 'Approve and retry 3D asset' : 'Approve and run both tasks';
+  $('approvalText').textContent = w.assetOnlyRetry ?
+    'I approve this new exact Shapecast request and automatic GLB export and private preview storage. Existing writing will be kept.' :
+    'I approve this exact Shapecast request, the Qwen writing task, and automatic GLB export and private preview storage after the asset completes.';
   showStage(w);
   $('joined').hidden = !w.result; $('exportResult').disabled = !resultText(w, snapshot.nodes, snapshot.demo);
   $('joinedText').textContent = w.result ? 'Both tasks completed for project ' + w.id + '. Asset job: ' + w.result.asset.jobId : '';
@@ -299,9 +326,23 @@ $('approval').addEventListener('change', render);
 $('start').addEventListener('click', () => attempt(async () => {
   const w = snapshot.workflows.find(item => item.id === selected); if (!w?.review || w.review.otherSession || w.review.expires <= Date.now() / 1000 || dirty || !$('approval').checked) return;
   $('start').disabled = true; await api('/api/cloud/start', { workflowId: selected, reviewId: w.review.id, approved: true });
-  $('approval').checked = false; await refresh(); say('Both tasks approved and queued. Watch each lane for dispatch, progress or a required action.');
+  $('approval').checked = false; await refresh(); say(w.assetOnlyRetry ? '3D asset retry approved and queued. Existing writing is kept.' : 'Both tasks approved and queued. Watch each lane for dispatch, progress or a required action.');
 }));
-$('reconcile').addEventListener('click', () => attempt(async () => { await api('/api/cloud/reconcile', { workflowId: selected }); say('Checking the worker’s existing dispatch record. No generation is being resubmitted.'); }));
+$('reconcile').addEventListener('click', () => attempt(async () => {
+  const id = selected; checkingWorkflow = id; assetActionErrors.delete(id); render();
+  try { await api('/api/cloud/reconcile', { workflowId: id }); await refresh(); }
+  catch(error) { assetActionErrors.set(id,error.message); throw error; }
+  finally { checkingWorkflow = null; if(snapshot) render(); }
+}));
+$('retryAsset').addEventListener('click', () => attempt(async () => {
+  const id = selected; retryingWorkflow = id; assetActionErrors.delete(id); render();
+  try {
+    await api('/api/cloud/retry-asset', {workflowId:id}); await refresh();
+    say('Failed job verified. Review and approve a new 3D asset request; existing writing is kept.');
+    if(selected === id) $('preparePanel').scrollIntoView({block:'start'});
+  } catch(error) { assetActionErrors.set(id,error.message); throw error; }
+  finally { retryingWorkflow = null; if(snapshot) render(); }
+}));
 $('cancel').addEventListener('click', () => attempt(async () => { await api('/api/cloud/cancel', { workflowId: selected }); await refresh(); }));
 attempt(async () => {
   const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' }); if (!response.ok) throw new Error('Cannot initialize a local session.');

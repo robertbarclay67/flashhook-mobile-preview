@@ -252,7 +252,7 @@ class QueueTests(unittest.TestCase):
                 w['tasks']['asset'].update(state='dispatching')))
         self.cloud.close(); self.cloud = Coordinator(self.cfg, self.clients, self.store, poll_interval=.02)
         self.cloud.reconcile(wid)
-        wait_for(lambda: self.store.get(wid), lambda w: 'unavailable' in w['tasks']['asset'].get('diagnostic', ''))
+        wait_for(lambda: self.store.get(wid), lambda w: w['tasks']['asset'].get('checkState') == 'error')
         self.assertEqual(self.engine.posts, 0)
         self.assertEqual(self.store.reservations()[0]['workflowId'], wid)
 

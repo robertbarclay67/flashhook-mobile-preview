@@ -241,7 +241,7 @@ class Coordinator:
                 w['preview'] = {'state': 'queued', 'attempts': 0, 'nextCheck': 0}
                 w['tasks']['asset'].update(state='queued', queuedAt=time.time(), nextCheck=0,
                     diagnostic='Approved and queued for the reserved GPU worker.')
-                if w['tasks']['writing']['state'] not in ('completed', 'running'):
+                if not w.get('assetOnlyRetry') and w['tasks']['writing']['state'] not in ('completed', 'running'):
                     w['tasks']['writing'].update(state='queued', queuedAt=time.time())
             self.store.change(wid, approve)
             self.store.reserve_gpu(self.store.get(wid)['tasks']['asset']['nodeId'], wid, 'approved')
@@ -343,12 +343,24 @@ class Coordinator:
         if status not in allowed: status = 'unknown'
         with self._gate:
             def update(w):
-                if w['tasks']['asset']['state'] in TERMINAL:
+                task = w['tasks']['asset']
+                normalized = 'completed' if status in SUCCESS else status
+                task.update(lastChecked=time.time(), checkState='checked',
+                            checkDiagnostic='Existing job record refreshed.',
+                            retryBlocked=result.get('statusVerified') is False)
+                if task['state'] in TERMINAL:
+                    if normalized != task['state'] or result.get('jobId') != task.get('jobId'):
+                        task.update(retryBlocked=True, checkDiagnostic='The checked record differs from this saved terminal job. Reconciliation is required before any retry.')
+                        return False
+                    task['diagnostic'] = str(result.get('diagnostic', task.get('diagnostic', '')))[:500]
+                    if result.get('failure'):
+                        task['failure'] = copy.deepcopy(result['failure'])
                     return False
                 w.pop('approved', None)
-                task = w['tasks']['asset']
-                task.update(state='completed' if status in SUCCESS else status, jobId=result.get('jobId'),
+                task.update(state=normalized, jobId=result.get('jobId'),
                             diagnostic=str(result.get('diagnostic', ''))[:500])
+                if result.get('failure'):
+                    task['failure'] = copy.deepcopy(result['failure'])
                 if status in SUCCESS | {'failed', 'cancelled'}: task['finished'] = time.time()
                 self._join(w)
                 return True
@@ -371,25 +383,73 @@ class Coordinator:
         self.wake.set()
 
     def reconcile(self, wid):
-        w = self.store.get(wid)
-        if not w.get('dispatchId'): raise Problem(409, 'No submitted or uncertain dispatch exists for this workflow.')
         with self._gate:
+            w = self.store.get(wid)
+            if not w.get('dispatchId'): raise Problem(409, 'No submitted or uncertain dispatch exists for this workflow.')
             if wid in self._polling: self._poll_again.add(wid)
-            else: self._queue_poll(wid, w)
+            elif not self._queue_poll(wid, w):
+                raise Problem(429, 'Job checks are busy. Try this check again shortly.')
+            self.store.change(wid, lambda current: current['tasks']['asset'].update(
+                checkState='checking', checkDiagnostic='Checking the existing provider job; no generation is being submitted.'))
         return {'checking': True}
 
+    def retry_asset(self, wid, owner):
+        """Prepare a fresh approval after independently verifying exact failure."""
+        previous = self.store.get(wid)
+        asset = previous['tasks']['asset']
+        if (getattr(self, 'demo', False) or asset['state'] != 'failed' or
+                not previous.get('dispatchId') or not asset.get('jobId')):
+            raise Problem(409, 'Only a confirmed failed asset job can be reviewed for retry. Check its existing record first.')
+        result = self.call(asset['nodeId'], 'status', dispatchId=previous['dispatchId'])
+        if (result.get('state') != 'failed' or result.get('providerState') != 'failed' or
+                result.get('statusVerified') is not True or result.get('jobId') != asset['jobId']):
+            raise Problem(409, 'The provider has not confirmed failure of this exact job. No new generation was queued.')
+        with self._gate:
+            if wid in self._polling:
+                raise Problem(409, 'The existing job check is still finishing. Wait for its result before reviewing a retry.')
+            def reset(current):
+                if (current.get('dispatchId') != previous['dispatchId'] or
+                        current['tasks']['asset']['state'] != 'failed'):
+                    raise Problem(409, 'The asset changed during verification. No new generation was queued.')
+                history = current.setdefault('assetAttempts', [])
+                if len(history) >= 10:
+                    raise Problem(409, 'Asset attempt limit reached. Retain these records for review before continuing.')
+                saved_asset = copy.deepcopy(current['tasks']['asset'])
+                saved_asset.update(diagnostic=result.get('diagnostic', saved_asset.get('diagnostic', '')),
+                                   lastChecked=time.time())
+                if result.get('failure'):
+                    saved_asset['failure'] = copy.deepcopy(result['failure'])
+                history.append({'dispatchId': current['dispatchId'], 'asset': saved_asset,
+                                'requestSettings': copy.deepcopy(current.get('requestSettings', {}))})
+                for key in ('dispatchId', 'review', 'approved', 'prepareRequest', 'result', 'preview'):
+                    current.pop(key, None)
+                current['assetOnlyRetry'] = True
+                current['state'] = 'awaiting_review'
+                current['tasks']['asset'] = {'engine': 'shapecast', 'nodeId': asset['nodeId'], 'state': 'awaiting_review',
+                    'diagnostic': 'Previous failure verified. A fresh exact-request approval is required for the 3D asset retry.'}
+            self.store.change(wid, reset)
+            self.store.release_gpu(wid)
+            self._last_poll.pop(wid, None)
+            return self.prepare(wid, previous.get('requestSettings', {}), owner)
+
     def _queue_poll(self, wid, w):
-        if wid in self._polling or len(self._polling) >= 4 or self.stop.is_set(): return False
+        if not w.get('dispatchId') or wid in self._polling or len(self._polling) >= 4 or self.stop.is_set(): return False
         self._polling.add(wid); self._last_poll[wid] = time.time()
         self.controls.submit(self._poll, wid, w)
         return True
 
     def _poll(self, wid, w):
         try:
-            self._asset_result(wid, self.call(w['tasks']['asset']['nodeId'], 'status', dispatchId=w['dispatchId']))
+            result = self.call(w['tasks']['asset']['nodeId'], 'status', dispatchId=w['dispatchId'])
+            with self._gate:
+                if self.store.get(wid).get('dispatchId') == w['dispatchId']:
+                    self._asset_result(wid, result)
         except Exception:
-            self.store.change(wid, lambda current: current['tasks']['asset'].update(
-                diagnostic='Status unavailable. Last known state and GPU reservation retained; no generation retry.'))
+            def unavailable(current):
+                if current.get('dispatchId') == w['dispatchId']:
+                    current['tasks']['asset'].update(lastChecked=time.time(), checkState='error', retryBlocked=True,
+                        checkDiagnostic='Could not read the provider record. Saved status and writing were retained; no generation was retried.')
+            self.store.change(wid, unavailable)
         finally:
             with self._gate:
                 self._polling.discard(wid)

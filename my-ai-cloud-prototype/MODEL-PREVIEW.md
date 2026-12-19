@@ -24,6 +24,23 @@ Shapecast. Rigged/animated models and interactive rig editing are outside this
 static preview workflow. The installed API documents the automatic-reference
 option; its behavior in a real phone-started generation remains to be qualified.
 
+## Failed asset jobs and phone recovery
+
+The asset lane shows classified failure details and an inline, timestamped result
+when **Check existing job record** finishes. Checks read the exact provider job,
+including terminal failures; unavailable checks preserve the original failure and
+completed writing. Provider logs, paths, and credentials are not sent to the phone.
+The installed provider's `complete` status is normalized to `completed`.
+
+**Review 3D asset retry** verifies that the worker ledger and that same provider
+job both still report failure. It retains the old attempt and dispatch, preserves
+writing, and queues a fresh exact-request review. Only a new approval submits a
+new asset dispatch; writing is not rerun. Unknown/uncertain submissions, missing
+job IDs, changed provider states, and failed verification cannot enter this retry
+path. Up to ten old attempts are retained per workflow. A renderer/export failure
+on an otherwise completed asset continues to use **Prepare preview**, rather than
+generating another asset.
+
 ## Installed provider contract and identity
 
 Read-only inspection over the existing, host-key-verified DAMIEN connection on
