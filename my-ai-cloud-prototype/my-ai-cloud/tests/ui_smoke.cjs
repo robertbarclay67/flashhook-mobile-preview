@@ -13,6 +13,8 @@ class Element {
   replaceChildren(...children) { this.children = children; }
   append(child) { this.children.push(child); if (['assetNode', 'textNode'].includes(this.id) && !this.value) this.value = child.value; }
   click() { this.clicked = true; }
+  focus() { this.focused = true; }
+  scrollIntoView() { this.scrolledIntoView = true; }
   fire(event) { assert.ok(this.handlers[event], `Missing ${event} handler on ${this.id}`); this.handlers[event]({ preventDefault() {} }); }
 }
 
@@ -46,6 +48,13 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
     element('passphrase').value = 'synthetic-demo-only-123'; element('unlockForm').fire('submit');
     await until(() => element('assetNode').children.length > 0, 'node selector population');
     await until(() => !element('composer').hidden && element('detail').hidden, 'new project view');
+    element('newProject').fire('click');
+    assert.equal(element('brief').focused, true, 'New must move focus to the project brief');
+    assert.equal(element('brief').scrolledIntoView, true, 'New must bring the brief into view on phones');
+    assert.match(element('notice').textContent, /New project ready/);
+    assert.equal(createCalls, 0, 'Opening a new project must not submit work');
+    // This fixture exercises the existing manual-reference workflow.
+    element('automaticReference').checked = false;
     element('checkNodes').fire('click');
     await until(() => element('notice').textContent.includes('Worker checks complete'), 'read-only worker checks');
     assert.equal(element('demo').hidden, false, 'Demo must be labeled');

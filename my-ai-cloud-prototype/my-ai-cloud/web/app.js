@@ -216,9 +216,12 @@ $('unlockForm').addEventListener('submit', event => { event.preventDefault(); at
   $('unlock').hidden = true; $('workspace').hidden = false; await refresh(); say('Coordinator unlocked. Select workers and ask Qwen to plan your project.');
 }); });
 $('newProject').addEventListener('click', () => {
-  if (!snapshot) return;
+  if (!snapshot) { say('The workspace is still loading. Try New again when it is connected.', true); return; }
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
   $('automaticReference').checked = true;
+  say('New project ready. Enter your project brief.');
+  $('brief').focus({preventScroll:true});
+  $('brief').scrollIntoView({block:'center'});
 });
 $('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearModel(); await api('/api/lock'); location.reload(); }));
 $('checkNodes').addEventListener('click', () => attempt(async () => {
