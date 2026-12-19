@@ -4,12 +4,15 @@ import getpass
 import os
 from pathlib import Path
 import secrets
+import re
+import threading
 import sys
 
 from common import Manager, Problem
 from bridge import BridgeServer, Handler
 from coordinator import Coordinator, Store
 from nodes import load_config, NodeClient
+from previews import Previews, MAX_PREVIEW
 
 WEB = Path(__file__).with_name('web')
 
@@ -38,12 +41,16 @@ class InstanceLock:
 class CloudServer(BridgeServer):
     def __init__(self, port, passphrase, coordinator, private_origin=None):
         self.coordinator = coordinator
+        self.previews = Previews(coordinator.store)
+        self.preview_slot = threading.BoundedSemaphore(2)
         super().__init__(port, passphrase, Manager(), private_origin=private_origin)
         self.RequestHandlerClass = CloudHandler
 
 
 class CloudHandler(Handler):
     def run(self, mutation):
+        if self.path.startswith('/api/preview/'):
+            return self.preview(mutation)
         if not self.path.startswith('/api/cloud/'):
             # Keep session bootstrap/unlock/lock. Legacy engine routes are not
             # exposed here, so all project generation passes the coordinator.
@@ -92,9 +99,56 @@ class CloudHandler(Handler):
         except Exception:
             self.send(500, {'error': 'Coordinator request failed. No automatic generation retry was made.'})
 
+    def preview(self, mutation):
+        # All model bytes require the same session, origin and CSRF checks as
+        # workflows. No user paths, URL fetching, or provider export requests.
+        try:
+            self.boundary(mutation)
+            if not mutation:
+                raise Problem(405, 'Use an authenticated same-origin POST.')
+            _, session = self.session()
+            self.csrf(session)
+            match = re.fullmatch(r'/api/preview/(info|attach|view)/([A-Za-z0-9_-]{1,80})', self.path)
+            if not match or getattr(self.server.coordinator, 'demo', False):
+                raise Problem(404, 'Model attachments are available only for real completed jobs.')
+            action, wid = match.groups()
+            previews = self.server.previews
+            if not self.server.preview_slot.acquire(blocking=False):
+                raise Problem(429, 'Model transfer is busy. Try again later.')
+            try:
+                if action == 'attach':
+                    previews.job(wid)
+                    lengths = self.headers.get_all('Content-Length', [])
+                    if self.headers.get_all('Content-Type') != ['model/gltf-binary']:
+                        raise Problem(415, 'Choose a GLB model.')
+                    if len(lengths) != 1 or not re.fullmatch(r'[0-9]{1,10}', lengths[0]):
+                        raise Problem(400, 'A single Content-Length is required.')
+                    size = int(lengths[0])
+                    if not 28 <= size <= MAX_PREVIEW:
+                        raise Problem(413, 'GLB preview must be at most 32 MiB.')
+                    raw = self.rfile.read(size)
+                    if len(raw) != size:
+                        raise Problem(400, 'Incomplete model transfer.')
+                    return self.send(200, previews.attach(wid, raw))
+                self.body()
+                if action == 'info':
+                    return self.send(200, previews.info(wid))
+                return self.send(200, previews.read(wid), 'model/gltf-binary')
+            finally:
+                self.server.preview_slot.release()
+        except Problem as e:
+            self.close_connection = True
+            self.send(e.status, {'error': e.message})
+        except (OSError, TimeoutError):
+            self.close_connection = True
+        except Exception:
+            self.close_connection = True
+            self.send(500, {'error': 'Model preview could not be read or saved. No generation was submitted.'})
+
     def get(self):
         files = {'/': ('index.html', 'text/html; charset=utf-8'),
                  '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+                 '/model-preview.js': ('model-preview.js', 'text/javascript; charset=utf-8'),
                  '/style.css': ('style.css', 'text/css; charset=utf-8')}
         if self.path in files:
             filename, mime = files[self.path]
