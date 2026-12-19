@@ -5,7 +5,7 @@ import secrets
 import threading
 import time
 
-from common import Problem, WorkerRefusal, text, validate_plan
+from common import Problem, WorkerRefusal, text, validate_plan, fingerprint
 from previews import Previews, MAX_PREVIEW
 import base64
 import hashlib
@@ -16,13 +16,17 @@ SUCCESS = {'completed', 'succeeded'}
 
 class Coordinator:
     QUEUE_VERSION = 1
-    def __init__(self, config, clients, store, poll_interval=10):
+    def __init__(self, config, clients, store, poll_interval=10, retry_limit=3, retry_delays=(20, 60)):
+        if type(retry_limit) is not int or not 1 <= retry_limit <= 3:
+            raise ValueError('Automatic asset attempts must be between one and three.')
         self.config, self.clients, self.store = config, clients, store
         self.pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix='cloud-engine')
         self.controls = ThreadPoolExecutor(max_workers=4, thread_name_prefix='cloud-status')
         self.model_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='cloud-model')
         self.previews = Previews(store)
         self._models = set()
+        self.retry_limit, self.retry_delays = retry_limit, retry_delays
+        self._retry_grants, self._retrying = {}, set()
         self.node_locks = {n['id']: threading.Lock() for n in config['nodes']}
         self.stop, self.wake = threading.Event(), threading.Event()
         self.poll_interval = poll_interval
@@ -41,12 +45,21 @@ class Coordinator:
                 review = w.get('review') or w.get('approved')
                 w.pop('review', None); w.pop('approved', None); w.pop('prepareRequest', None)
                 asset, writing = w['tasks']['asset'], w['tasks']['writing']
+                automatic = w.get('autoRetry')
+                if automatic and automatic.get('phase') in ('waiting', 'preparing', 'running'):
+                    automatic['phase'] = 'paused'
+                    w['diagnostic'] = 'Automatic asset retries paused after restart. A fresh approval is required.'
+                    if asset['state'] == 'failed': w['state'] = 'needs_attention'
                 if writing['state'] in ('queued', 'running'):
                     writing.update(state='interrupted', diagnostic='Coordinator restarted; writing was not automatically rerun.')
                 if w.get('dispatchId') and asset['state'] not in TERMINAL:
                     asset.update(state='reconciling', diagnostic='Recovering the existing worker record; never resubmitting.')
                     w['state'] = 'needs_attention'
                 elif w['state'] not in TERMINAL and w.get('plan'):
+                    if automatic and automatic.get('phase') == 'paused' and not w.get('dispatchId'):
+                        asset.update(state='awaiting_review', diagnostic='Automatic retry paused after restart. Review the request again.')
+                        w['state'] = 'awaiting_review'
+                        return
                     if pending or review:
                         w['prepareRequest'] = {'id': secrets.token_hex(16), 'payload': w.get('requestSettings', pending.get('payload', {}) if pending else {}),
                             'owner': None, 'queuedAt': pending['queuedAt'] if pending else w.get('queueOrigin', w['created']),
@@ -133,7 +146,7 @@ class Coordinator:
         except Exception:
             self._problem(wid, None, 'Qwen could not produce a valid two-task plan. No generation was submitted.')
 
-    def prepare(self, wid, payload, owner):
+    def prepare(self, wid, payload, owner, _automatic=False):
         if not isinstance(payload, dict):
             raise Problem(400, 'Shapecast request must be a JSON object.')
         with self._gate:
@@ -147,6 +160,8 @@ class Coordinator:
                 w['queueOrigin'] = queued_at
                 w['prepareRequest'] = {'id': secrets.token_hex(16), 'payload': copy.deepcopy(payload),
                                        'owner': owner, 'queuedAt': queued_at, 'nextCheck': 0}
+                if _automatic:
+                    w['prepareRequest']['automaticRetry'] = True
                 w['state'] = 'queued_for_capacity'
                 w['tasks']['asset'].update(state='queued', diagnostic='Waiting for a free GPU slot before creating an approval ticket.')
                 w.pop('diagnostic', None)
@@ -189,16 +204,36 @@ class Coordinator:
                     return True
                 if self.store.change(wid, finish):
                     self.store.reserve_gpu(node, wid, 'review', expiry)
+                    if request.get('automaticRetry'):
+                        current = self.store.get(wid)
+                        self.start(wid, current['review']['id'], True, request['owner'], _automatic=True)
         except WorkerRefusal as e:
             if e.code == 'busy': self._wait(wid, request_id, 'Worker is busy. Waiting without submission.')
+            elif request.get('automaticRetry'):
+                self._pause_automatic_prepare(wid, 'Automatic retry validation changed. Review the request again before continuing.')
             else: self._prepare_failed(wid, request_id)
         except Problem as e:
-            if e.status == 502:
+            if request.get('automaticRetry'):
+                self._pause_automatic_prepare(wid, 'Automatic retry paused because worker validation was unavailable or the approved request changed. Review it again.')
+            elif e.status == 502:
                 self._wait(wid, request_id, 'Worker unavailable. The queued request is retained; no submission has occurred.')
             else:
                 self._prepare_failed(wid, request_id)
         except Exception:
-            self._prepare_failed(wid, request_id)
+            if request.get('automaticRetry'):
+                self._pause_automatic_prepare(wid, 'Automatic retry validation was interrupted. Review the request again.')
+            else: self._prepare_failed(wid, request_id)
+
+    def _pause_automatic_prepare(self, wid, diagnostic):
+        with self._gate:
+            def pause(current):
+                if current.get('dispatchId'): return
+                current.pop('prepareRequest', None); current.pop('review', None); current.pop('approved', None)
+                current.update(state='awaiting_review', diagnostic=diagnostic)
+                current['tasks']['asset'].update(state='awaiting_review', diagnostic=diagnostic)
+                if current.get('autoRetry'): current['autoRetry']['phase'] = 'paused'
+            self.store.change(wid, pause)
+            self.store.release_gpu(wid)
 
     def _wait(self, wid, request_id, diagnostic):
         with self._gate:
@@ -225,7 +260,7 @@ class Coordinator:
         w = self.store.get(wid)
         return self.call(w['tasks']['asset']['nodeId'], 'prepare', payload=None)
 
-    def start(self, wid, review_id, approved, owner):
+    def start(self, wid, review_id, approved, owner, _automatic=False):
         with self._gate:
             def approve(w):
                 review = w.get('review')
@@ -235,6 +270,19 @@ class Coordinator:
                     raise Problem(409, 'Review expired or belongs to another session. Prepare a fresh review.')
                 if not self.store.owns_gpu(w['tasks']['asset']['nodeId'], wid):
                     raise Problem(409, 'GPU reservation was lost. Prepare a fresh review.')
+                if _automatic:
+                    grant = self._retry_grants.get(wid)
+                    budget = w.get('autoRetry', {})
+                    if (not grant or grant['expires'] <= time.time() or budget.get('phase') != 'preparing' or
+                            budget.get('attempt', 999) > budget.get('limit', 0) or
+                            grant['node'] != w['tasks']['asset']['nodeId'] or
+                            grant['payloadHash'] != fingerprint(review['payload']) or grant['schemaHash'] != review['schemaHash']):
+                        raise Problem(409, 'Automatic retry approval no longer matches this request. Review it again.')
+                    budget['phase'] = 'running'
+                else:
+                    self._retry_grants[wid] = {'owner':owner,'node':w['tasks']['asset']['nodeId'],
+                        'payloadHash':fingerprint(review['payload']),'schemaHash':review['schemaHash'],'expires':time.time()+86400}
+                    w['autoRetry'] = {'limit':self.retry_limit,'attempt':1,'phase':'running'}
                 w['approved'] = review; w.pop('review')
                 w['runRequested'] = True; w['state'] = 'queued'
                 w['autoPreview'] = True
@@ -292,6 +340,8 @@ class Coordinator:
         w.pop('review', None); w.pop('approved', None)
         w['state'] = 'awaiting_review'
         w['tasks']['asset'].update(state='awaiting_review', diagnostic=diagnostic)
+        if w.get('autoRetry'):
+            w['autoRetry']['phase'] = 'paused'
 
     def _write(self, wid):
         with self._gate:
@@ -329,6 +379,7 @@ class Coordinator:
             w['result'] = {'writing': tasks['writing']['output'], 'asset': {
                 'nodeId': tasks['asset']['nodeId'], 'jobId': tasks['asset'].get('jobId'),
                 'diagnostic': 'Shapecast reports completion. Model preview preparation is tracked separately; rendering is not independent mesh quality certification.'}}
+        elif w.get('autoRetry', {}).get('phase') == 'waiting': w['state'] = 'retrying'
         elif tasks['asset']['state'] == 'awaiting_review': w['state'] = 'awaiting_review'
         elif any(t['state'] in ('uncertain', 'interrupted', 'failed', 'unknown', 'cancelled', 'rejected') for t in tasks.values()): w['state'] = 'needs_attention'
         elif w.get('review'): w['state'] = 'awaiting_approval'
@@ -363,6 +414,19 @@ class Coordinator:
                     task['failure'] = copy.deepcopy(result['failure'])
                 if status in SUCCESS | {'failed', 'cancelled'}: task['finished'] = time.time()
                 self._join(w)
+                budget, grant = w.get('autoRetry', {}), self._retry_grants.get(wid)
+                if status == 'failed' and budget.get('phase') == 'running':
+                    if (grant and grant['expires'] > time.time() and budget['attempt'] < budget['limit'] and
+                            len(w.get('assetAttempts', [])) < 10):
+                        delay = self.retry_delays[min(budget['attempt']-1, len(self.retry_delays)-1)]
+                        budget.update(phase='waiting', nextCheck=time.time()+delay)
+                        w['state'] = 'retrying'
+                    else:
+                        budget['phase'] = 'exhausted' if budget.get('attempt',0) >= budget.get('limit',0) else 'paused'
+                elif status in SUCCESS:
+                    if budget: budget['phase'] = 'completed'
+                elif status in ('uncertain','unknown','cancelled'):
+                    if budget: budget['phase'] = 'paused'
                 return True
             changed = self.store.change(wid, update)
             if not changed: return
@@ -377,6 +441,8 @@ class Coordinator:
                 w.update(state='needs_attention', diagnostic=diagnostic)
                 if task_id: w['tasks'][task_id].update(state=state, diagnostic=diagnostic)
                 if task_id == 'asset': w.pop('approved', None)
+                if task_id == 'asset' and w.get('autoRetry'):
+                    w['autoRetry']['phase'] = 'paused'
                 return True
             changed = self.store.change(wid, update)
             if changed and task_id == 'asset': self.store.reserve_gpu(self.store.get(wid)['tasks']['asset']['nodeId'], wid, state)
@@ -393,10 +459,17 @@ class Coordinator:
                 checkState='checking', checkDiagnostic='Checking the existing provider job; no generation is being submitted.'))
         return {'checking': True}
 
-    def retry_asset(self, wid, owner):
+    def retry_asset(self, wid, owner, _automatic=False):
         """Prepare a fresh approval after independently verifying exact failure."""
         previous = self.store.get(wid)
         asset = previous['tasks']['asset']
+        budget, grant = previous.get('autoRetry', {}), self._retry_grants.get(wid)
+        if _automatic:
+            if (not grant or grant['expires'] <= time.time() or budget.get('phase') != 'waiting' or
+                    budget.get('attempt',999) >= budget.get('limit',0)):
+                raise Problem(409, 'No remaining automatic retry approval exists.')
+        elif grant and budget.get('phase') in ('waiting','preparing'):
+            raise Problem(409, 'Automatic asset retries are still in progress.')
         if (getattr(self, 'demo', False) or asset['state'] != 'failed' or
                 not previous.get('dispatchId') or not asset.get('jobId')):
             raise Problem(409, 'Only a confirmed failed asset job can be reviewed for retry. Check its existing record first.')
@@ -424,13 +497,40 @@ class Coordinator:
                 for key in ('dispatchId', 'review', 'approved', 'prepareRequest', 'result', 'preview'):
                     current.pop(key, None)
                 current['assetOnlyRetry'] = True
+                if _automatic:
+                    current['autoRetry'].update(attempt=current['autoRetry']['attempt']+1, phase='preparing')
+                else:
+                    current.pop('autoRetry', None)
+                    self._retry_grants.pop(wid, None)
                 current['state'] = 'awaiting_review'
                 current['tasks']['asset'] = {'engine': 'shapecast', 'nodeId': asset['nodeId'], 'state': 'awaiting_review',
                     'diagnostic': 'Previous failure verified. A fresh exact-request approval is required for the 3D asset retry.'}
             self.store.change(wid, reset)
             self.store.release_gpu(wid)
             self._last_poll.pop(wid, None)
-            return self.prepare(wid, previous.get('requestSettings', {}), owner)
+            return self.prepare(wid, previous.get('requestSettings', {}), owner, _automatic=_automatic)
+
+    def _automatic_retry(self, wid):
+        try:
+            grant = self._retry_grants.get(wid)
+            if not grant:
+                raise Problem(409, 'Automatic retry approval is unavailable.')
+            self.retry_asset(wid, grant['owner'], _automatic=True)
+        except Exception:
+            with self._gate:
+                def pause(current):
+                    if current.get('autoRetry'):
+                        current['autoRetry']['phase'] = 'paused'
+                    current['diagnostic'] = 'Automatic retries paused while verifying the failed job. Existing results were kept.'
+                    if current['tasks']['asset']['state'] == 'failed':
+                        current['state'] = 'needs_attention'
+                        current['tasks']['asset'].update(retryBlocked=True,
+                            checkDiagnostic='Automatic retry paused because the exact failed job could not be verified. Check the existing record before continuing.')
+                self.store.change(wid, pause)
+        finally:
+            with self._gate:
+                self._retrying.discard(wid)
+            self.wake.set()
 
     def _queue_poll(self, wid, w):
         if not w.get('dispatchId') or wid in self._polling or len(self._polling) >= 4 or self.stop.is_set(): return False
@@ -483,7 +583,8 @@ class Coordinator:
                 w['queuedAt'] = pending['queuedAt']
                 w['resumeRequired'] = pending.get('requiresSession', False)
             if review:
-                w['review'] = {k: review[k] for k in ('id', 'payload', 'schemaHash', 'expires')} if review['owner'] == owner else {'otherSession': True}
+                if not (w.get('autoRetry', {}).get('phase') == 'preparing' and w['id'] in self._retry_grants):
+                    w['review'] = {k: review[k] for k in ('id', 'payload', 'schemaHash', 'expires')} if review['owner'] == owner else {'otherSession': True}
         return {'workflows': rows, 'nodes': self.config['nodes'], 'director': self.config['director'],
                 'reservations': self.store.reservations(), 'prototype': '0.2', 'demo': getattr(self, 'demo', False),
                 'schedulerError': self.scheduler_error,
@@ -553,6 +654,16 @@ class Coordinator:
             if self.scheduler_error: return
             now = time.time()
             rows = self.store.list()
+            for w in rows:
+                retry = w.get('autoRetry', {})
+                grant = self._retry_grants.get(w['id'])
+                if retry.get('phase') == 'preparing' and (not grant or grant['expires'] <= now):
+                    self._pause_automatic_prepare(w['id'], 'Automatic retry approval expired. Review the request again.')
+                    continue
+                if (retry.get('phase') == 'waiting' and retry.get('nextCheck',0) <= now and
+                        w['id'] not in self._retrying and w['id'] not in self._polling and len(self._retrying)<2):
+                    self._retrying.add(w['id'])
+                    self.controls.submit(self._automatic_retry,w['id'])
             for w in rows:
                 preview = w.get('preview', {})
                 if (not getattr(self, 'demo', False) and w.get('autoPreview') and w.get('dispatchId') and

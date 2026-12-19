@@ -45,7 +45,7 @@ class AssetRecoveryTests(unittest.TestCase):
         self.store = Store(self.root / 'projects.sqlite3')
         self.clients = {n['id']: NodeClient(n, self.root, Worker(self.root / n['id'], n['id'], n['capabilities'],
                         self.engine, lambda: 'private-fixture-token')) for n in self.cfg['nodes']}
-        self.cloud = Coordinator(self.cfg, self.clients, self.store, poll_interval=100)
+        self.cloud = Coordinator(self.cfg, self.clients, self.store, poll_interval=100, retry_limit=1)
 
     def tearDown(self):
         self.cloud.close()
@@ -158,6 +158,113 @@ class AssetRecoveryTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+
+class AutomaticRetryTests(unittest.TestCase):
+    tearDown = AssetRecoveryTests.tearDown
+    wait = AssetRecoveryTests.wait
+
+    def setUp(self):
+        AssetRecoveryTests.setUp(self)
+        self.cloud.retry_limit = 3
+        self.cloud.retry_delays = (.05,.05)
+        self.cloud.poll_interval = .02
+
+    def start_project(self):
+        wid = self.cloud.create('Synthetic automatic retry project.', '', 'gpu', 'director')['workflowId']
+        self.wait(lambda:self.store.get(wid),lambda w:w['state']=='awaiting_review')
+        self.cloud.prepare(wid,{},'owner')
+        review = self.wait(lambda:self.store.get(wid),lambda w:w['state']=='awaiting_approval')['review']
+        self.cloud.start(wid,review['id'],True,'owner')
+        return wid
+
+    def test_automatic_retry_succeeds_without_second_approval_or_rewriting(self):
+        wid = self.start_project()
+        result = self.wait(lambda:self.store.get(wid),lambda w:w['state']=='completed')
+        self.assertEqual(self.engine.posts,2)
+        self.assertEqual(result['autoRetry']['attempt'],2)
+        self.assertEqual(result['autoRetry']['phase'],'completed')
+        self.assertEqual(len(result['assetAttempts']),1)
+        writes = [body for _,path,body in self.engine.calls if path=='/api/chat' and 'text' in (body or {}).get('format',{}).get('properties',{})]
+        self.assertEqual(len(writes),1)
+
+    def test_automatic_retries_stop_at_three_total_attempts(self):
+        original = self.engine.__class__.__call__
+        def always_failed(engine,path,token='',body=None,timeout=6):
+            result=original(self.engine,engine,path,token,body,timeout)
+            if path.startswith('/v1/jobs/'): result['status']='failed'
+            return result
+        for client in self.clients.values(): client.worker.transport=always_failed
+        wid=self.start_project()
+        result=self.wait(lambda:self.store.get(wid),lambda w:w.get('autoRetry',{}).get('phase')=='exhausted')
+        time.sleep(.15)
+        self.assertEqual(self.engine.posts,3)
+        self.assertEqual(result['state'],'needs_attention')
+        self.assertEqual(result['tasks']['writing']['state'],'completed')
+        self.assertEqual(len(result['assetAttempts']),2)
+
+    def test_uncertain_submission_never_automatically_repeats(self):
+        self.engine.uncertain=True
+        wid=self.start_project()
+        result=self.wait(lambda:self.store.get(wid),lambda w:w['tasks']['asset']['state']=='uncertain')
+        time.sleep(.15)
+        self.assertEqual(self.engine.posts,1)
+        self.assertEqual(result['autoRetry']['phase'],'paused')
+
+    def test_restart_pauses_unused_retry_budget(self):
+        self.cloud.retry_delays=(10,10)
+        wid=self.start_project()
+        before=self.wait(lambda:self.store.get(wid),lambda w:w.get('autoRetry',{}).get('phase')=='waiting' and w['tasks']['writing']['state']=='completed')
+        self.cloud.close()
+        self.cloud=Coordinator(self.cfg,self.clients,self.store,poll_interval=.02,retry_delays=(.01,.01))
+        time.sleep(.15)
+        result=self.store.get(wid)
+        self.assertEqual(self.engine.posts,1)
+        self.assertEqual(result['autoRetry']['phase'],'paused')
+        self.assertEqual(result['state'],'needs_attention')
+        self.assertEqual(result['tasks']['writing'],before['tasks']['writing'])
+
+    def test_changed_payload_pauses_automatic_approval(self):
+        self.cloud.retry_delays=(.3,.3)
+        wid=self.start_project()
+        self.wait(lambda:self.store.get(wid),lambda w:w.get('autoRetry',{}).get('phase')=='waiting')
+        self.store.change(wid,lambda w:w['plan'].update(assetPrompt='Changed after approval'))
+        result=self.wait(lambda:self.store.get(wid),lambda w:w.get('autoRetry',{}).get('phase')=='paused')
+        self.assertEqual(self.engine.posts,1)
+        self.assertEqual(result['state'],'awaiting_review')
+        self.assertNotIn('review',result)
+
+    def test_provider_state_change_pauses_automatic_retry(self):
+        self.cloud.retry_delays=(.3,.3)
+        wid=self.start_project()
+        self.wait(lambda:self.store.get(wid),lambda w:w.get('autoRetry',{}).get('phase')=='waiting')
+        self.engine.first_state='running'
+        result=self.wait(lambda:self.store.get(wid),lambda w:w.get('autoRetry',{}).get('phase')=='paused')
+        self.assertEqual(self.engine.posts,1)
+        self.assertTrue(result['tasks']['asset']['retryBlocked'])
+
+    def test_uncertainty_on_second_attempt_stops_remaining_retries(self):
+        original=self.engine.__class__.__call__
+        def lose_second_reply(engine,path,token='',body=None,timeout=6):
+            if path=='/v1/jobs' and self.engine.posts==1: self.engine.uncertain=True
+            return original(self.engine,engine,path,token,body,timeout)
+        for client in self.clients.values(): client.worker.transport=lose_second_reply
+        wid=self.start_project()
+        result=self.wait(lambda:self.store.get(wid),lambda w:w['tasks']['asset']['state']=='uncertain')
+        time.sleep(.15)
+        self.assertEqual(self.engine.posts,2)
+        self.assertEqual(result['autoRetry']['attempt'],2)
+        self.assertEqual(result['autoRetry']['phase'],'paused')
+
+    def test_changed_schema_requires_a_new_human_review(self):
+        self.cloud.retry_delays=(.3,.3)
+        wid=self.start_project()
+        self.wait(lambda:self.store.get(wid),lambda w:w.get('autoRetry',{}).get('phase')=='waiting')
+        self.engine.doc['info']={'version':'changed-after-approval'}
+        result=self.wait(lambda:self.store.get(wid),lambda w:w.get('autoRetry',{}).get('phase')=='paused')
+        self.assertEqual(self.engine.posts,1)
+        self.assertEqual(result['state'],'awaiting_review')
+        self.assertNotIn('review',result)
 
 
 if __name__ == '__main__':

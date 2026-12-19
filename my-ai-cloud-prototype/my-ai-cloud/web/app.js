@@ -36,6 +36,7 @@ function showStage(w) {
     awaiting_approval: [2, 'Inspect the exact request and approve it to start both tasks.'],
     queued: [3, 'Approved. Both tasks are queued for execution.'],
     running: [3, 'Track generation and writing independently below.'],
+    retrying: [3, 'The 3D asset is being retried automatically. Existing writing is kept.'],
     completed: [4, 'Both tasks completed. Open the model preview when it is ready below.'],
     cancelled: [-1, 'Project cancelled. Inspect any previously dispatched job in Shapecast.'],
     needs_attention: [-1, 'Action required. Check the task diagnostics; uncertain submissions must not be repeated.']
@@ -44,6 +45,9 @@ function showStage(w) {
   if(w.assetOnlyRetry && w.state === 'awaiting_approval') hint = 'Inspect and approve the new 3D asset request. Existing writing will be kept.';
   if(w.assetOnlyRetry && w.state === 'queued') hint = 'The approved 3D asset retry is queued. Existing writing is kept.';
   if(w.assetOnlyRetry && w.state === 'running') hint = 'Track the 3D asset retry below. Existing writing is kept.';
+  if(w.autoRetry?.phase === 'waiting') hint = 'Another 3D asset attempt is scheduled ('+(w.autoRetry.attempt+1)+' of '+w.autoRetry.limit+'). Existing writing is kept.';
+  if(w.autoRetry?.phase === 'preparing') hint = 'Preparing automatic 3D asset attempt '+w.autoRetry.attempt+' of '+w.autoRetry.limit+'.';
+  if(w.autoRetry?.phase === 'exhausted') hint = 'Automatic 3D asset attempts are exhausted. Check the failure details and recovery options below.';
   if (w.review?.otherSession) hint = 'The active review belongs to another browser session. No approval is available here.';
   else if (w.resumeRequired) hint = 'Pending request restored. Queue it for fresh validation and session review.';
   else if (w.tasks.asset.state === 'awaiting_selection') hint = 'Action required: select the reference in Shapecast on the asset worker.';
@@ -74,13 +78,16 @@ function render() {
   $('projectTitle').textContent = w.brief.slice(0, 140);
   $('workflowState').textContent = w.state.replaceAll('_', ' ');
   $('summary').textContent = w.plan?.summary || (w.state === 'planning' ? 'Qwen is preparing a two-task plan.' : 'No completed plan available.');
+  const retry = w.autoRetry, silentRetry = retry && (['waiting','preparing'].includes(retry.phase) || (retry.attempt>1 && retry.phase==='running'));
   $('workflowDiagnostic').hidden = !w.diagnostic; $('workflowDiagnostic').textContent = w.diagnostic || '';
   for (const [key, prefix] of [['asset', 'asset'], ['writing', 'writing']]) {
-    const task = w.tasks[key]; $(prefix + 'State').textContent = task.state.replaceAll('_', ' ');
+    const task = w.tasks[key]; $(prefix + 'State').textContent = key==='asset' && silentRetry ? 'retrying' : task.state.replaceAll('_', ' ');
     $(prefix + 'Destination').textContent = snapshot.nodes.find(n => n.id === task.nodeId)?.label || task.nodeId;
     $(prefix + 'Timing').textContent = 'Started ' + formatTime(task.started) + (task.finished ? ' · finished ' + formatTime(task.finished) : '');
   }
-  $('assetDiagnostic').textContent = w.tasks.asset.diagnostic || (w.tasks.asset.state === 'completed' ? 'Worker reported completion.' : '');
+  $('assetDiagnostic').textContent = silentRetry ?
+    'Working on the 3D asset automatically. Attempt '+(retry.phase==='waiting'?retry.attempt+1:retry.attempt)+' of '+retry.limit+'.' :
+    w.tasks.asset.diagnostic || (w.tasks.asset.state === 'completed' ? 'Worker reported completion.' : '');
   const reservation = snapshot.reservations?.find(item => item.workflowId === w.id);
   $('assetQueue').textContent = w.resumeRequired ? 'Queued settings restored. Review again in this session to resume.' :
     w.tasks.asset.queuePosition ? 'Queue position ' + w.tasks.asset.queuePosition + ' on the selected GPU worker.' :
@@ -95,25 +102,26 @@ function render() {
     (asset.checkDiagnostic || '') + (asset.lastChecked ? ' Checked ' + formatTime(asset.lastChecked) + '.' : '');
   const failure = asset.failure || w.assetAttempts?.[w.assetAttempts.length - 1]?.asset.failure;
   $('assetFailureSummary').textContent = asset.failure ? 'Failure details' : 'Previous failure details';
-  $('assetFailureDetails').hidden = !failure;
+  $('assetFailureDetails').hidden = !failure || !!silentRetry;
   $('assetFailureText').textContent = failure ? [asset.failure ? 'Current attempt' : 'Previous attempt', failure.summary, 'Reason: ' + failure.code,
     failure.engineExitCode !== undefined ? 'Engine exit: ' + failure.engineExitCode : '',
     failure.offlineModeReported ? 'Offline mode was reported during model loading.' : '',
     'Diagnostic reference: ' + failure.reference].filter(Boolean).join('\n') : '';
-  $('retryAsset').hidden = asset.state !== 'failed';
+  $('retryAsset').hidden = asset.state !== 'failed' || !!silentRetry;
   $('retryAsset').disabled = !w.dispatchId || !asset.jobId || asset.retryBlocked === true || checking || retryingWorkflow === w.id;
   $('retryAsset').textContent = retryingWorkflow === w.id ? 'Verifying failed job…' : 'Review 3D asset retry';
-  $('assetRecoveryHint').textContent = asset.state === 'failed' ?
+  $('assetRecoveryHint').textContent = silentRetry ? '' : asset.state === 'failed' ?
+    (retry?.phase === 'exhausted' ? 'Automatic attempts are exhausted. ' : '') +
     (w.tasks.writing.state === 'completed' ? 'Your completed writing is saved. ' : '') +
     (asset.retryBlocked ? 'Check the existing job record successfully before reviewing a retry.' : 'A retry checks the failed job and opens a fresh approval for the 3D asset only.') :
     ['uncertain','unknown'].includes(asset.state) ? 'Submission is unresolved. Check the existing record before any new generation.' :
     asset.state === 'awaiting_selection' ? 'Reference selection is required in Shapecast on the worker.' : '';
   const waiting = ['queued_for_capacity', 'preparing'].includes(w.state);
-  $('preparePanel').hidden = !['awaiting_review', 'awaiting_approval', 'preparing', 'queued_for_capacity', 'queued'].includes(w.state);
+  $('preparePanel').hidden = !!silentRetry || !['awaiting_review', 'awaiting_approval', 'preparing', 'queued_for_capacity', 'queued'].includes(w.state);
   $('prepare').disabled = waiting || w.state === 'queued';
   $('payload').disabled = waiting || w.state === 'queued';
   $('automaticReference').disabled = waiting || w.state === 'queued';
-  const review = w.review && !w.review.otherSession ? w.review : null;
+  const review = w.review && !w.review.otherSession && !silentRetry ? w.review : null;
   $('reviewPanel').hidden = !review;
   if (review) {
     if (reviewing !== review.id) { reviewing = review.id; dirty = false; $('approval').checked = false; }
@@ -123,8 +131,8 @@ function render() {
   $('start').disabled = !review || dirty || !$('approval').checked || review.expires <= Date.now() / 1000;
   $('start').textContent = w.assetOnlyRetry ? 'Approve and retry 3D asset' : 'Approve and run both tasks';
   $('approvalText').textContent = w.assetOnlyRetry ?
-    'I approve this new exact Shapecast request and automatic GLB export and private preview storage. Existing writing will be kept.' :
-    'I approve this exact Shapecast request, the Qwen writing task, and automatic GLB export and private preview storage after the asset completes.';
+    'I approve this exact 3D asset request with up to three automatic attempts after confirmed failures, plus GLB export and private preview storage. Existing writing will be kept.' :
+    'I approve this exact Shapecast request with up to three automatic 3D asset attempts after confirmed failures, the Qwen writing task, and automatic GLB export and private preview storage.';
   showStage(w);
   $('joined').hidden = !w.result; $('exportResult').disabled = !resultText(w, snapshot.nodes, snapshot.demo);
   $('joinedText').textContent = w.result ? 'Both tasks completed for project ' + w.id + '. Asset job: ' + w.result.asset.jobId : '';
