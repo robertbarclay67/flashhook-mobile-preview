@@ -32,7 +32,8 @@ Update both the coordinator and enrolled workers to the worker/2 protocol.
    Its configured token is read locally from the current Windows user's
    `AppData/Roaming/Shapecast/settings.json`; it never leaves that PC.
 3. Double-click `my-ai-cloud/Start-My-AI-Cloud.cmd`. Create and confirm a new
-   session passphrase in the launch window. Nothing is echoed or saved.
+   four-digit PIN in the launch window. Nothing is echoed or saved. The phone
+   uses a numeric keypad; five incorrect entries lock PIN unlock for ten minutes.
 4. Open **http://127.0.0.1:47841/** and unlock the coordinator.
 5. Check nodes, describe a project, select its workers, and ask Qwen to plan.
 6. Read the worker's live Shapecast schema. Supply any desired supported request

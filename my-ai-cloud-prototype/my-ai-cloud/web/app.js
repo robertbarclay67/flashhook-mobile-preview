@@ -355,6 +355,11 @@ $('cancel').addEventListener('click', () => attempt(async () => { await api('/ap
 attempt(async () => {
   const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' }); if (!response.ok) throw new Error('Cannot initialize a local session.');
   const result = await response.json(); csrf = result.csrf; $('unlock').hidden = result.authorized; $('workspace').hidden = !result.authorized;
+  const pin = result.unlockMode === 'pin', credential = $('passphrase');
+  $('credentialLabel').textContent = pin ? '4-digit PIN' : 'Session passphrase';
+  $('unlockHelp').textContent = pin ? 'Enter the four-digit PIN from the coordinator setup.' : 'Enter the session passphrase from the coordinator launch window.';
+  credential.minLength = pin ? 4 : 12; credential.maxLength = pin ? 4 : 256;
+  credential.inputMode = pin ? 'numeric' : 'text'; credential.pattern = pin ? '[0-9]{4}' : '.{12,256}';
   if (result.authorized) await refresh(); say(result.authorized ? 'Coordinator connected. Existing projects restored.' : 'Coordinator connected. Unlock to view your projects.');
 });
 setInterval(() => attempt(refresh), 2000);

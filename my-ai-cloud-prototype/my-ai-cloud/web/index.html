@@ -18,8 +18,8 @@
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
-    <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
+    <h2>Unlock My AI Cloud</h2><p id="unlockHelp" class="muted">Enter the four-digit PIN from the coordinator setup.</p>
+    <form id="unlockForm"><label id="credentialLabel" for="passphrase">4-digit PIN</label><input id="passphrase" type="password" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" minlength="4" maxlength="4" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
     <div class="workspace-toolbar">

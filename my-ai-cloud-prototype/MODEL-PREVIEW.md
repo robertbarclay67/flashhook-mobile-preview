@@ -3,6 +3,11 @@
 ## Phone workflow after job completion
 
 1. Use the existing private HTTPS coordinator address on the phone and unlock it.
+   New launches use a four-digit PIN and a numeric phone keypad. Five incorrect
+   entries lock PIN unlock across sessions for ten minutes. PINs are held as a
+   salted session hash in memory; HTTPS, Tailscale isolation, session rotation,
+   CSRF checks, and exact-request approvals remain in place. The PIN is separate
+   from the Windows account password used for administrative SSH access.
 2. Leave **Let Shapecast choose the reference automatically** selected for a
    static phone-preview workflow. The exact reviewed request includes
    `concept_auto: true` and `rig: false`; the worker validates both fields against

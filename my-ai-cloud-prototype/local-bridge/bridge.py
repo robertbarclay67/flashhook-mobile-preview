@@ -315,8 +315,12 @@ class BridgeServer(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
-    def __init__(self, port, passphrase, manager=None, private_origin=None):
-        if len(passphrase) < 12:
+    def __init__(self, port, passphrase, manager=None, private_origin=None, allow_pin=False):
+        self.unlock_mode = 'pin' if allow_pin and re.fullmatch(r'[0-9]{4}', passphrase) else 'passphrase'
+        self.allow_pin = allow_pin
+        self.pin_failures = 0
+        self.pin_locked_until = 0
+        if self.unlock_mode != 'pin' and len(passphrase) < 12:
             raise ValueError('Session passphrase must have at least 12 characters.')
         if private_origin is not None:
             parsed = urlsplit(private_origin)
@@ -529,7 +533,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.sessions = {k: v for k, v in self.server.sessions.items() if v['expires'] > now}
                 try:
                     _, current = self.session(authorized=False)
-                    return self.send(200, {'csrf': current['csrf'], 'authorized': current['authorized']})
+                    info = {'csrf': current['csrf'], 'authorized': current['authorized']}
+                    if self.server.allow_pin: info['unlockMode'] = self.server.unlock_mode
+                    return self.send(200, info)
                 except Problem:
                     pass
                 if len(self.server.sessions) >= 16:
@@ -538,23 +544,34 @@ class Handler(BaseHTTPRequestHandler):
                 session = {'csrf': secrets.token_urlsafe(32), 'authorized': False,
                            'expires': now + 8 * 3600, 'jobs': {}}
                 self.server.sessions[sid] = session
-            return self.send(200, {'csrf': session['csrf'], 'authorized': False},
+            info = {'csrf': session['csrf'], 'authorized': False}
+            if self.server.allow_pin: info['unlockMode'] = self.server.unlock_mode
+            return self.send(200, info,
                              cookie=f'fh_session={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800')
         raise Problem(404, 'Unknown bridge route.')
 
     def unlock(self, sid, session, data):
         with self.server.guard:
             now = time.monotonic()
-            self.server.attempts = [x for x in self.server.attempts if now - x < 60]
-            if len(self.server.attempts) >= 5:
-                raise Problem(429, 'Too many unlock attempts. Wait one minute.')
-            self.server.attempts.append(now)
+            pin = self.server.unlock_mode == 'pin'
+            if pin:
+                if now < self.server.pin_locked_until:
+                    raise Problem(429, 'Too many incorrect PINs. Try again in ten minutes.')
+            else:
+                self.server.attempts = [x for x in self.server.attempts if now - x < 60]
+                if len(self.server.attempts) >= 5:
+                    raise Problem(429, 'Too many unlock attempts. Wait one minute.')
+                self.server.attempts.append(now)
             phrase = data.get('passphrase')
+            if pin and (not isinstance(phrase, str) or not re.fullmatch(r'[0-9]{4}', phrase)):
+                self.reject_pin(400, 'Enter your four-digit PIN.')
             if not isinstance(phrase, str) or len(phrase) > 256:
                 raise Problem(400, 'Enter the bridge session passphrase.')
             check = hashlib.scrypt(phrase.encode(), salt=self.server.salt, n=16384, r=8, p=1)
             if not hmac.compare_digest(check, self.server.passhash):
+                if pin: self.reject_pin(401, 'Incorrect PIN.')
                 raise Problem(401, 'Incorrect session passphrase.')
+            if pin: self.server.pin_failures = 0
             # Rotate both session ID and CSRF value after authentication.
             del self.server.sessions[sid]
             new_sid = secrets.token_urlsafe(32)
@@ -562,6 +579,14 @@ class Handler(BaseHTTPRequestHandler):
             self.server.sessions[new_sid] = session
         self.send(200, {'authorized': True, 'csrf': session['csrf']},
                   cookie=f'fh_session={new_sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800')
+
+    def reject_pin(self, status, message):
+        self.server.pin_failures += 1
+        if self.server.pin_failures >= 5:
+            self.server.pin_failures = 0
+            self.server.pin_locked_until = time.monotonic() + 600
+            raise Problem(429, 'Too many incorrect PINs. Try again in ten minutes.')
+        raise Problem(status, message)
 
 
 def main():

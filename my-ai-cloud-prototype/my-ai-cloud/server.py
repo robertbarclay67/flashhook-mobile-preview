@@ -43,7 +43,7 @@ class CloudServer(BridgeServer):
         self.coordinator = coordinator
         self.previews = Previews(coordinator.store)
         self.preview_slot = threading.BoundedSemaphore(2)
-        super().__init__(port, passphrase, Manager(), private_origin=private_origin)
+        super().__init__(port, passphrase, Manager(), private_origin=private_origin, allow_pin=True)
         self.RequestHandlerClass = CloudHandler
 
 
@@ -177,10 +177,10 @@ def main():
     except Exception:
         parser.error('Node configuration is invalid. See README.md and the cluster example.')
     if not sys.stdin.isatty():
-        parser.error('Launch in an interactive terminal to create a hidden session passphrase.')
-    phrase = getpass.getpass('Create My AI Cloud session passphrase (12–256 characters): ')
-    if not 12 <= len(phrase) <= 256 or phrase != getpass.getpass('Confirm session passphrase: '):
-        parser.error('Passphrase length or confirmation did not match.')
+        parser.error('Launch in an interactive terminal to choose a hidden four-digit PIN.')
+    phrase = getpass.getpass('Create FlashHook four-digit PIN: ')
+    if not re.fullmatch(r'[0-9]{4}', phrase) or phrase != getpass.getpass('Confirm four-digit PIN: '):
+        parser.error('PIN must contain exactly four digits and match the confirmation.')
     lock = InstanceLock(args.state_dir)
     cloud = None
     server = None
