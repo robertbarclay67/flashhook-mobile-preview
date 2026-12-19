@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My AI Cloud · FlashHook</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/model-preview.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -96,6 +97,21 @@
                 <div class="titleRow"><h3>Writing</h3><span id="writingState" class="badge"></span></div>
                 <p id="writingDestination" class="muted"></p><p id="writingTask"></p><p id="writingTiming" class="muted"></p><pre id="writingOutput">Writing starts after you approve this workflow.</pre>
               </article>
+            </div>
+          </section>
+          <section class="card result-card" id="modelPanel" hidden>
+            <div class="titleRow"><h2>3D model preview</h2><span class="badge" id="modelBadge">Export required</span></div>
+            <p id="modelStatus" role="status" aria-live="polite">Checking for an attached model…</p>
+            <div id="modelAttach" hidden>
+              <p class="muted">Export this exact completed job in Shapecast as a self-contained, uncompressed GLB (up to 32 MiB), then attach it here once. The model stays on this coordinator and is available to its unlocked sessions.</p>
+              <label for="modelFile">Exported GLB file</label><input type="file" id="modelFile" accept=".glb,model/gltf-binary">
+              <button id="attachModel" type="button">Attach exported model</button>
+            </div>
+            <div class="actions"><button id="refreshModel" type="button" class="secondary">Refresh model status</button><button id="viewModel" type="button" class="secondary" disabled>View saved model</button><button id="downloadModel" type="button" class="secondary" disabled>Download GLB</button></div>
+            <div id="modelViewport" hidden>
+              <canvas id="modelCanvas" tabindex="0" aria-label="Interactive 3D model. Drag or use arrow keys to rotate; pinch, scroll, or use zoom buttons."></canvas>
+              <div class="model-controls"><button id="zoomOut" class="secondary" type="button">− Zoom</button><button id="resetModel" class="secondary" type="button">Reset view</button><button id="zoomIn" class="secondary" type="button">+ Zoom</button></div>
+              <p class="muted">Drag to rotate · pinch or scroll to zoom. Static preview with base colors and textures; advanced materials and animation are not rendered.</p>
             </div>
           </section>
           <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Inspect and export the asset in Shapecast on the selected worker. The reported job completion does not independently verify the asset file.</p><button id="exportResult" class="secondary" type="button">Download project result (.txt)</button><p class="muted">Keep the writing and asset job reference with your FlashHook project. No 3D file is included.</p></section>
