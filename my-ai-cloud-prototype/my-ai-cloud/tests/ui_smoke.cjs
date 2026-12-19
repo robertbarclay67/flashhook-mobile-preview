@@ -8,6 +8,7 @@ const test = require('node:test');
 
 class Element {
   constructor(id = '') { this.id = id; this.value = ''; this.textContent = ''; this.hidden = false; this.disabled = false; this.checked = false; this.children = []; this.handlers = {}; this.classList = { toggle() {} }; }
+  setAttribute(name, value) { this[name] = value; }
   addEventListener(event, callback) { this.handlers[event] = callback; }
   replaceChildren(...children) { this.children = children; }
   append(child) { this.children.push(child); if (['assetNode', 'textNode'].includes(this.id) && !this.value) this.value = child.value; }
@@ -40,16 +41,22 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
     await until(() => element('notice').textContent.includes('Unlock'), 'session bootstrap');
     element('passphrase').value = 'synthetic-demo-only-123'; element('unlockForm').fire('submit');
     await until(() => element('assetNode').children.length > 0, 'node selector population');
+    await until(() => !element('composer').hidden && element('detail').hidden, 'new project view');
+    element('checkNodes').fire('click');
+    await until(() => element('notice').textContent.includes('Worker checks complete'), 'read-only worker checks');
     assert.equal(element('demo').hidden, false, 'Demo must be labeled');
     element('brief').value = 'Create a lighthouse prop and a scene introduction.';
     element('constraints').value = 'Copper roof, no lettering.';
     element('projectForm').fire('submit');
     await until(() => element('workflowState').textContent === 'awaiting review', 'Qwen plan');
+    assert.equal(element('composer').hidden, true);
+    assert.equal(element('stageQueue')['aria-current'], 'step');
     assert.match(element('writingTask').textContent, /scene introduction/);
     element('payload').value = '{}'; element('prepare').fire('click');
     await until(() => !element('reviewPanel').hidden, 'review panel');
     assert.match(element('reviewPayload').textContent, /Copper roof, no lettering/);
     assert.equal(element('start').disabled, true, 'No implicit generation approval');
+    assert.equal(element('stageReview')['aria-current'], 'step');
     const originalReview = vm.runInContext('reviewing', context);
     element('payload').value = '{"unexpected":true}'; element('payload').fire('input');
     element('approval').checked = true; element('approval').fire('change');
@@ -64,5 +71,14 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
     assert.match(element('writingOutput').textContent, /evening tide/);
     assert.match(element('joinedText').textContent, /job_1/);
     assert.equal(element('workflowState').textContent, 'completed');
+    assert.equal(element('stageResult')['aria-current'], 'step');
+    element('newProject').fire('click');
+    assert.equal(element('composer').hidden, false);
+    assert.equal(element('detail').hidden, true);
+    await new Promise(resolve => setTimeout(resolve, 2300));
+    assert.equal(element('composer').hidden, false, 'Polling must not replace the new-project composer');
+    element('workflowList').children[0].fire('click');
+    assert.equal(element('composer').hidden, true);
+    assert.equal(element('joined').hidden, false);
   } finally { intervals.forEach(clearInterval); }
 });

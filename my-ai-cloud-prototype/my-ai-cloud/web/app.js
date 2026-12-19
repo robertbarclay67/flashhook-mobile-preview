@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
-let csrf = '', selected = null, snapshot = null, reviewing = null, dirty = false, polling = false, populated = false;
+let csrf = '', selected = null, snapshot = null, reviewing = null, dirty = false, polling = false, populated = false, creating = false;
+let lastListKey = '';
 const say = (message, error = false) => { $('notice').textContent = message; $('notice').classList.toggle('error', error); };
 async function api(route, data = {}) {
   const response = await fetch(route, { method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
@@ -17,26 +18,62 @@ function button(label, action, active = false) {
   const b = document.createElement('button'); b.type = 'button'; b.className = 'workflow' + (active ? ' active' : ''); b.textContent = label; b.addEventListener('click', action); return b;
 }
 function formatTime(value) { return value ? new Date(value * 1000).toLocaleTimeString() : '—'; }
+function selectWorkflow(item) {
+  creating = false; selected = item.id; reviewing = null; dirty = false;
+  $('approval').checked = false; $('payload').value = JSON.stringify(item.requestSettings || {}, null, 2);
+  $('schema').textContent = 'Not checked in this view.'; render();
+}
+function showStage(w) {
+  const stages = ['stagePlan', 'stageQueue', 'stageReview', 'stageRun', 'stageResult'];
+  const guide = {
+    planning: [0, 'Qwen is planning your project.'],
+    awaiting_review: [1, 'Review the plan, then queue the asset request.'],
+    queued_for_capacity: [1, 'Waiting for capacity on your selected GPU worker.'],
+    preparing: [1, 'Validating the request against the installed worker schema.'],
+    awaiting_approval: [2, 'Inspect the exact request and approve it to start both tasks.'],
+    queued: [3, 'Approved. Both tasks are queued for execution.'],
+    running: [3, 'Track generation and writing independently below.'],
+    completed: [4, 'Both tasks completed. Inspect the asset in Shapecast.'],
+    cancelled: [-1, 'Project cancelled. Inspect any previously dispatched job in Shapecast.'],
+    needs_attention: [-1, 'Action required. Check the task diagnostics; uncertain submissions must not be repeated.']
+  };
+  let [current, hint] = guide[w.state] || [-1, 'Check the workflow and task status below.'];
+  if (w.review?.otherSession) hint = 'The active review belongs to another browser session. No approval is available here.';
+  else if (w.resumeRequired) hint = 'Pending request restored. Queue it for fresh validation and session review.';
+  else if (w.tasks.asset.state === 'awaiting_selection') hint = 'Action required: select the reference in Shapecast on the asset worker.';
+  else if (w.state === 'awaiting_approval' && dirty) hint = 'Request settings changed. Queue a new review before approving.';
+  for (const [index, id] of stages.entries()) {
+    const step = $(id);
+    step.classList.toggle('current', index === current);
+    step.classList.toggle('done', current >= 0 && index < current);
+    step.setAttribute('aria-current', index === current ? 'step' : 'false');
+  }
+  $('stageHint').textContent = hint;
+}
 function render() {
   const w = snapshot.workflows.find(item => item.id === selected);
-  $('detail').hidden = !w;
+  $('detail').hidden = !w; $('composer').hidden = !!w;
+  const listKey = JSON.stringify([selected, snapshot.workflows.map(item => [item.id, item.brief, item.state])]);
+  if (listKey !== lastListKey) {
   $('workflowList').replaceChildren();
   for (const item of snapshot.workflows) {
-    const b = button(item.brief.slice(0, 80), () => { selected = item.id; reviewing = null; dirty = false; $('payload').value = JSON.stringify(item.requestSettings || {}, null, 2); $('schema').textContent = 'Not checked in this view.'; render(); }, item.id === selected);
+    const b = button(item.brief.slice(0, 80), () => { const latest = snapshot.workflows.find(candidate => candidate.id === item.id); if (latest) selectWorkflow(latest); }, item.id === selected);
     const state = document.createElement('small'); state.textContent = item.state.replaceAll('_', ' '); b.append(state); $('workflowList').append(b);
   }
   if (!snapshot.workflows.length) $('workflowList').textContent = 'No projects yet.';
+  lastListKey = listKey;
+  }
   if (!w) return;
   $('projectTitle').textContent = w.brief.slice(0, 140);
   $('workflowState').textContent = w.state.replaceAll('_', ' ');
-  $('summary').textContent = w.plan?.summary || 'Qwen is preparing a bounded two-task plan.';
+  $('summary').textContent = w.plan?.summary || (w.state === 'planning' ? 'Qwen is preparing a two-task plan.' : 'No completed plan available.');
   $('workflowDiagnostic').hidden = !w.diagnostic; $('workflowDiagnostic').textContent = w.diagnostic || '';
   for (const [key, prefix] of [['asset', 'asset'], ['writing', 'writing']]) {
     const task = w.tasks[key]; $(prefix + 'State').textContent = task.state.replaceAll('_', ' ');
     $(prefix + 'Destination').textContent = snapshot.nodes.find(n => n.id === task.nodeId)?.label || task.nodeId;
     $(prefix + 'Timing').textContent = 'Started ' + formatTime(task.started) + (task.finished ? ' · finished ' + formatTime(task.finished) : '');
   }
-  $('assetDiagnostic').textContent = w.tasks.asset.diagnostic || 'Waiting for validation and explicit approval.';
+  $('assetDiagnostic').textContent = w.tasks.asset.diagnostic || (w.tasks.asset.state === 'completed' ? 'Worker reported completion.' : '');
   const reservation = snapshot.reservations?.find(item => item.workflowId === w.id);
   $('assetQueue').textContent = w.resumeRequired ? 'Queued settings restored. Review again in this session to resume.' :
     w.tasks.asset.queuePosition ? 'Queue position ' + w.tasks.asset.queuePosition + ' on the selected GPU worker.' :
@@ -57,6 +94,7 @@ function render() {
     $('reviewDestination').textContent = 'Worker ' + w.tasks.asset.nodeId + ' · POST /v1/jobs · schema ' + review.schemaHash.slice(0, 12) + ' · expires ' + formatTime(review.expires);
   }
   $('start').disabled = !review || dirty || !$('approval').checked || review.expires <= Date.now() / 1000;
+  showStage(w);
   $('joined').hidden = !w.result;
   $('joinedText').textContent = w.result ? 'Both tasks completed for project ' + w.id + '. Asset job: ' + w.result.asset.jobId : '';
 }
@@ -72,7 +110,7 @@ async function refresh() {
       }
       populated = true;
     }
-    if (!selected && snapshot.workflows.length) { selected = snapshot.workflows[0].id; $('payload').value = JSON.stringify(snapshot.workflows[0].requestSettings || {}, null, 2); }
+    if (!creating && !selected && snapshot.workflows.length) { selected = snapshot.workflows[0].id; $('payload').value = JSON.stringify(snapshot.workflows[0].requestSettings || {}, null, 2); }
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
   } finally { polling = false; }
@@ -82,6 +120,10 @@ $('unlockForm').addEventListener('submit', event => { event.preventDefault(); at
   const result = await api('/api/unlock', { passphrase }); csrf = result.csrf;
   $('unlock').hidden = true; $('workspace').hidden = false; await refresh(); say('Coordinator unlocked. Select workers and ask Qwen to plan your project.');
 }); });
+$('newProject').addEventListener('click', () => {
+  if (!snapshot) return;
+  creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
+});
 $('lock').addEventListener('click', () => attempt(async () => { await api('/api/lock'); location.reload(); }));
 $('checkNodes').addEventListener('click', () => attempt(async () => {
   $('checkNodes').disabled = true; say('Checking enrolled workers and their actual engines…');
@@ -93,16 +135,16 @@ $('checkNodes').addEventListener('click', () => attempt(async () => {
   } finally { $('checkNodes').disabled = false; }
 }));
 $('projectForm').addEventListener('submit', event => { event.preventDefault(); attempt(async () => {
-  $('planButton').disabled = true;
-  try { const result = await api('/api/cloud/create', { brief: $('brief').value, constraints: $('constraints').value, assetNode: $('assetNode').value, textNode: $('textNode').value }); selected = result.workflowId; reviewing = null; dirty = false; $('payload').value = '{}'; await refresh(); say('Qwen is planning. You can track progress on the workflow board.'); }
-  finally { $('planButton').disabled = false; }
+  $('planButton').disabled = true; $('newProject').disabled = true;
+  try { const result = await api('/api/cloud/create', { brief: $('brief').value, constraints: $('constraints').value, assetNode: $('assetNode').value, textNode: $('textNode').value }); creating = false; selected = result.workflowId; reviewing = null; dirty = false; $('approval').checked = false; $('payload').value = '{}'; $('schema').textContent = 'Not checked in this view.'; $('brief').value = ''; $('constraints').value = ''; await refresh(); say('Qwen is planning. You can track progress on the workflow board.'); }
+  finally { $('planButton').disabled = false; $('newProject').disabled = false; }
 }); });
 $('getSchema').addEventListener('click', () => attempt(async () => { say('Reading the selected worker’s installed contract…'); const result = await api('/api/cloud/schema', { workflowId: selected }); $('schema').textContent = JSON.stringify(result.schema, null, 2); say('Live schema received. Use only its supported settings.'); }));
-$('payload').addEventListener('input', () => { dirty = true; $('approval').checked = false; $('start').disabled = true; });
+$('payload').addEventListener('input', () => { dirty = true; $('approval').checked = false; $('start').disabled = true; if (snapshot) render(); });
 $('prepare').addEventListener('click', () => attempt(async () => { const payload = JSON.parse($('payload').value); await api('/api/cloud/prepare', { workflowId: selected, payload }); $('approval').checked = false; await refresh(); say('Request queued. Validation and review will appear when this worker has a free GPU slot.'); }));
 $('approval').addEventListener('change', render);
 $('start').addEventListener('click', () => attempt(async () => {
-  const w = snapshot.workflows.find(item => item.id === selected); if (!w?.review || dirty || !$('approval').checked) return;
+  const w = snapshot.workflows.find(item => item.id === selected); if (!w?.review || w.review.otherSession || w.review.expires <= Date.now() / 1000 || dirty || !$('approval').checked) return;
   $('start').disabled = true; await api('/api/cloud/start', { workflowId: selected, reviewId: w.review.id, approved: true });
   $('approval').checked = false; await refresh(); say('Both tasks approved and queued. Watch each lane for dispatch, progress or a required action.');
 }));
