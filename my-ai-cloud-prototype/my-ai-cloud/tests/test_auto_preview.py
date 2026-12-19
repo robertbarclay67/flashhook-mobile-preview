@@ -151,7 +151,7 @@ class AutoPreviewTests(unittest.TestCase):
                     doc['components']['schemas'].update(copy.deepcopy(REFS['schemas']))
                     return doc
                 if path=='/v1/jobs/'+JOB:
-                    return {'id':JOB,'status':self.job_status,'files':[{'id':FILE,'file_kind':'ref','content_type':'image/png'}]}
+                    return {'id':JOB,'status':self.job_status,'files':[{'id':FILE,'file_kind':'ref_variant','content_type':'image/png'}]}
                 if path=='/v1/jobs/'+JOB+'/select-variant':
                     self.selection_posts+=1;self.job_status='complete'
                     return {'id':JOB,'status':'generating_mesh'}

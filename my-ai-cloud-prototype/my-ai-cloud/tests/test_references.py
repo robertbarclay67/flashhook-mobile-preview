@@ -17,7 +17,7 @@ class ReferenceAPI:
     def __call__(self,path,token,body=None,binary=False):
         if path=='/openapi.json':return copy.deepcopy(self.doc)
         if path=='/v1/jobs/'+JOB:
-            return {'id':FILE if self.wrong else JOB,'status':self.state,'files':[{'id':FILE,'file_kind':'ref','content_type':'image/png'}]}
+            return {'id':FILE if self.wrong else JOB,'status':self.state,'files':[{'id':FILE,'file_kind':'ref_variant','content_type':'image/png'}]}
         if path=='/v1/jobs/'+JOB+'/select-variant':
             assert body=={'file_id':FILE,'review_views':False}
             self.posts+=1

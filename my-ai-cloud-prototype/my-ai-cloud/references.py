@@ -44,7 +44,7 @@ def advance(worker, dispatch, payload, approved, transport=None):
     files = detail.get('files')
     if not isinstance(files, list) or len(files) > 500:
         raise Problem(502, 'Unsupported reference file metadata.')
-    refs = [f for f in files if isinstance(f, dict) and f.get('file_kind') == 'ref' and f.get('content_type') == 'image/png']
+    refs = [f for f in files if isinstance(f, dict) and f.get('file_kind') == 'ref_variant' and f.get('content_type') == 'image/png']
     if not refs:
         raise Problem(409, 'The job has no supported generated reference to select.')
     chosen = provider_id(refs[0].get('id'))
