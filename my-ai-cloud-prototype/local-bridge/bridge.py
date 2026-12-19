@@ -285,6 +285,8 @@ class Manager:
         state = result.get('status')
         if state == 'complete':
             state = 'completed'
+        if state in {'generating_mesh', 'generating_shape', 'meshing', 'texturing', 'retopologizing', 'exporting', 'optimizing'}:
+            state = 'processing'
         allowed = {'pending', 'queued', 'running', 'processing', 'completed', 'succeeded', 'failed', 'cancelled',
                    'generating_image', 'awaiting_selection'}
         diagnostic = ('Reference image ready. Review and approve it in Shapecast to begin the 3D mesh.'

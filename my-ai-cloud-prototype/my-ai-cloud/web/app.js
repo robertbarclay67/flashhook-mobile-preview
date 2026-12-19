@@ -50,7 +50,7 @@ function showStage(w) {
   if(w.autoRetry?.phase === 'exhausted') hint = 'Automatic 3D asset attempts are exhausted. Check the failure details and recovery options below.';
   if (w.review?.otherSession) hint = 'The active review belongs to another browser session. No approval is available here.';
   else if (w.resumeRequired) hint = 'Pending request restored. Queue it for fresh validation and session review.';
-  else if (w.tasks.asset.state === 'awaiting_selection') hint = 'Action required: select the reference in Shapecast on the asset worker.';
+  else if (w.tasks.asset.state === 'awaiting_selection') hint = 'Reference images are ready. Continue with the first reference below.';
   else if (w.state === 'awaiting_approval' && dirty) hint = 'Request settings changed. Queue a new review before approving.';
   for (const [index, id] of stages.entries()) {
     const step = $(id);
@@ -98,6 +98,8 @@ function render() {
   const asset = w.tasks.asset, checking = checkingWorkflow === w.id || asset.checkState === 'checking';
   $('reconcile').disabled = !w.dispatchId || checking;
   $('reconcile').textContent = checking ? 'Checking existing job…' : 'Check existing job record';
+  $('continueAsset').hidden = asset.state !== 'awaiting_selection' || w.requestSettings?.concept_auto !== true;
+  $('continueAsset').disabled = checking;
   $('assetCheckStatus').textContent = checking ? 'Checking the existing Shapecast job. No new generation is being submitted.' : assetActionErrors.get(w.id) ||
     (asset.checkDiagnostic || '') + (asset.lastChecked ? ' Checked ' + formatTime(asset.lastChecked) + '.' : '');
   const failure = asset.failure || w.assetAttempts?.[w.assetAttempts.length - 1]?.asset.failure;
@@ -115,7 +117,7 @@ function render() {
     (w.tasks.writing.state === 'completed' ? 'Your completed writing is saved. ' : '') +
     (asset.retryBlocked ? 'Check the existing job record successfully before reviewing a retry.' : 'A retry checks the failed job and opens a fresh approval for the 3D asset only.') :
     ['uncertain','unknown'].includes(asset.state) ? 'Submission is unresolved. Check the existing record before any new generation.' :
-    asset.state === 'awaiting_selection' ? 'Reference selection is required in Shapecast on the worker.' : '';
+    asset.state === 'awaiting_selection' ? (asset.referenceError || 'Continue the existing 3D asset with its first generated reference. Your writing stays saved.') : '';
   const waiting = ['queued_for_capacity', 'preparing'].includes(w.state);
   $('preparePanel').hidden = !!silentRetry || !['awaiting_review', 'awaiting_approval', 'preparing', 'queued_for_capacity', 'queued'].includes(w.state);
   $('prepare').disabled = waiting || w.state === 'queued';
@@ -341,6 +343,11 @@ $('reconcile').addEventListener('click', () => attempt(async () => {
   try { await api('/api/cloud/reconcile', { workflowId: id }); await refresh(); }
   catch(error) { assetActionErrors.set(id,error.message); throw error; }
   finally { checkingWorkflow = null; if(snapshot) render(); }
+}));
+$('continueAsset').addEventListener('click', () => attempt(async () => {
+  $('continueAsset').disabled = true;
+  await api('/api/cloud/continue-asset', {workflowId:selected, approved:true});
+  await refresh(); say('Continuing the existing model with its first generated reference. Completed writing is kept.');
 }));
 $('retryAsset').addEventListener('click', () => attempt(async () => {
   const id = selected; retryingWorkflow = id; assetActionErrors.delete(id); render();

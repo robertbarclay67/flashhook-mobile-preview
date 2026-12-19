@@ -41,6 +41,8 @@ class ExportTransport:
     def __call__(self, path, token, body=None, binary=False):
         if body is not None:
             allowed = not binary and re.fullmatch('/v1/assets/' + UUID + '/export', path) and body == {'formats': ['glb']}
+            if re.fullmatch('/v1/jobs/' + UUID + '/select-variant', path):
+                allowed = not binary and isinstance(body, dict) and set(body) == {'file_id','review_views'} and body['review_views'] is False and isinstance(body['file_id'], str) and re.fullmatch(UUID, body['file_id'])
         elif binary:
             allowed = re.fullmatch('/v1/files/' + UUID + '/download', path)
         else:

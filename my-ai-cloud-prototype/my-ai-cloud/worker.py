@@ -81,7 +81,7 @@ class Worker:
         op = request.get('operation')
         if op not in OPERATIONS:
             raise Problem(400, 'Worker operation is not allowed.')
-        capability = 'qwen' if op in ('plan', 'write') else 'shapecast' if op in ('capacity', 'prepare', 'submit', 'status', 'model_export', 'model_chunk') else None
+        capability = 'qwen' if op in ('plan', 'write') else 'shapecast' if op in ('capacity', 'prepare', 'submit', 'status', 'model_export', 'model_chunk', 'advance') else None
         if capability and capability not in self.capabilities:
             raise Problem(403, 'This enrolled node does not have the required capability.')
         # Status can run during a local text task, but it cannot start generation.
@@ -104,6 +104,9 @@ class Worker:
                 self.release(owner)
 
     def execute(self, op, req):
+        if op == 'advance':
+            from references import advance
+            return advance(self, req.get('dispatchId'), req.get('payload'), req.get('approved'), self.export_transport)
         if op in ('model_export', 'model_chunk'):
             if self.export_transport is None and not isinstance(self.transport, LocalTransport):
                 raise Problem(409, 'This synthetic worker has no model export fixture.')

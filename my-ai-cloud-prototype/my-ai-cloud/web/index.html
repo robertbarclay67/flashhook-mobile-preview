@@ -69,7 +69,7 @@
           <section class="card" id="preparePanel" hidden>
             <h2>Queue the asset request</h2>
             <p class="muted">The prompt includes your locked constraints. Review is available after a GPU slot is reserved.</p>
-            <label class="check"><input id="automaticReference" type="checkbox" checked><span>Let Shapecast choose the reference automatically for this static preview, so generation can finish without desktop selection.</span></label>
+            <label class="check"><input id="automaticReference" type="checkbox" checked><span>Automatically use the first generated reference for this static preview and continue to the 3D model.</span></label>
             <p class="muted">The exact request below will include this choice. Turning it off may require reference selection in Shapecast. Rigged and animated models are not supported by this preview.</p>
             <details class="advanced"><summary>Advanced request settings</summary>
               <p class="muted">Leave the JSON as {} for provider defaults. Use only settings supported by the installed schema.</p>
@@ -94,7 +94,7 @@
                 <p id="assetDestination" class="muted"></p><p id="assetQueue" class="queue-status"></p><p id="assetDiagnostic" role="status" aria-live="polite"></p><p id="assetJob" class="mono"></p><p id="assetTiming" class="muted"></p>
                 <p id="assetCheckStatus" class="muted" role="status" aria-live="polite"></p>
                 <details id="assetFailureDetails" hidden><summary id="assetFailureSummary">Failure details</summary><pre id="assetFailureText"></pre></details>
-                <div class="actions"><button id="reconcile" class="secondary">Check existing job record</button><button id="retryAsset" class="secondary" hidden>Review 3D asset retry</button></div>
+                <div class="actions"><button id="reconcile" class="secondary">Check existing job record</button><button id="continueAsset" class="secondary" hidden>Continue with first reference</button><button id="retryAsset" class="secondary" hidden>Review 3D asset retry</button></div>
                 <p id="assetRecoveryHint" class="muted"></p>
               </article>
               <article class="task writing-task">

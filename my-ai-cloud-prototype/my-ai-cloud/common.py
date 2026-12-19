@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'local-bridge'))
 from bridge import LocalTransport, Manager, Problem, strict_json, text, MODEL
 
 PROTOCOL = 'flashhook-worker/2'
-OPERATIONS = {'health', 'capacity', 'plan', 'write', 'prepare', 'submit', 'status', 'model_export', 'model_chunk'}
+OPERATIONS = {'health', 'capacity', 'plan', 'write', 'prepare', 'submit', 'status', 'model_export', 'model_chunk', 'advance'}
 
 
 class WorkerRefusal(Problem):

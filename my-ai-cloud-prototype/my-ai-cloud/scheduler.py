@@ -305,6 +305,8 @@ class Coordinator:
                     self._review_again(w, 'Approval expired while queued. Review again.')
                     return None
                 w['dispatchId'] = w.get('dispatchId') or secrets.token_hex(24)
+                if w['approved']['payload'].get('concept_auto') is True and w['approved']['payload'].get('rig') is False:
+                    w['referenceApproval'] = {'dispatchId':w['dispatchId'], 'payload':copy.deepcopy(w['approved']['payload']), 'tried':False}
                 w['tasks']['asset'].update(state='dispatching', started=time.time())
                 w['state'] = 'running'
                 return copy.deepcopy(w)
@@ -541,6 +543,10 @@ class Coordinator:
     def _poll(self, wid, w):
         try:
             result = self.call(w['tasks']['asset']['nodeId'], 'status', dispatchId=w['dispatchId'])
+            policy = w.get('referenceApproval', {})
+            if result.get('state') == 'awaiting_selection' and policy.get('dispatchId') == w['dispatchId'] and not policy.get('tried'):
+                self._continue_reference(wid, w)
+                result = self.call(w['tasks']['asset']['nodeId'], 'status', dispatchId=w['dispatchId'])
             with self._gate:
                 if self.store.get(wid).get('dispatchId') == w['dispatchId']:
                     self._asset_result(wid, result)
@@ -557,6 +563,35 @@ class Coordinator:
                     self._poll_again.discard(wid)
                     self._queue_poll(wid, self.store.get(wid))
             self.wake.set()
+
+    def continue_asset(self, wid, approved):
+        """Approve continuation of an existing reference; never submit another job."""
+        with self._gate:
+            w = self.store.get(wid)
+            if approved is not True or not w.get('dispatchId') or w['tasks']['asset']['state'] != 'awaiting_selection':
+                raise Problem(409, 'Approve the first reference only for an existing job awaiting selection.')
+            payload = copy.deepcopy(w.get('requestSettings', {}))
+            if payload.get('concept_auto') is not True or payload.get('rig') is not False:
+                raise Problem(409, 'This request did not approve automatic reference selection for a static asset.')
+            payload['prompt'] = w['plan']['assetPrompt'] + ('\nLocked constraints: ' + w['constraints'] if w['constraints'] else '')
+            self.store.change(wid, lambda current: current.update(referenceApproval={'dispatchId':w['dispatchId'],'payload':payload,'tried':False}))
+        self.reconcile(wid)
+        return {'queued':True, 'jobId':w['tasks']['asset']['jobId']}
+
+    def _continue_reference(self, wid, w):
+        with self._gate:
+            def mark(current):
+                policy = current.get('referenceApproval', {})
+                if current.get('dispatchId') != w['dispatchId'] or policy.get('dispatchId') != w['dispatchId'] or policy.get('tried'):
+                    return None
+                policy['tried'] = True
+                return copy.deepcopy(policy['payload'])
+            payload = self.store.change(wid, mark)
+        if payload is None: return
+        try:
+            self.call(w['tasks']['asset']['nodeId'], 'advance', dispatchId=w['dispatchId'], payload=payload, approved=True)
+        except Exception:
+            self.store.change(wid, lambda current: current['tasks']['asset'].update(referenceError='Reference continuation could not be confirmed. Check the existing job; no selection was sent twice.'))
 
     def cancel(self, wid):
         with self._gate:
@@ -701,7 +736,7 @@ class Coordinator:
             # Polling has its own bounded executor and never shares the engine
             # queue. Rotate by last-poll time so more nodes do not starve one.
             for w in sorted(rows, key=lambda w: self._last_poll.get(w['id'], 0)):
-                if (w.get('dispatchId') and w['tasks']['asset']['state'] not in TERMINAL | {'dispatching', 'uncertain', 'unknown'}
+                if (w.get('dispatchId') and w['tasks']['asset']['state'] not in TERMINAL | {'dispatching', 'uncertain'}
                         and now - self._last_poll.get(w['id'], 0) >= self.poll_interval):
                     self._queue_poll(w['id'], w)
 

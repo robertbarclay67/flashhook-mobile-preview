@@ -1,0 +1,159 @@
+{
+  "schemas": {
+    "FileRead": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Id"
+        },
+        "file_kind": {
+          "type": "string",
+          "title": "File Kind"
+        },
+        "content_type": {
+          "type": "string",
+          "title": "Content Type"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "title": "Size Bytes"
+        },
+        "storage_key": {
+          "type": "string",
+          "title": "Storage Key"
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "file_kind",
+        "content_type",
+        "size_bytes",
+        "storage_key"
+      ],
+      "title": "FileRead"
+    },
+    "SelectVariant": {
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "File Id"
+        },
+        "review_views": {
+          "type": "boolean",
+          "title": "Review Views",
+          "default": false
+        }
+      },
+      "type": "object",
+      "required": [
+        "file_id"
+      ],
+      "title": "SelectVariant"
+    }
+  },
+  "info": {
+    "title": "Shapecast Core",
+    "version": "0.3.33"
+  },
+  "paths": {
+    "/v1/jobs/{job_id}/select-variant": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Pick Variant",
+        "operationId": "pick_variant_v1_jobs__job_id__select_variant_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectVariant"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Detail",
+        "operationId": "detail_v1_jobs__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

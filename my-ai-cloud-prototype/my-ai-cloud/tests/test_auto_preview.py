@@ -138,3 +138,46 @@ class AutoPreviewTests(unittest.TestCase):
             self.assertEqual((engine.posts,self.api.posts),(1,1))
             self.assertEqual(cloud.previews.read(wid),self.api.raw)
         finally:cloud.close()
+
+    def test_approved_first_reference_continues_then_attaches_without_second_writing(self):
+        from references import REVIEWED as REFS
+        api=self.api; api.selection_posts=0; api.job_status='awaiting_selection'
+        original_call=api.__class__.__call__
+        class ContinueAPI(ExportAPI):
+            def __call__(self,path,token,body=None,binary=False):
+                if path=='/openapi.json':
+                    doc=original_call(self,path,token)
+                    doc['paths'].update(copy.deepcopy(REFS['paths']))
+                    doc['components']['schemas'].update(copy.deepcopy(REFS['schemas']))
+                    return doc
+                if path=='/v1/jobs/'+JOB:
+                    return {'id':JOB,'status':self.job_status,'files':[{'id':FILE,'file_kind':'ref','content_type':'image/png'}]}
+                if path=='/v1/jobs/'+JOB+'/select-variant':
+                    self.selection_posts+=1;self.job_status='complete'
+                    return {'id':JOB,'status':'generating_mesh'}
+                return original_call(self,path,token,body,binary)
+        api.__class__=ContinueAPI
+        class PhoneEngine(Engine):
+            def __call__(self,engine,path,token='',body=None,timeout=6):
+                if path=='/v1/jobs':self.posts+=1;return {'id':JOB}
+                if path=='/v1/jobs/'+JOB:
+                    self.status_reads=getattr(self,'status_reads',0)+1
+                    return {'status':'new_provider_stage' if self.status_reads<3 else api.job_status}
+                return super().__call__(engine,path,token,body,timeout)
+        engine=PhoneEngine();doc=api('/openapi.json','fixture');doc['openapi']='3.1.0'
+        doc['components']['schemas']['JobCreate']=json.loads((Path(__file__).resolve().parents[2]/'local-bridge'/'shapecast-0.3.31-job-create.json').read_text())
+        doc['paths']['/v1/jobs']={'post':{'requestBody':{'required':True,'content':{'application/json':{'schema':{'$ref':'#/components/schemas/JobCreate'}}}}}}
+        engine.doc=doc;cfg=config();store=Store(self.root/'reference-phone.sqlite3')
+        clients={n['id']:NodeClient(n,self.root,Worker(self.root/('reference-'+n['id']),n['id'],n['capabilities'],engine,lambda:'phone-fixture-token',api)) for n in cfg['nodes']}
+        cloud=Coordinator(cfg,clients,store,poll_interval=.02)
+        try:
+            wid=cloud.create('Synthetic phone continuation','','gpu','director')['workflowId']
+            wait_for(lambda:store.get(wid),lambda w:w['state']=='awaiting_review')
+            cloud.prepare(wid,{'concept_auto':True,'rig':False},'owner')
+            review=wait_for(lambda:store.get(wid),lambda w:w['state']=='awaiting_approval')['review']
+            cloud.start(wid,review['id'],True,'owner')
+            wait_for(lambda:cloud.previews.info(wid) if store.get(wid)['tasks']['asset']['state']=='completed' else {'attached':False},lambda x:x['attached'])
+            self.assertEqual((engine.posts,api.selection_posts,api.posts),(1,1,1))
+            self.assertEqual(sum(path=='/api/chat' and 'summary' not in body.get('format',{}).get('properties',{}) for _,path,body in engine.calls if body),1)
+            self.assertEqual(cloud.previews.read(wid),api.raw)
+        finally:cloud.close()
