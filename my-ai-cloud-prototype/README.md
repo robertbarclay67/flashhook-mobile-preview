@@ -19,7 +19,7 @@ an approval ticket. Busy workers retain pending projects rather than rejecting
 them. Read [QUEUE.md](QUEUE.md) for behavior, recovery and upgrade steps.
 Update both the coordinator and enrolled workers to the worker/2 protocol.
 
-**v0.2.2:** Private, owner-attached GLB preview; see [MODEL-PREVIEW.md](MODEL-PREVIEW.md). Worker/2 protocol unchanged.
+**v0.2.2:** Private GLB preview with automatic job-bound export and attachment after completion; see [MODEL-PREVIEW.md](MODEL-PREVIEW.md). Worker/2 protocol unchanged.
 
 **Integration candidate:** [FlashHook-to-local workflow and release gate](INTEGRATION-REVIEW.md). The guided interface supports local workshop brief import and completed result receipt download. No public-site or provider API changes.
 

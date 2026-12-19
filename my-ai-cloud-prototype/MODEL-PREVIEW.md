@@ -1,66 +1,91 @@
-# Private 3D previews · v0.2.2 candidate
+# Private automatic model previews
 
-## One-time attachment, then phone/laptop viewing
+## Phone workflow after job completion
 
-1. On DAMIEN, open the existing completed Shapecast job. Inspect the actual model
-   and export a static, self-contained, **uncompressed GLB 2.0** with embedded
-   PNG/JPEG base-color textures. Keep the exported file private locally.
-2. Unlock the upgraded My AI Cloud coordinator and select that exact project.
-   The 3D model preview card is available once its asset task is completed,
-   even if the writing task needs attention. Choose the exported file and
-   explicitly click **Attach exported model**. Verify it is the correct job
-   before attaching; attachment is immutable in this candidate.
-3. On a laptop or phone, visit the same coordinator via an already configured
-   private HTTPS Tailscale Serve address and unlock the session. Select the
-   same project, refresh model status if necessary, then click **View saved
-   model**. Drag to orbit, pinch or wheel to zoom, or use the on-screen
-   controls. Keyboard arrow keys, +, - and 0 are also supported.
-4. **Download GLB** saves the attached original bytes locally. Project text
-   download remains separate. No model is pushed to the public FlashHook site.
+1. Use the existing private HTTPS coordinator address on the phone and unlock it.
+2. Leave **Let Shapecast choose the reference automatically** selected for a
+   static phone-preview workflow. The exact reviewed request includes
+   `concept_auto: true` and `rig: false`; the worker validates both fields against
+   the installed schema. Review and approve that request. Approval also covers GLB
+   export and private preview storage after that asset completes.
+3. Once the worker confirms completion, the coordinator prepares the preview in
+   the background. The phone shows **Preparing preview**, then **Model ready**.
+4. Tap **View saved model**. Drag to orbit, pinch to zoom, or use the zoom/reset
+   buttons. **Download GLB** retrieves the saved original bytes separately from
+   the project text receipt.
 
-This change does not configure Tailscale, enable Funnel, change firewall or
-SSH, call provider export endpoints, or automate job selection. The operator
-associates the file to the right job; the coordinator cannot verify that the
-export really originated from Shapecast. No provider token or path is sent.
+No desktop export or browser file upload is required for this completion-to-view
+path. Older completed workflows with a tracked worker dispatch offer **Prepare
+preview** on the phone. Historical workflows are not silently exported at upgrade.
+Manual attachment remains a fallback for legacy records without a worker ledger.
 
-## Storage and security
+Turning automatic reference choice off can still require desktop selection in
+Shapecast. Rigged/animated models and interactive rig editing are outside this
+static preview workflow. The installed API documents the automatic-reference
+option; its behavior in a real phone-started generation remains to be qualified.
 
-- Models use an additive SQLite table in the existing coordinator database.
-  Preserve it and its WAL/SHM when backing up while writers are stopped.
-  Existing workflow and worker records are unchanged; worker/2 is unchanged.
-- A real, completed asset job with a recorded job identity is required.
-  The model is bound to the workflow and its job ID. Existing attachments
-  cannot be overwritten by a later request. There is no delete UI yet.
-- The same private origin, session and CSRF checks apply to every info,
-  binary upload and binary read. No public file routes, arbitrary paths, URLs,
-  provider proxy, CORS, telemetry, external scripts or CDN dependencies.
-  All authenticated sessions on this single-owner coordinator share projects.
-- One model per project, up to 32 MiB, two concurrent transfer requests.
-  At the existing 100-project limit, models can occupy up to about 3.2 GiB
-  plus database overhead. Check available disk space and backup capacity.
-- Container checks reject malformed chunks, external URIs and required
-  extensions. Browser checks reject unsupported geometry/accessor bounds,
-  compression, skins and morph targets. A model can be attached but fail to
-  render; download it for inspection in an appropriate 3D application.
-- Viewer supports static triangle meshes, node transforms, base color and
-  embedded PNG/JPEG base color textures, approximate lighting, orbit and zoom.
-  It is not a full PBR renderer: advanced materials, animation, skinning,
-  mesh compression and exact transparent sorting are not supported.
-  Limits: 1M vertices, 3M indices, 128 primitives, 4096px texture dimensions,
-  16M total texture pixels. Re-export or simplify if required.
-  Requires WebGL 2 and browser image decoding; no compatibility is promised
-  until verified on the actual laptop and Android phone.
+## Installed provider contract and identity
 
-## Validation (development environment)
+Read-only inspection over the existing, host-key-verified DAMIEN connection on
+2026-12-19 returned Shapecast Core **0.3.33**. The reviewed export contract is
+`my-ai-cloud/shapecast-export-0.3.33.json`. It contains API definitions only, with
+no machine address, credential, private project, or provider file path.
 
-- 53 Python tests passed, including 3 new preview tests (container rejection,
-  immutable persistence/job binding, unauthorized/cross-origin access and
-  second-session byte retrieval; synthetic fixture only).
-- 3 Node GLB parser tests passed; JavaScript syntax checks passed.
-- Chromium launcher is present but its executable is absent. Actual WebGL
-  rendering, touch interaction and real Shapecast GLB compatibility remain
-  unverified. No DAMIEN files, services, models or real jobs were modified.
+The worker first checks its durable dispatch record and the exact completed
+provider job. It reuses a unique GLB belonging to that job when available. Otherwise
+it requires one library asset with the same job ID, verifies export authentication,
+and requests only `{"formats":["glb"]}` at the documented asset export route.
+It never selects the latest library asset, starts another generation, modifies
+the model, follows a redirect, or opens a provider `storage_key` as a local path.
+Ambiguous models and changed contracts stop with a diagnostic.
 
-Deploy only after the current lighthouse generation is complete and reconciled,
-using the existing backup/state preservation procedure. No merge to main or
-repeat generation is needed.
+Export intent commits to the worker ledger before the export POST. A timeout or
+restart checks the existing asset files rather than repeating that POST. If an
+export never becomes available, an operator must reconcile it; the phone's retry
+button resumes inspection/transfer and does not blindly export or generate again.
+
+## Transfer, persistence and limits
+
+- GLB download uses the authenticated provider file-ID route on worker loopback.
+  Provider credentials stay on DAMIEN. No cloud storage or public provider proxy.
+- The worker validates the GLB container, caches its bytes in an additive
+  `model_exports` table, and serves 256 KiB chunks over the existing local/SSH
+  worker transport. The coordinator checks job identity, offsets, size and SHA-256
+  before atomically attaching the validated bytes to that same completed job.
+- At most two coordinator preview transfers run at once. Worker requests retain
+  the existing lease. Preview failures do not erase completed writing or change
+  generation status. Five bounded preparation attempts precede a phone retry.
+- Existing attachments are immutable and preserved. Coordinator restarts can
+  resume pending transfers. Existing worker/2 operations are retained; both worker
+  and coordinator must be upgraded for the new model operations.
+- One GLB per workflow, up to 32 MiB, with at most 100 cached worker models and
+  100 coordinator workflows. Both copies can use about 6.4 GiB plus SQLite
+  overhead. Preserve coordinator/worker databases and WAL/SHM during backup.
+- Session, origin, CSRF and private HTTPS boundaries apply to preview information,
+  preparation, manual attachment and binary reads. No Tailscale, firewall, SSH,
+  Funnel or public-site network settings are changed by this feature.
+
+## Viewer compatibility
+
+The viewer supports static triangle meshes, node transforms, base colors and
+embedded PNG/JPEG base-color textures. It requires WebGL 2. Compression, skins,
+morph targets, advanced PBR materials and animation are unsupported. Limits:
+1M vertices, 3M indices, 128 primitives, 4096px texture dimensions and 16M total
+texture pixels. A valid container can still fail browser rendering; this is shown
+on the phone rather than reported as verified mesh quality.
+
+## Validation and rollout
+
+- Seven automatic-preview regressions cover exact identity/auth checks, ambiguous
+  files and changed contracts, export-once behavior, lost-response/restart
+  recovery, existing-GLB reuse, multichunk transfer, background attachment, and
+  approval-to-preview completion without manual attachment.
+- Existing queue, worker, HTTP, persistence, parser and synthetic UI checks remain
+  part of validation. The synthetic browser instance displayed the automatically
+  attached model at a 390px viewport without horizontal overflow.
+- Real Shapecast export/download compatibility and physical phone testing remain
+  pending. The provider API was inspected; no live generation, export, deployment,
+  service restart or job mutation was performed for this implementation.
+
+Stage only after the current DAMIEN job is completed/reconciled and state backups
+are ready. Keep this PR unmerged until owner review and real device qualification.

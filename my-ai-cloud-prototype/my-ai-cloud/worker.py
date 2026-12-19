@@ -22,13 +22,14 @@ from schema import Invalid, validate
 
 
 class Worker:
-    def __init__(self, state_dir, node_id, capabilities, transport=None, token_loader=None):
+    def __init__(self, state_dir, node_id, capabilities, transport=None, token_loader=None, export_transport=None):
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.db = self.state_dir / ('worker-' + identifier(node_id) + '.sqlite3')
         self.node_id = node_id
         self.capabilities = set(capabilities)
         self.transport = transport or LocalTransport()
+        self.export_transport = export_transport
         self.token_loader = token_loader or self.installed_token
         with self.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS dispatches (id TEXT PRIMARY KEY, ticket TEXT UNIQUE NOT NULL, state TEXT NOT NULL, job TEXT, hash TEXT, updated REAL NOT NULL)')
@@ -80,7 +81,7 @@ class Worker:
         op = request.get('operation')
         if op not in OPERATIONS:
             raise Problem(400, 'Worker operation is not allowed.')
-        capability = 'qwen' if op in ('plan', 'write') else 'shapecast' if op in ('capacity', 'prepare', 'submit', 'status') else None
+        capability = 'qwen' if op in ('plan', 'write') else 'shapecast' if op in ('capacity', 'prepare', 'submit', 'status', 'model_export', 'model_chunk') else None
         if capability and capability not in self.capabilities:
             raise Problem(403, 'This enrolled node does not have the required capability.')
         # Status can run during a local text task, but it cannot start generation.
@@ -103,6 +104,14 @@ class Worker:
                 self.release(owner)
 
     def execute(self, op, req):
+        if op in ('model_export', 'model_chunk'):
+            if self.export_transport is None and not isinstance(self.transport, LocalTransport):
+                raise Problem(409, 'This synthetic worker has no model export fixture.')
+            from exports import WorkerExports
+            exports = WorkerExports(self, self.export_transport)
+            if op == 'model_chunk':
+                return exports.chunk(req.get('dispatchId'), req.get('offset'))
+            return exports.manifest(req.get('dispatchId'))
         if op == 'capacity':
             with self.connect() as db:
                 active = db.execute("SELECT state FROM dispatches WHERE state NOT IN ('completed','succeeded','failed','cancelled') ORDER BY updated LIMIT 1").fetchone()

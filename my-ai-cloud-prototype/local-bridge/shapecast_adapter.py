@@ -26,7 +26,7 @@ def schema_digest(value):
 
 
 def discover_installed(doc, verify_auth):
-    if doc.get('info', {}).get('title') != 'Shapecast Core' or doc.get('info', {}).get('version') != '0.3.31':
+    if doc.get('info', {}).get('title') != 'Shapecast Core' or doc.get('info', {}).get('version') not in ('0.3.31', '0.3.33'):
         return discover(doc)
     path = doc.get('paths', {}).get('/v1/jobs', {})
     op = path.get('post', {})

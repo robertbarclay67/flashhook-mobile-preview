@@ -61,12 +61,22 @@ class Previews:
         job = self.job(workflow)
         with self.store.connection() as db:
             row = db.execute('SELECT length(glb) FROM asset_previews WHERE workflow=? AND job=?', (workflow, job)).fetchone()
-        return {'attached': bool(row), 'bytes': row[0] if row else 0}
+        w = self.store.get(workflow)
+        preview = w.get('preview', {})
+        return {'attached': bool(row), 'bytes': row[0] if row else 0,
+                'automatic': w.get('autoPreview', False),
+                'state': 'ready' if row else preview.get('state', 'waiting'),
+                'diagnostic': preview.get('diagnostic', '')}
 
-    def attach(self, workflow, raw):
+    def attach(self, workflow, raw, expected_job=None):
         job = self.job(workflow)
         validate_glb(raw)
         with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            current = strict_json(db.execute('SELECT data FROM workflows WHERE id=?', (workflow,)).fetchone()[0])
+            asset = current['tasks']['asset']
+            if asset.get('jobId') != job or asset['state'] != 'completed' or (expected_job is not None and job != expected_job):
+                raise Problem(409, 'Completed model identity changed. No model was attached.')
             if not db.execute('INSERT OR IGNORE INTO asset_previews VALUES (?,?,?)', (workflow, job, raw)).rowcount:
                 raise Problem(409, 'This project already has an attached model. The existing file was preserved.')
         return {'attached': True, 'bytes': len(raw)}

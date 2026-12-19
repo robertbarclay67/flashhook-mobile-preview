@@ -103,7 +103,7 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
     assert.match(result,/SIMULATED FlashHook result/);
     assert.match(result,/job_1/);
     assert.match(result,/evening tide/);
-    assert.match(result,/no asset file/);
+    assert.match(result,/contains no model bytes/);
     assert.doesNotMatch(result,/ticket|schemaHash|synthetic-demo-token/);
     element('newProject').fire('click');
     assert.equal(element('composer').hidden, false);

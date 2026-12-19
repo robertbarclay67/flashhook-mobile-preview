@@ -6,6 +6,9 @@ import threading
 import time
 
 from common import Problem, WorkerRefusal, text, validate_plan
+from previews import Previews, MAX_PREVIEW
+import base64
+import hashlib
 
 TERMINAL = {'completed', 'failed', 'cancelled'}
 SUCCESS = {'completed', 'succeeded'}
@@ -17,6 +20,9 @@ class Coordinator:
         self.config, self.clients, self.store = config, clients, store
         self.pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix='cloud-engine')
         self.controls = ThreadPoolExecutor(max_workers=4, thread_name_prefix='cloud-status')
+        self.model_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='cloud-model')
+        self.previews = Previews(store)
+        self._models = set()
         self.node_locks = {n['id']: threading.Lock() for n in config['nodes']}
         self.stop, self.wake = threading.Event(), threading.Event()
         self.poll_interval = poll_interval
@@ -231,6 +237,8 @@ class Coordinator:
                     raise Problem(409, 'GPU reservation was lost. Prepare a fresh review.')
                 w['approved'] = review; w.pop('review')
                 w['runRequested'] = True; w['state'] = 'queued'
+                w['autoPreview'] = True
+                w['preview'] = {'state': 'queued', 'attempts': 0, 'nextCheck': 0}
                 w['tasks']['asset'].update(state='queued', queuedAt=time.time(), nextCheck=0,
                     diagnostic='Approved and queued for the reserved GPU worker.')
                 if w['tasks']['writing']['state'] not in ('completed', 'running'):
@@ -320,7 +328,7 @@ class Coordinator:
             w['state'] = 'completed'
             w['result'] = {'writing': tasks['writing']['output'], 'asset': {
                 'nodeId': tasks['asset']['nodeId'], 'jobId': tasks['asset'].get('jobId'),
-                'diagnostic': 'Shapecast reports completion. Inspect/export the asset on its worker; no file was downloaded or independently verified.'}}
+                'diagnostic': 'Shapecast reports completion. Model preview preparation is tracked separately; rendering is not independent mesh quality certification.'}}
         elif tasks['asset']['state'] == 'awaiting_review': w['state'] = 'awaiting_review'
         elif any(t['state'] in ('uncertain', 'interrupted', 'failed', 'unknown', 'cancelled', 'rejected') for t in tasks.values()): w['state'] = 'needs_attention'
         elif w.get('review'): w['state'] = 'awaiting_approval'
@@ -421,11 +429,76 @@ class Coordinator:
                 'schedulerError': self.scheduler_error,
                 'diagnostic': 'FIFO admission is integrated. Status has separate capacity. No automatic retry of uncertain generation.'}
 
+    def request_preview(self, wid):
+        w = self.store.get(wid)
+        if not w.get('dispatchId') or w['tasks']['asset']['state'] != 'completed':
+            raise Problem(409, 'A completed tracked asset job is required to prepare its preview.')
+        if self.previews.info(wid)['attached']:
+            return {'ready': True}
+        with self._gate:
+            if wid not in self._models:
+                self.store.change(wid, lambda current: current.update(autoPreview=True, preview={'state':'queued','attempts':0,'nextCheck':0}))
+        self.wake.set()
+        return {'preparing': True}
+
+    def _prepare_model(self, wid):
+        try:
+            w = self.store.get(wid); job = w['tasks']['asset']['jobId']
+            if self.previews.info(wid)['attached']:
+                self.store.change(wid, lambda current: current.update(preview={'state':'ready'}))
+                return
+            attempts = w.get('preview', {}).get('attempts', 0) + 1
+            self.store.change(wid, lambda current: current.update(preview={'state':'preparing','attempts':attempts,'nextCheck':time.time()+15}))
+            client = self.clients[w['tasks']['asset']['nodeId']]
+            manifest = client.call('model_export', dispatchId=w['dispatchId'])
+            if manifest.get('jobId') != job:
+                raise Problem(409, 'Worker model identity does not match this project.')
+            if manifest.get('state') != 'ready':
+                raise Problem(409, 'Waiting for the existing export. No generation or export will be repeated.')
+            size = manifest.get('bytes'); chunk_size = manifest.get('chunkBytes'); digest = manifest.get('sha256')
+            if type(size) is not int or not 28 <= size <= MAX_PREVIEW or chunk_size != 256*1024 or not isinstance(digest, str) or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+                raise Problem(502, 'Worker returned invalid model transfer metadata.')
+            raw = bytearray()
+            for offset in range(0, size, chunk_size):
+                if self.stop.is_set():
+                    return
+                part = client.call('model_chunk', dispatchId=w['dispatchId'], offset=offset)
+                if any(part.get(key) != value for key, value in [('jobId',job),('bytes',size),('sha256',digest),('offset',offset)]):
+                    raise Problem(409, 'Model changed during transfer. No attachment was saved.')
+                data = base64.b64decode(part['data'], validate=True)
+                if len(data) != min(chunk_size, size-offset):
+                    raise Problem(502, 'Incomplete model chunk.')
+                raw.extend(data)
+            if hashlib.sha256(raw).hexdigest() != digest:
+                raise Problem(502, 'Model transfer integrity check failed.')
+            try:
+                self.previews.attach(wid, bytes(raw), expected_job=job)
+            except Problem:
+                if not self.previews.info(wid)['attached']:
+                    raise
+            self.store.change(wid, lambda current: current.update(preview={'state':'ready'}))
+        except Exception as error:
+            if not self.stop.is_set():
+                current = self.store.get(wid).get('preview', {})
+                attempts = current.get('attempts', 1)
+                message = error.message if isinstance(error, Problem) else 'Model transfer was interrupted. The completed job and existing export were retained.'
+                self.store.change(wid, lambda w: w.update(preview={'state':'failed' if attempts>=5 else 'preparing','attempts':attempts,'nextCheck':time.time()+min(60,attempts*10),'diagnostic':message}))
+        finally:
+            with self._gate:
+                self._models.discard(wid)
+            self.wake.set()
+
     def _tick(self):
         with self._gate:
             if self.scheduler_error: return
             now = time.time()
             rows = self.store.list()
+            for w in rows:
+                preview = w.get('preview', {})
+                if (not getattr(self, 'demo', False) and w.get('autoPreview') and w.get('dispatchId') and
+                    w['tasks']['asset']['state'] == 'completed' and preview.get('state') not in ('ready','failed') and
+                    preview.get('nextCheck',0) <= now and w['id'] not in self._models and len(self._models)<2):
+                    self._models.add(w['id']); self.model_pool.submit(self._prepare_model,w['id'])
             for w in rows:
                 approval = w.get('review') or w.get('approved')
                 if approval and approval['expires'] <= now and not w.get('dispatchId'):
@@ -475,3 +548,4 @@ class Coordinator:
         self.monitor.join(timeout=2)
         self.pool.shutdown(wait=True, cancel_futures=True)
         self.controls.shutdown(wait=True, cancel_futures=True)
+        self.model_pool.shutdown(wait=True, cancel_futures=True)

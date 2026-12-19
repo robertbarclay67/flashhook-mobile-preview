@@ -1,0 +1,651 @@
+{
+  "info": {
+    "title": "Shapecast Core",
+    "version": "0.3.33"
+  },
+  "paths": {
+    "/v1/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Detail",
+        "operationId": "detail_v1_jobs__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/assets": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "List Assets",
+        "operationId": "list_assets_v1_assets_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "default": 200,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AssetRead"
+                  },
+                  "title": "Response List Assets V1 Assets Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/assets/{asset_id}": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Asset Detail",
+        "operationId": "asset_detail_v1_assets__asset_id__get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/assets/{asset_id}/export": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Export Asset",
+        "operationId": "export_asset_v1_assets__asset_id__export_post",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/files/{file_id}/download": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Download",
+        "operationId": "download_v1_files__file_id__download_get",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "schemas": {
+    "JobDetail": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Id"
+        },
+        "kind": {
+          "type": "string",
+          "title": "Kind"
+        },
+        "status": {
+          "type": "string",
+          "title": "Status"
+        },
+        "prompt_raw": {
+          "type": "string",
+          "title": "Prompt Raw"
+        },
+        "prompt_final": {
+          "type": "string",
+          "title": "Prompt Final"
+        },
+        "params": {
+          "additionalProperties": true,
+          "type": "object",
+          "title": "Params"
+        },
+        "selected_ref_file_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Selected Ref File Id"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Code"
+        },
+        "created_at": {
+          "type": "string",
+          "title": "Created At"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/components/schemas/EventRead"
+          },
+          "type": "array",
+          "title": "Events",
+          "default": []
+        },
+        "files": {
+          "items": {
+            "$ref": "#/components/schemas/FileRead"
+          },
+          "type": "array",
+          "title": "Files",
+          "default": []
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "status",
+        "prompt_raw",
+        "prompt_final",
+        "params",
+        "selected_ref_file_id",
+        "error",
+        "error_code",
+        "created_at",
+        "started_at",
+        "finished_at"
+      ],
+      "title": "JobDetail"
+    },
+    "AssetRead": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Id"
+        },
+        "job_id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Job Id"
+        },
+        "name": {
+          "type": "string",
+          "title": "Name"
+        },
+        "kind": {
+          "type": "string",
+          "title": "Kind"
+        },
+        "folder": {
+          "type": "string",
+          "title": "Folder"
+        },
+        "thumbnail_file_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Thumbnail File Id"
+        },
+        "meta": {
+          "additionalProperties": true,
+          "type": "object",
+          "title": "Meta"
+        },
+        "created_at": {
+          "type": "string",
+          "title": "Created At"
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "job_id",
+        "name",
+        "kind",
+        "folder",
+        "thumbnail_file_id",
+        "meta",
+        "created_at"
+      ],
+      "title": "AssetRead"
+    },
+    "AssetDetail": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Id"
+        },
+        "job_id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Job Id"
+        },
+        "name": {
+          "type": "string",
+          "title": "Name"
+        },
+        "kind": {
+          "type": "string",
+          "title": "Kind"
+        },
+        "folder": {
+          "type": "string",
+          "title": "Folder"
+        },
+        "thumbnail_file_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Thumbnail File Id"
+        },
+        "meta": {
+          "additionalProperties": true,
+          "type": "object",
+          "title": "Meta"
+        },
+        "created_at": {
+          "type": "string",
+          "title": "Created At"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/components/schemas/FileRead"
+          },
+          "type": "array",
+          "title": "Files",
+          "default": []
+        },
+        "folder_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Folder Path"
+        },
+        "clips": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "title": "Clips",
+          "default": []
+        },
+        "touchup_undo": {
+          "type": "boolean",
+          "title": "Touchup Undo",
+          "default": false
+        },
+        "walk_rebuild": {
+          "type": "boolean",
+          "title": "Walk Rebuild",
+          "default": false
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "job_id",
+        "name",
+        "kind",
+        "folder",
+        "thumbnail_file_id",
+        "meta",
+        "created_at"
+      ],
+      "title": "AssetDetail"
+    },
+    "FileRead": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Id"
+        },
+        "file_kind": {
+          "type": "string",
+          "title": "File Kind"
+        },
+        "content_type": {
+          "type": "string",
+          "title": "Content Type"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "title": "Size Bytes"
+        },
+        "storage_key": {
+          "type": "string",
+          "title": "Storage Key"
+        }
+      },
+      "type": "object",
+      "required": [
+        "id",
+        "file_kind",
+        "content_type",
+        "size_bytes",
+        "storage_key"
+      ],
+      "title": "FileRead"
+    },
+    "ExportRequest": {
+      "properties": {
+        "preset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Preset"
+        },
+        "formats": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Formats"
+        },
+        "print_scale_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Print Scale Mm"
+        },
+        "print_colours": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 16.0,
+              "minimum": 1.0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Print Colours"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "title": "ExportRequest"
+    }
+  }
+}

@@ -69,6 +69,8 @@
           <section class="card" id="preparePanel" hidden>
             <h2>Queue the asset request</h2>
             <p class="muted">The prompt includes your locked constraints. Review is available after a GPU slot is reserved.</p>
+            <label class="check"><input id="automaticReference" type="checkbox" checked><span>Let Shapecast choose the reference automatically for this static preview, so generation can finish without desktop selection.</span></label>
+            <p class="muted">The exact request below will include this choice. Turning it off may require reference selection in Shapecast. Rigged and animated models are not supported by this preview.</p>
             <details class="advanced"><summary>Advanced request settings</summary>
               <p class="muted">Leave the JSON as {} for provider defaults. Use only settings supported by the installed schema.</p>
               <button id="getSchema" class="secondary">Read live schema</button>
@@ -80,7 +82,7 @@
           <section class="card review-card" id="reviewPanel" hidden>
             <h2>Review the exact request</h2><p class="muted">GPU slot reserved. Check what will be sent to Shapecast before proceeding.</p>
             <p id="reviewDestination" class="mono"></p><pre id="reviewPayload"></pre>
-            <label class="check"><input id="approval" type="checkbox"><span>I approve this exact Shapecast request and the Qwen writing task alongside it.</span></label>
+            <label class="check"><input id="approval" type="checkbox"><span>I approve this exact Shapecast request, the Qwen writing task, and automatic GLB export and private preview storage after the asset completes.</span></label>
             <button id="start" disabled>Approve and run both tasks</button>
             <p class="muted">Approval expires in five minutes and is bound to this session. A restart requires fresh approval. Uncertain submissions are never retried automatically.</p>
           </section>
@@ -107,14 +109,14 @@
               <label for="modelFile">Exported GLB file</label><input type="file" id="modelFile" accept=".glb,model/gltf-binary">
               <button id="attachModel" type="button">Attach exported model</button>
             </div>
-            <div class="actions"><button id="refreshModel" type="button" class="secondary">Refresh model status</button><button id="viewModel" type="button" class="secondary" disabled>View saved model</button><button id="downloadModel" type="button" class="secondary" disabled>Download GLB</button></div>
+            <div class="actions"><button id="refreshModel" type="button" class="secondary">Refresh model status</button><button id="prepareModel" type="button" class="secondary" hidden>Prepare preview</button><button id="viewModel" type="button" class="secondary" disabled>View saved model</button><button id="downloadModel" type="button" class="secondary" disabled>Download GLB</button></div>
             <div id="modelViewport" hidden>
               <canvas id="modelCanvas" tabindex="0" aria-label="Interactive 3D model. Drag or use arrow keys to rotate; pinch, scroll, or use zoom buttons."></canvas>
               <div class="model-controls"><button id="zoomOut" class="secondary" type="button">− Zoom</button><button id="resetModel" class="secondary" type="button">Reset view</button><button id="zoomIn" class="secondary" type="button">+ Zoom</button></div>
               <p class="muted">Drag to rotate · pinch or scroll to zoom. Static preview with base colors and textures; advanced materials and animation are not rendered.</p>
             </div>
           </section>
-          <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Inspect and export the asset in Shapecast on the selected worker. The reported job completion does not independently verify the asset file.</p><button id="exportResult" class="secondary" type="button">Download project result (.txt)</button><p class="muted">Keep the writing and asset job reference with your FlashHook project. No 3D file is included.</p></section>
+          <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Open the model preview when preparation finishes, or download its GLB separately. Reported job completion and preview rendering do not independently certify mesh quality.</p><button id="exportResult" class="secondary" type="button">Download project result (.txt)</button><p class="muted">Keep the writing and asset job reference with your FlashHook project. This text receipt contains no 3D file.</p></section>
         </div>
       </div>
     </div>

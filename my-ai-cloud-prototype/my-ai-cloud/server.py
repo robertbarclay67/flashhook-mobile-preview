@@ -103,12 +103,16 @@ class CloudHandler(Handler):
         # All model bytes require the same session, origin and CSRF checks as
         # workflows. No user paths, URL fetching, or provider export requests.
         try:
+            match = re.fullmatch(r'/api/preview/(info|attach|view|prepare)/([A-Za-z0-9_-]{1,80})', self.path)
+            if mutation and match and match.group(1) != 'attach':
+                # Consume bounded JSON before an auth refusal, as the cloud API
+                # does, so Windows can deliver the rejection without resetting.
+                self.body()
             self.boundary(mutation)
             if not mutation:
                 raise Problem(405, 'Use an authenticated same-origin POST.')
             _, session = self.session()
             self.csrf(session)
-            match = re.fullmatch(r'/api/preview/(info|attach|view)/([A-Za-z0-9_-]{1,80})', self.path)
             if not match or getattr(self.server.coordinator, 'demo', False):
                 raise Problem(404, 'Model attachments are available only for real completed jobs.')
             action, wid = match.groups()
@@ -130,7 +134,8 @@ class CloudHandler(Handler):
                     if len(raw) != size:
                         raise Problem(400, 'Incomplete model transfer.')
                     return self.send(200, previews.attach(wid, raw))
-                self.body()
+                if action == 'prepare':
+                    return self.send(200, self.server.coordinator.request_preview(wid))
                 if action == 'info':
                     return self.send(200, previews.info(wid))
                 return self.send(200, previews.read(wid), 'model/gltf-binary')

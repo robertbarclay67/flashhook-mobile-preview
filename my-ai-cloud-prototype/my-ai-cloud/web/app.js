@@ -22,6 +22,7 @@ function selectWorkflow(item) {
   importSequence++;
   creating = false; selected = item.id; reviewing = null; dirty = false;
   $('approval').checked = false; $('payload').value = JSON.stringify(item.requestSettings || {}, null, 2);
+  $('automaticReference').checked = item.requestSettings?.concept_auto === true;
   $('schema').textContent = 'Not checked in this view.'; render();
 }
 function showStage(w) {
@@ -34,7 +35,7 @@ function showStage(w) {
     awaiting_approval: [2, 'Inspect the exact request and approve it to start both tasks.'],
     queued: [3, 'Approved. Both tasks are queued for execution.'],
     running: [3, 'Track generation and writing independently below.'],
-    completed: [4, 'Both tasks completed. Inspect the asset in Shapecast.'],
+    completed: [4, 'Both tasks completed. Open the model preview when it is ready below.'],
     cancelled: [-1, 'Project cancelled. Inspect any previously dispatched job in Shapecast.'],
     needs_attention: [-1, 'Action required. Check the task diagnostics; uncertain submissions must not be repeated.']
   };
@@ -88,6 +89,7 @@ function render() {
   $('preparePanel').hidden = !['awaiting_review', 'awaiting_approval', 'preparing', 'queued_for_capacity', 'queued'].includes(w.state);
   $('prepare').disabled = waiting || w.state === 'queued';
   $('payload').disabled = waiting || w.state === 'queued';
+  $('automaticReference').disabled = waiting || w.state === 'queued';
   const review = w.review && !w.review.otherSession ? w.review : null;
   $('reviewPanel').hidden = !review;
   if (review) {
@@ -112,18 +114,19 @@ async function refresh() {
       }
       populated = true;
     }
-    if (!creating && !selected && snapshot.workflows.length) { selected = snapshot.workflows[0].id; $('payload').value = JSON.stringify(snapshot.workflows[0].requestSettings || {}, null, 2); }
+    if (!creating && !selected && snapshot.workflows.length) { selected = snapshot.workflows[0].id; $('payload').value = JSON.stringify(snapshot.workflows[0].requestSettings || {}, null, 2); $('automaticReference').checked=snapshot.workflows[0].requestSettings?.concept_auto===true; }
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
   } finally { polling = false; }
 }
 // Model attachment is independent of generation and writing; no provider call.
-let modelKey = null, modelSequence = 0, modelViewer = null, modelReady = false;
+let modelKey = null, modelSequence = 0, modelViewer = null, modelReady = false, modelChecking = false;
 function clearModel() {
   modelSequence++; modelKey = null; modelReady = false;
   modelViewer?.dispose(); modelViewer = null;
   $('modelViewport').hidden = true; $('modelAttach').hidden = true;
   $('modelFile').value = ''; $('modelPanel').hidden = true;
+  $('prepareModel').hidden = true;
   $('viewModel').disabled = true; $('downloadModel').disabled = true;
 }
 async function modelRequest(action, id, file = null) {
@@ -140,23 +143,38 @@ async function modelRequest(action, id, file = null) {
 }
 function modelInfo(info) {
   modelReady = info.attached;
-  $('modelBadge').textContent = info.attached ? 'Owner-attached GLB' : 'Export required';
-  $('modelStatus').textContent = info.attached ? 'Saved on this coordinator · ' + (info.bytes / 1048576).toFixed(1) + ' MiB. Open the preview on this device.' : 'The job completed, but no model file has been attached yet.';
-  $('modelAttach').hidden = info.attached;
+  $('modelBadge').textContent = info.attached ? 'Model ready' : info.automatic ? 'Preparing preview' : 'Preview available to prepare';
+  $('modelStatus').textContent = info.attached ? 'Saved on this coordinator · ' + (info.bytes / 1048576).toFixed(1) + ' MiB. Open the preview on this device.' :
+    info.automatic ? (info.state === 'failed' ? 'Preview needs attention. ' : 'Preparing the completed model for your phone. ') + (info.diagnostic || 'Export and private transfer run on the worker; keep this project open or return later.') : 'The job completed. Prepare its preview here, or attach a supported export below.';
+  $('modelAttach').hidden = info.attached || info.automatic;
+  $('prepareModel').hidden = info.attached || (info.automatic && info.state !== 'failed');
+  $('prepareModel').textContent = info.automatic ? 'Retry preparing preview' : 'Prepare preview';
   $('viewModel').disabled = !info.attached; $('downloadModel').disabled = !info.attached;
 }
 function updateModel(w) {
   const key = !snapshot?.demo && w?.tasks.asset.state === 'completed' && w.tasks.asset.jobId ? w.id : null;
-  if (key === modelKey) return;
+  if (key === modelKey) {
+    if (key && !modelReady && !modelChecking) checkModel(key);
+    return;
+  }
   clearModel();
   if (!key) return;
   modelKey = key; $('modelPanel').hidden = false;
   $('modelBadge').textContent = 'Checking'; $('modelStatus').textContent = 'Checking for an attached model…';
-  const sequence = modelSequence;
+  checkModel(key);
+}
+function checkModel(key) {
+  const sequence = modelSequence; modelChecking = true;
   modelRequest('info',key).then(info=>{if(sequence===modelSequence)modelInfo(info);}).catch(e=>{
     if(sequence===modelSequence){$('modelStatus').textContent=e.message+' Refresh model status to retry.';$('modelAttach').hidden=true;}
-  });
+  }).finally(()=>{modelChecking=false;});
 }
+$('prepareModel').addEventListener('click',()=>attempt(async()=>{
+  if(!modelKey||modelReady)return;
+  $('prepareModel').disabled=true;
+  try{await modelRequest('prepare',modelKey);await refresh();say('Preparing the existing completed model. No generation was submitted.');}
+  finally{$('prepareModel').disabled=false;}
+}));
 $('refreshModel').addEventListener('click',()=>{if(snapshot && !$('workspace').hidden){clearModel();updateModel(snapshot.workflows.find(w=>w.id===selected));}});
 $('attachModel').addEventListener('click',()=>attempt(async()=>{
   const id=modelKey, sequence=modelSequence, file=$('modelFile').files?.[0];
@@ -178,7 +196,7 @@ $('viewModel').addEventListener('click',()=>attempt(async()=>{
     const canvas=$('modelCanvas').cloneNode(false);$('modelCanvas').replaceWith(canvas);
     const viewer=await window.ModelPreview.open(canvas,raw);
     if(sequence!==modelSequence){viewer.dispose();return;}
-    modelViewer=viewer;$('modelStatus').textContent='Model displayed · owner-attached export, not independently certified.';
+    modelViewer=viewer;$('modelStatus').textContent='Model displayed · preview rendering is not an independent mesh quality certification.';
   }catch(e){if(sequence===modelSequence){$('modelViewport').hidden=true;$('modelStatus').textContent=e.message;}throw e;}
   finally{if(sequence===modelSequence)$('viewModel').disabled=false;}
 }));
@@ -200,6 +218,7 @@ $('unlockForm').addEventListener('submit', event => { event.preventDefault(); at
 $('newProject').addEventListener('click', () => {
   if (!snapshot) return;
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
+  $('automaticReference').checked = true;
 });
 $('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearModel(); await api('/api/lock'); location.reload(); }));
 $('checkNodes').addEventListener('click', () => attempt(async () => {
@@ -245,7 +264,7 @@ function resultText(w, nodes, demo) {
     'Shapecast job reference: '+w.result.asset.jobId, 'Writing worker: '+label(w.tasks.writing.nodeId),
     '', 'PROJECT BRIEF', w.brief, '', 'LOCKED CONSTRAINTS', w.constraints || '(none)',
     '', 'WRITING', w.tasks.writing.output || '',
-    '', 'ASSET STATUS', 'Worker reported job completion. Inspect/export the asset in Shapecast; no asset file or independent mesh validation is included.'
+    '', 'ASSET STATUS', 'Worker reported job completion. View or download the GLB separately in the model preview card; this text receipt contains no model bytes or independent mesh validation.'
   ].join('\n');
 }
 $('exportResult').addEventListener('click', () => attempt(async () => {
@@ -264,7 +283,15 @@ $('projectForm').addEventListener('submit', event => { event.preventDefault(); a
 }); });
 $('getSchema').addEventListener('click', () => attempt(async () => { say('Reading the selected worker’s installed contract…'); const result = await api('/api/cloud/schema', { workflowId: selected }); $('schema').textContent = JSON.stringify(result.schema, null, 2); say('Live schema received. Use only its supported settings.'); }));
 $('payload').addEventListener('input', () => { dirty = true; $('approval').checked = false; $('start').disabled = true; if (snapshot) render(); });
-$('prepare').addEventListener('click', () => attempt(async () => { const payload = JSON.parse($('payload').value); await api('/api/cloud/prepare', { workflowId: selected, payload }); $('approval').checked = false; await refresh(); say('Request queued. Validation and review will appear when this worker has a free GPU slot.'); }));
+$('automaticReference').addEventListener('change', () => { dirty = true; $('approval').checked = false; $('start').disabled = true; if(snapshot)render(); });
+$('prepare').addEventListener('click', () => attempt(async () => {
+  const payload = JSON.parse($('payload').value);
+  if($('automaticReference').checked){
+    if(payload.rig === true)throw new Error('Static phone previews do not support rigged models. Turn rig off in the request settings.');
+    payload.concept_auto=true;payload.rig=false;
+  }
+  await api('/api/cloud/prepare', { workflowId: selected, payload }); $('approval').checked = false; await refresh(); say('Request queued. Validation and review will appear when this worker has a free GPU slot.');
+}));
 $('approval').addEventListener('change', render);
 $('start').addEventListener('click', () => attempt(async () => {
   const w = snapshot.workflows.find(item => item.id === selected); if (!w?.review || w.review.otherSession || w.review.expires <= Date.now() / 1000 || dirty || !$('approval').checked) return;
