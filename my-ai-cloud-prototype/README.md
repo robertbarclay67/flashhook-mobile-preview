@@ -1,4 +1,4 @@
-# My AI Cloud · two-task director prototype v0.2.1
+# My AI Cloud · two-task director prototype v0.2.2
 
 Qwen decomposes one project into two independent tasks. After you review and
 approve the exact Shapecast request, the coordinator dispatches a GPU asset task
@@ -18,6 +18,8 @@ worker/2 protocol are retained; update the coordinator/worker code together.
 an approval ticket. Busy workers retain pending projects rather than rejecting
 them. Read [QUEUE.md](QUEUE.md) for behavior, recovery and upgrade steps.
 Update both the coordinator and enrolled workers to the worker/2 protocol.
+
+**v0.2.2:** Private, owner-attached GLB preview; see [MODEL-PREVIEW.md](MODEL-PREVIEW.md). Worker/2 protocol unchanged.
 
 **Integration candidate:** [FlashHook-to-local workflow and release gate](INTEGRATION-REVIEW.md). The guided interface supports local workshop brief import and completed result receipt download. No public-site or provider API changes.
 
@@ -138,8 +140,10 @@ workflow editor. New engines require a separately implemented validated adapter.
 - When Shapecast reaches **awaiting selection**, use Shapecast on the GPU PC to
   choose/approve the reference. This prototype cannot skip that approval stage.
 - A joined result contains the writing and the Shapecast worker/job reference.
-  It does **not** download, verify, import or render a 3D file. Inspect/export the
-  asset in Shapecast. A reported completed job is not independent asset validation.
+  It does not automatically export or verify a 3D file. Once the asset job is
+  completed, export it in Shapecast and attach the self-contained GLB in the 3D
+  model preview section. Authenticated sessions can rotate, zoom or download it.
+  A reported completed job or attached file is not independent asset validation.
 - Cancel before dispatch removes the pending workflow approval. Once dispatched,
   inspect/cancel the real job in Shapecast; closing the browser does not cancel it.
 
@@ -157,6 +161,8 @@ an uncertain job. Stop processes before backing up complete state folders.
 cd .\my-ai-cloud
 python -m unittest discover -s tests -v
 node --check web/app.js
+node --check web/model-preview.js
+node --test tests/model_preview.cjs
 ```
 
 Node is optional; it is used for JavaScript checks. For the clearly labeled
