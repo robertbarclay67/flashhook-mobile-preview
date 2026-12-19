@@ -42,6 +42,11 @@
         <section class="card" id="composer">
           <h2>Start a project</h2><p class="muted">Qwen makes a plan for a 3D asset and a writing task. Nothing is generated until you approve the exact request.</p>
           <form id="projectForm">
+            <div class="brief-import">
+              <label for="briefFile">Import a FlashHook workshop brief (.txt)</label>
+              <input id="briefFile" type="file" accept=".txt,text/plain" aria-describedby="importHelp">
+              <p id="importHelp" class="muted">Optional. Download a brief from FlashHook, then choose it here with an empty project brief. Review the text before planning.</p>
+            </div>
             <label for="brief">Project brief</label>
             <textarea id="brief" rows="5" maxlength="4000" required placeholder="Create a stylized lighthouse with a copper roof for a game scene, and write a short scene introduction."></textarea>
             <label for="constraints">Locked creative constraints <span class="optional">(optional)</span></label>
@@ -93,7 +98,7 @@
               </article>
             </div>
           </section>
-          <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Inspect and export the asset in Shapecast on the selected worker. The reported job completion does not independently verify the asset file.</p></section>
+          <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Inspect and export the asset in Shapecast on the selected worker. The reported job completion does not independently verify the asset file.</p><button id="exportResult" class="secondary" type="button">Download project result (.txt)</button><p class="muted">Keep the writing and asset job reference with your FlashHook project. No 3D file is included.</p></section>
         </div>
       </div>
     </div>

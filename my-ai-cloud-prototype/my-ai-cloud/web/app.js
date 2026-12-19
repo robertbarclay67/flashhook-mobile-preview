@@ -1,14 +1,14 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let csrf = '', selected = null, snapshot = null, reviewing = null, dirty = false, polling = false, populated = false, creating = false;
-let lastListKey = '';
+let lastListKey = '', importSequence = 0;
 const say = (message, error = false) => { $('notice').textContent = message; $('notice').classList.toggle('error', error); };
 async function api(route, data = {}) {
   const response = await fetch(route, { method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
     headers: { 'Content-Type': 'application/json', 'X-FlashHook-CSRF': csrf }, body: JSON.stringify(data) });
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 401) { $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
     throw new Error(result.error || 'Coordinator request failed.');
   }
   return result;
@@ -19,6 +19,7 @@ function button(label, action, active = false) {
 }
 function formatTime(value) { return value ? new Date(value * 1000).toLocaleTimeString() : '—'; }
 function selectWorkflow(item) {
+  importSequence++;
   creating = false; selected = item.id; reviewing = null; dirty = false;
   $('approval').checked = false; $('payload').value = JSON.stringify(item.requestSettings || {}, null, 2);
   $('schema').textContent = 'Not checked in this view.'; render();
@@ -95,7 +96,7 @@ function render() {
   }
   $('start').disabled = !review || dirty || !$('approval').checked || review.expires <= Date.now() / 1000;
   showStage(w);
-  $('joined').hidden = !w.result;
+  $('joined').hidden = !w.result; $('exportResult').disabled = !resultText(w, snapshot.nodes, snapshot.demo);
   $('joinedText').textContent = w.result ? 'Both tasks completed for project ' + w.id + '. Asset job: ' + w.result.asset.jobId : '';
 }
 async function refresh() {
@@ -122,9 +123,9 @@ $('unlockForm').addEventListener('submit', event => { event.preventDefault(); at
 }); });
 $('newProject').addEventListener('click', () => {
   if (!snapshot) return;
-  creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
+  importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
 });
-$('lock').addEventListener('click', () => attempt(async () => { await api('/api/lock'); location.reload(); }));
+$('lock').addEventListener('click', () => attempt(async () => { importSequence++; await api('/api/lock'); location.reload(); }));
 $('checkNodes').addEventListener('click', () => attempt(async () => {
   $('checkNodes').disabled = true; say('Checking enrolled workers and their actual engines…');
   try {
@@ -134,10 +135,56 @@ $('checkNodes').addEventListener('click', () => attempt(async () => {
     say('Worker checks complete. No generation was submitted.');
   } finally { $('checkNodes').disabled = false; }
 }));
+// Local text handoff only. Choosing a file never invokes an API or submits a workflow.
+async function readBrief(file) {
+  if (!file || !/\.txt$/i.test(file.name)) throw new Error('Choose a UTF-8 .txt workshop brief.');
+  if (file.size > 16000) throw new Error('Brief exceeds the supported size; copy a shorter excerpt instead.');
+  let text;
+  try { text = new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer()); }
+  catch { throw new Error('This file is not readable UTF-8 text.'); }
+  text = text.replace(/\r\n?/g, '\n').trim();
+  if (!text || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) throw new Error('Choose a nonempty plain-text brief.');
+  if (text.length > 4000) throw new Error('Brief exceeds 4,000 characters. Shorten it first; nothing was truncated.');
+  return text;
+}
+$('briefFile').addEventListener('change', () => {
+  const file = $('briefFile').files?.[0]; $('briefFile').value = '';
+  if (!file) return;
+  const sequence = ++importSequence;
+  attempt(async () => {
+    if ($('brief').value.trim()) throw new Error('Clear the project brief before importing. Existing text was preserved.');
+    const text = await readBrief(file);
+    if (sequence !== importSequence || $('composer').hidden || $('workspace').hidden || $('brief').value) return;
+    $('brief').value = text;
+    say('Brief imported locally. Review it, add locked constraints, and create a plan when ready.');
+  });
+});
+function resultText(w, nodes, demo) {
+  if (!w || w.state !== 'completed' || !w.result || !w.result.asset?.jobId || w.tasks.writing.state !== 'completed' || w.tasks.asset.state !== 'completed') return null;
+  const label = id => nodes.find(n=>n.id===id)?.label || id;
+  // Export only the user-facing result; never serialize the workflow, review, ticket, credentials or config.
+  return [
+    demo ? 'SIMULATED FlashHook result — no actual asset generated' : 'FlashHook My AI Cloud — project result',
+    'Workflow: '+w.id, 'Asset worker: '+label(w.tasks.asset.nodeId),
+    'Shapecast job reference: '+w.result.asset.jobId, 'Writing worker: '+label(w.tasks.writing.nodeId),
+    '', 'PROJECT BRIEF', w.brief, '', 'LOCKED CONSTRAINTS', w.constraints || '(none)',
+    '', 'WRITING', w.tasks.writing.output || '',
+    '', 'ASSET STATUS', 'Worker reported job completion. Inspect/export the asset in Shapecast; no asset file or independent mesh validation is included.'
+  ].join('\n');
+}
+$('exportResult').addEventListener('click', () => attempt(async () => {
+  const w = snapshot?.workflows.find(item=>item.id===selected);
+  const text = !$('workspace').hidden && resultText(w,snapshot?.nodes || [],snapshot?.demo);
+  if (!text) throw new Error('Only a completed project result can be downloaded.');
+  const url = URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+  const link = document.createElement('a'); link.href = url; link.download = 'flashhook-project-result.txt';
+  try { link.click(); } finally { setTimeout(()=>URL.revokeObjectURL(url),1000); }
+  say('Result downloaded locally. Attach the text to your FlashHook project if desired.');
+}));
 $('projectForm').addEventListener('submit', event => { event.preventDefault(); attempt(async () => {
-  $('planButton').disabled = true; $('newProject').disabled = true;
+  importSequence++; $('planButton').disabled = true; $('newProject').disabled = true; $('briefFile').disabled = true;
   try { const result = await api('/api/cloud/create', { brief: $('brief').value, constraints: $('constraints').value, assetNode: $('assetNode').value, textNode: $('textNode').value }); creating = false; selected = result.workflowId; reviewing = null; dirty = false; $('approval').checked = false; $('payload').value = '{}'; $('schema').textContent = 'Not checked in this view.'; $('brief').value = ''; $('constraints').value = ''; await refresh(); say('Qwen is planning. You can track progress on the workflow board.'); }
-  finally { $('planButton').disabled = false; $('newProject').disabled = false; }
+  finally { $('planButton').disabled = false; $('newProject').disabled = false; $('briefFile').disabled = false; }
 }); });
 $('getSchema').addEventListener('click', () => attempt(async () => { say('Reading the selected worker’s installed contract…'); const result = await api('/api/cloud/schema', { workflowId: selected }); $('schema').textContent = JSON.stringify(result.schema, null, 2); say('Live schema received. Use only its supported settings.'); }));
 $('payload').addEventListener('input', () => { dirty = true; $('approval').checked = false; $('start').disabled = true; if (snapshot) render(); });
