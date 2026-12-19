@@ -19,6 +19,8 @@ an approval ticket. Busy workers retain pending projects rather than rejecting
 them. Read [QUEUE.md](QUEUE.md) for behavior, recovery and upgrade steps.
 Update both the coordinator and enrolled workers to the worker/2 protocol.
 
+**Integration candidate:** [FlashHook-to-local workflow and release gate](INTEGRATION-REVIEW.md). The guided interface supports local workshop brief import and completed result receipt download. No public-site or provider API changes.
+
 ## Quick start: one Windows AI PC
 
 1. Extract the complete package, keeping **my-ai-cloud** and **local-bridge**
