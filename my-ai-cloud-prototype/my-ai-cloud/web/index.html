@@ -122,6 +122,18 @@
               <div><label for="printSize">Longest dimension (mm)</label><input id="printSize" type="number" min="10" max="256" value="120" step="1"></div>
               <div><label for="printColors">Available filament colors</label><input id="printColors" type="number" min="1" max="16" value="4" step="1"></div>
             </div>
+            <section id="manufacturingPanel">
+              <h3>Prepare for Manufacturing</h3>
+              <label class="check"><input id="cutEnabled" type="checkbox"><span>Split one solid into two colors</span></label>
+              <div id="cutFields" hidden>
+                <p class="muted">Choose the seam as a percentage up from the base. Preview and adjust until the seam lines up. These colors replace textures on the print copy.</p>
+                <div class="worker-fields">
+                  <div><label for="cutHeight">Cut height (%)</label><input id="cutHeight" type="number" min="5" max="95" step="0.1" value="75"></div>
+                  <div><label for="cutBottom">Lower part</label><input id="cutBottom" type="color" value="#f1eadb"></div>
+                  <div><label for="cutTop">Upper part</label><input id="cutTop" type="color" value="#b87333"></div>
+                </div>
+              </div>
+            </section>
             <p class="muted" id="printHint"></p>
             <div class="actions"><button type="button" id="previewPrint" disabled>Preview 3MF / plates</button><button type="button" class="secondary" id="makePrint" disabled>Download geometry candidate</button></div>
             <div id="printPreviewBox" hidden>
@@ -159,7 +171,7 @@
               <div class="worker-fields"><div><label for="pinDiameter">Nominal pin diameter (mm)</label><input id="pinDiameter" type="number" value="4" min="3" max="8" step=".5"></div><div><label for="pinLength">Pin length (mm)</label><input id="pinLength" type="number" value="8" min="6" max="16" step="1"></div></div>
               <p class="muted">Coupon: one peg and four through-hole sockets, +0.20, +0.30, +0.40 and +0.50 mm diametral clearance. Print without rearranging, mark the sockets in left-to-right order before removing from the plate, and pick an easy sliding fit. For a 4 mm peg, +0.40 mm means a 4.40 mm nominal hole (0.20 mm per side). Use a small drop of adhesive if needed. The coupon is not a model-specific joint.</p>
               <button id="couponPrint" type="button" class="secondary">Download connector calibration 3MF</button>
-              <p class="warning">Generic candidates do not have joints. Automatic assembly revisions support only compatible convex flat stacked solid parts; other geometry requires CAD preparation. Review and slice every revision before printing.</p>
+              <p class="warning">Generic candidates do not have joints. Original parts require compatible convex faces. A prepared cut uses a centered pin and checks for solid material when you build. Review and slice every revision before printing.</p>
             </details>
             <p id="printStatus" role="status" aria-live="polite"></p>
             <details class="advanced" id="nativePrint"><summary>Save or download a prepared Bambu Studio project</summary>
