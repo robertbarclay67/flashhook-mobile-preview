@@ -13,6 +13,7 @@ from bridge import BridgeServer, Handler
 from coordinator import Coordinator, Store
 from nodes import load_config, NodeClient
 from previews import Previews, MAX_PREVIEW
+from print_exports import PrintProjects, generate, MAX_FILE
 
 WEB = Path(__file__).with_name('web')
 
@@ -43,12 +44,16 @@ class CloudServer(BridgeServer):
         self.coordinator = coordinator
         self.previews = Previews(coordinator.store)
         self.preview_slot = threading.BoundedSemaphore(2)
+        self.print_projects = PrintProjects(self.previews)
+        self.print_slot = threading.BoundedSemaphore(1)
         super().__init__(port, passphrase, Manager(), private_origin=private_origin)
         self.RequestHandlerClass = CloudHandler
 
 
 class CloudHandler(Handler):
     def run(self, mutation):
+        if self.path.startswith('/api/print/'):
+            return self.print_export(mutation)
         if self.path.startswith('/api/preview/'):
             return self.preview(mutation)
         if not self.path.startswith('/api/cloud/'):
@@ -144,6 +149,58 @@ class CloudHandler(Handler):
         except Exception:
             self.close_connection = True
             self.send(500, {'error': 'Model preview could not be read or saved. No generation was submitted.'})
+
+    def print_export(self, mutation):
+        try:
+            self.boundary(mutation)
+            if not mutation:
+                raise Problem(405, 'Use an authenticated same-origin POST.')
+            _, session = self.session()
+            self.csrf(session)
+            match = re.fullmatch(r'/api/print/(info|generate|attach|download)/([A-Za-z0-9_-]{1,80})', self.path)
+            if not match or getattr(self.server.coordinator, 'demo', False):
+                raise Problem(404, 'Print exports require a real completed asset job.')
+            action,wid=match.groups()
+            projects=self.server.print_projects
+            if not self.server.print_slot.acquire(blocking=False):
+                raise Problem(429, 'Print preparation is busy. Try again later.')
+            try:
+                projects.previews.job(wid)
+                if action=='attach':
+                    modes=self.headers.get_all('X-FlashHook-Print-Mode',[])
+                    lengths=self.headers.get_all('Content-Length',[])
+                    if len(modes)!=1 or modes[0] not in {'ams','no-ams','manual','single'}:
+                        raise Problem(400,'Select an explicit print mode.')
+                    if self.headers.get_all('Content-Type')!=['model/3mf']:
+                        raise Problem(415,'Attach a Bambu Studio 3MF project.')
+                    if len(lengths)!=1 or not re.fullmatch(r'[0-9]{1,10}',lengths[0]):
+                        raise Problem(400,'A single Content-Length is required.')
+                    n=int(lengths[0])
+                    if not 22<=n<=MAX_FILE:raise Problem(413,'Project exceeds 32 MiB.')
+                    raw=self.rfile.read(n)
+                    if len(raw)!=n:raise Problem(400,'Incomplete upload.')
+                    return self.send(200,projects.attach(wid,modes[0],raw))
+                data=self.body()
+                if action=='info':
+                    return self.send(200,projects.info(wid))
+                if action=='download':
+                    mode=data.get('mode')
+                    if not isinstance(mode,str):raise Problem(400,'Select a print mode.')
+                    return self.send(200,projects.read(wid,mode),'model/3mf')
+                raw=projects.previews.read(wid)
+                result,mime,_=generate(raw,data.get('mode'),data.get('printer'),data.get('sizeMm'),data.get('colors'))
+                if len(result)>MAX_FILE:raise Problem(413,'Candidate exceeds the 32 MiB download limit.')
+                return self.send(200,result,mime)
+            finally:
+                self.server.print_slot.release()
+        except Problem as e:
+            self.close_connection=True
+            self.send(e.status,{'error':e.message})
+        except (OSError,TimeoutError):
+            self.close_connection=True
+        except Exception:
+            self.close_connection=True
+            self.send(500,{'error':'Print preparation failed; the original asset and provider jobs were not modified.'})
 
     def get(self):
         files = {'/': ('index.html', 'text/html; charset=utf-8'),
