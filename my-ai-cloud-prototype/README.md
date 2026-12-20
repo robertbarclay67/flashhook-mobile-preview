@@ -1,4 +1,6 @@
-# My AI Cloud · two-task director prototype v0.2.6 candidate
+# My AI Cloud · two-task director prototype v0.2.6.1 candidate
+
+**Private PIN** — With the existing exact HTTPS Tailscale private origin, type four digits at launch and confirm privately. Longer passphrases remain supported. The phone shows a numeric keypad in PIN mode. Five wrong guesses in a rolling 15-minute window block further guesses across all sessions until the oldest expires. Success clears the counter. Each restart asks again. The app checks the configured origin but cannot verify Tailscale access rules or Funnel status. Verify Serve is tailnet-only before use. Never store the PIN in the launcher. The standalone bridge still requires a long passphrase.
 
 **v0.2.6** adds [Prepare for Manufacturing](MANUFACTURING.md). Install its additional dependencies in the coordinator environment for horizontal cutting. Other workflows retain their prior requirements.
 Qwen decomposes one project into two independent tasks. After you review and
