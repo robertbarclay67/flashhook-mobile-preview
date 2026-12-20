@@ -1,4 +1,4 @@
-# My AI Cloud · two-task director prototype v0.2.4
+# My AI Cloud · two-task director prototype v0.2.5 candidate
 
 Qwen decomposes one project into two independent tasks. After you review and
 approve the exact Shapecast request, the coordinator dispatches a GPU asset task
@@ -18,6 +18,8 @@ worker/2 protocol are retained; update the coordinator/worker code together.
 an approval ticket. Busy workers retain pending projects rather than rejecting
 them. Read [QUEUE.md](QUEUE.md) for behavior, recovery and upgrade steps.
 Update both the coordinator and enrolled workers to the worker/2 protocol.
+
+**v0.2.5:** Saved editable No-AMS connector revisions with actual blind sockets, chamfered removable dowels, exact preview/download and prior-revision resume. Limited to compatible flat convex solid mating parts. See [ASSEMBLY-REVISIONS.md](ASSEMBLY-REVISIONS.md).
 
 **v0.2.4:** Interactive print candidate and proposed build-plate previews, saved Bambu plate images, and No-AMS connector calibration coupon. See [PLATE-PREVIEWS.md](PLATE-PREVIEWS.md).
 
