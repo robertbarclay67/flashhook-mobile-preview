@@ -281,7 +281,8 @@ class BridgeServer(ThreadingHTTPServer):
         super().server_bind()
 
     def __init__(self, port, passphrase, manager=None, private_origin=None):
-        if len(passphrase) < 12:
+        self.pin_mode = bool(getattr(self, 'allow_private_pin', False) and private_origin and re.fullmatch(r'[0-9]{4}', passphrase))
+        if not self.pin_mode and len(passphrase) < 12:
             raise ValueError('Session passphrase must have at least 12 characters.')
         if private_origin is not None:
             parsed = urlsplit(private_origin)
@@ -510,8 +511,11 @@ class Handler(BaseHTTPRequestHandler):
     def unlock(self, sid, session, data):
         with self.server.guard:
             now = time.monotonic()
-            self.server.attempts = [x for x in self.server.attempts if now - x < 60]
+            window = 900 if self.server.pin_mode else 60
+            self.server.attempts = [x for x in self.server.attempts if now - x < window]
             if len(self.server.attempts) >= 5:
+                if self.server.pin_mode:
+                    raise Problem(429, 'Too many incorrect PINs. Try again in 15 minutes.')
                 raise Problem(429, 'Too many unlock attempts. Wait one minute.')
             self.server.attempts.append(now)
             phrase = data.get('passphrase')
@@ -519,7 +523,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(400, 'Enter the bridge session passphrase.')
             check = hashlib.scrypt(phrase.encode(), salt=self.server.salt, n=16384, r=8, p=1)
             if not hmac.compare_digest(check, self.server.passhash):
-                raise Problem(401, 'Incorrect session passphrase.')
+                raise Problem(401, 'Incorrect PIN.' if self.server.pin_mode else 'Incorrect session passphrase.')
+            if self.server.pin_mode:
+                self.server.attempts.clear()
             # Rotate both session ID and CSRF value after authentication.
             del self.server.sessions[sid]
             new_sid = secrets.token_urlsafe(32)
