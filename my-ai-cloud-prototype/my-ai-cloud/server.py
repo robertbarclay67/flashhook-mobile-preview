@@ -14,6 +14,8 @@ from coordinator import Coordinator, Store
 from nodes import load_config, NodeClient
 from previews import Previews, MAX_PREVIEW
 from print_exports import PrintProjects, generate, MAX_FILE
+from print_previews import candidate, thumbnails
+from connectors import coupon
 
 WEB = Path(__file__).with_name('web')
 
@@ -157,7 +159,7 @@ class CloudHandler(Handler):
                 raise Problem(405, 'Use an authenticated same-origin POST.')
             _, session = self.session()
             self.csrf(session)
-            match = re.fullmatch(r'/api/print/(info|generate|attach|download)/([A-Za-z0-9_-]{1,80})', self.path)
+            match = re.fullmatch(r'/api/print/(info|generate|attach|download|preview|native-views|native-image|coupon)/([A-Za-z0-9_-]{1,80})', self.path)
             if not match or getattr(self.server.coordinator, 'demo', False):
                 raise Problem(404, 'Print exports require a real completed asset job.')
             action,wid=match.groups()
@@ -183,11 +185,23 @@ class CloudHandler(Handler):
                 data=self.body()
                 if action=='info':
                     return self.send(200,projects.info(wid))
+                if action=='coupon':
+                    return self.send(200,coupon(data.get('diameterMm'),data.get('lengthMm')),'model/3mf')
                 if action=='download':
                     mode=data.get('mode')
                     if not isinstance(mode,str):raise Problem(400,'Select a print mode.')
                     return self.send(200,projects.read(wid,mode),'model/3mf')
+                if action in ('native-views','native-image'):
+                    mode=data.get('mode')
+                    if not isinstance(mode,str):raise Problem(400,'Select a print mode.')
+                    raw=projects.read(wid,mode)
+                    if action=='native-views':
+                        return self.send(200,thumbnails(raw))
+                    return self.send(200,thumbnails(raw,data),'image/png')
                 raw=projects.previews.read(wid)
+                if action=='preview':
+                    result=candidate(raw,data.get('mode'),data.get('printer'),data.get('sizeMm'),data.get('colors'))
+                    return self.send(200,result,'model/gltf-binary')
                 result,mime,_=generate(raw,data.get('mode'),data.get('printer'),data.get('sizeMm'),data.get('colors'))
                 if len(result)>MAX_FILE:raise Problem(413,'Candidate exceeds the 32 MiB download limit.')
                 return self.send(200,result,mime)
