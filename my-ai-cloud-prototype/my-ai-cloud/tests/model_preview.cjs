@@ -22,3 +22,10 @@ test('external URI, compressed content, cyclic graph and invalid accessor bounds
     assert.throws(()=>parse(fixture(change)));
   }
 });
+test('print scene selection renders only the requested plate geometry',()=>{
+  const raw=fixture(g=>{g.extras={flashhookPrintPreview:true};g.nodes.push({mesh:0,scale:[2,1,1]});
+    g.scenes=[{name:'Assembled',nodes:[0],extras:{kind:'assembled'}},{name:'Plate 1',nodes:[1],extras:{kind:'plate'}}];});
+  assert.equal(context.window.ModelPreview.scenes(raw)[1].name,'Plate 1');
+  assert.deepEqual(Array.from(parse(raw,1).parts[0].pos),[-1,-.5,0,1,-.5,0,-1,.5,0]);
+  assert.throws(()=>parse(raw,2));
+});
