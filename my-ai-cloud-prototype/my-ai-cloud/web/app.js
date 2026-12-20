@@ -120,6 +120,7 @@ async function refresh() {
 // Model attachment is independent of generation and writing; no provider call.
 let modelKey = null, modelSequence = 0, modelViewer = null, modelReady = false;
 function clearModel() {
+  clearMaintenance();
   modelSequence++; modelKey = null; modelReady = false;
   modelViewer?.dispose(); modelViewer = null;
   $('modelViewport').hidden = true; $('modelAttach').hidden = true;
@@ -577,3 +578,46 @@ attempt(async () => {
   if (result.authorized) await refresh(); say(result.authorized ? 'Coordinator connected. Existing projects restored.' : 'Coordinator connected. Unlock to view your projects.');
 });
 setInterval(() => attempt(refresh), 2000);
+
+let offeredRelease='', maintenanceBusy=false;
+function clearMaintenance(){
+  offeredRelease='';$('maintPass').value='';$('maintTools').hidden=true;
+  $('maintInstall').hidden=true;$('maintStatus').textContent='';
+}
+async function maintain(action){
+  if(maintenanceBusy)return;
+  const message=$('maintStatus'), body={action};
+  if(action!=='status'){
+    body.password=$('maintPass').value;$('maintPass').value='';
+    if(!body.password){message.textContent='Enter your maintenance passphrase.';return;}
+    if(action!=='check'){
+      const descriptions={restart:'Restart My AI Cloud and sign out all devices?',
+        install:'Back up and install '+offeredRelease+'? The coordinator will be offline during testing.',
+        rollback:'Switch to the previous code? Your current projects will be kept.',
+        reboot:'Restart the entire Windows PC now? Check for unsaved work and independent generation jobs first.'};
+      if(!window.confirm(descriptions[action]))return;
+      body.confirm=action.toUpperCase();
+      if(action==='install')body.commit=offeredRelease;
+    }
+  }
+  maintenanceBusy=true;message.textContent='Contacting the coordinator…';
+  try{
+    const result=await api('/api/cloud/maintenance',body);
+    if(action==='status'){
+      clearMaintenance();
+      if(!result.enabled){message.textContent='Managed launch is not enabled on this coordinator.';return;}
+      $('maintTools').hidden=false;$('maintReboot').hidden=!result.reboot;$('maintRollback').hidden=!result.previous;
+      message.textContent='Installed '+result.current.slice(0,12)+' · '+(result.message||'Ready');
+    }else if(action==='check'){
+      offeredRelease=result.commit;$('maintInstall').hidden=result.current===result.commit;
+      message.textContent=result.current===result.commit?'Already current.':'Available revision '+result.commit;
+    }else{
+      clearMaintenance();message.textContent='Request accepted. Reopen this page after restart and check maintenance status.';
+    }
+  }catch(e){message.textContent=e.message+' Check status before retrying.';}
+  finally{maintenanceBusy=false;}
+}
+$('maintPanel').addEventListener('toggle',()=>{if($('maintPanel').open)maintain('status');else clearMaintenance();});
+for(const [id,action] of Object.entries({Refresh:'status',Check:'check',Install:'install',Restart:'restart',Rollback:'rollback',Reboot:'reboot'})){
+  $('maint'+id).addEventListener('click',()=>maintain(action));
+}

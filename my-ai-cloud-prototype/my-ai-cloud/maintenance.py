@@ -1,0 +1,206 @@
+"""Managed local coordinator. No shell commands or filesystem paths from HTTP."""
+import ctypes
+import getpass
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from common import Problem
+
+REPO='https://github.com/robertbarclay67/flashhook-mobile-preview.git'
+REF='refs/heads/releases/my-ai-cloud-managed'
+SHA=re.compile('[0-9a-f]{40}')
+ACTIONS=('restart','install','rollback','reboot')
+
+
+def protect(raw, decrypt=False):
+    if sys.platform!='win32':
+        raise RuntimeError('Managed credentials require Windows.')
+    class Blob(ctypes.Structure):
+        _fields_=[('size',ctypes.c_uint32),('data',ctypes.c_void_p)]
+    buf=ctypes.create_string_buffer(raw)
+    src=Blob(len(raw),ctypes.addressof(buf))
+    dest=Blob()
+    api=ctypes.windll.crypt32
+    call=api.CryptUnprotectData if decrypt else api.CryptProtectData
+    if not call(ctypes.byref(src),None,None,None,None,1,ctypes.byref(dest)):
+        raise RuntimeError('Windows could not access the credential for this account.')
+    try:
+        return ctypes.string_at(dest.data,dest.size)
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(dest.data))
+
+
+def atomic(path,raw):
+    temp=path.with_name(path.name+'.'+secrets.token_hex(8))
+    temp.write_bytes(raw)
+    os.replace(temp,path)
+
+
+def write(path,data):
+    atomic(path,json.dumps(data).encode())
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def enroll(home):
+    if not sys.stdin.isatty():raise RuntimeError('Use an interactive Windows console.')
+    pin=getpass.getpass('Choose your four-digit workspace PIN: ')
+    if not re.fullmatch('[0-9]{4}',pin) or pin!=getpass.getpass('Confirm PIN: '):
+        raise ValueError('PIN confirmation failed.')
+    admin=getpass.getpass('Choose a separate maintenance passphrase (12–128 characters): ')
+    if not 12<=len(admin)<=128 or admin!=getpass.getpass('Confirm maintenance passphrase: '):
+        raise ValueError('Passphrase confirmation failed.')
+    salt=secrets.token_bytes(32)
+    secret=dict(pin=pin,salt=salt.hex(),verifier=derive(admin,salt).hex())
+    encrypted=protect(json.dumps(secret).encode())
+    if json.loads(protect(encrypted,True))!=secret:raise RuntimeError('Credential check failed.')
+    atomic(home/'access.dpapi',encrypted)
+
+
+def derive(value,salt):
+    return hashlib.scrypt(value.encode(),salt=salt,n=16384,r=8,p=1)
+
+
+def credentials(home):
+    return json.loads(protect((home/'access.dpapi').read_bytes(),True))
+
+
+def git(*args,cwd=None):
+    return subprocess.run(['git',*args],cwd=cwd,check=True,capture_output=True,timeout=120,
+                          env={**os.environ,'GIT_TERMINAL_PROMPT':'0','GCM_INTERACTIVE':'never'}).stdout.decode().strip()
+
+
+def latest():
+    try:
+        value=git('ls-remote','--exit-code',REPO,REF).split()[0]
+        if SHA.fullmatch(value):return value
+    except (OSError,subprocess.SubprocessError,IndexError):
+        pass
+    raise Problem(503,'Cannot check the release branch. Verify Git access on the host.')
+
+
+def idle(store):
+    with store.connection() as db:
+        if db.execute('SELECT 1 FROM gpu_reservations LIMIT 1').fetchone():return False
+        for row in db.execute('SELECT data FROM workflows'):
+            w=json.loads(row[0])
+            if w.get('state') not in ('completed','failed','cancelled','awaiting_review'):return False
+            if w.get('prepareRequest') or any(t.get('state') not in ('completed','failed','cancelled','awaiting_review','waiting_for_plan') for t in w['tasks'].values()):return False
+    return True
+
+
+class Control:
+    def __init__(self,home,secret):
+        self.home=home
+        self.salt=bytes.fromhex(secret['salt'])
+        self.verifier=bytes.fromhex(secret['verifier'])
+        self.errors=[]
+        self.lock=threading.Lock()
+        self.action=None
+        self.offer=None
+
+    def handle(self,server,data):
+        if not self.lock.acquire(False):raise Problem(409,'Maintenance is already in progress.')
+        try:
+            action=data.get('action')
+            if self.action:raise Problem(409,'Maintenance already requested.')
+            state=read(self.home/'current.json')
+            if action=='status':
+                return dict(enabled=True,reboot=bool(state.get('allowReboot')),current=state['commit'],previous=state.get('previousCommit'),message=state.get('message',''))
+            if action not in (*ACTIONS,'check'):raise Problem(400,'Unknown maintenance action.')
+            now=time.monotonic()
+            self.errors=[t for t in self.errors if now-t<900]
+            if len(self.errors)>=5:raise Problem(429,'Maintenance locked. Wait 15 minutes.')
+            password=data.get('password')
+            if not isinstance(password,str) or not 12<=len(password)<=128 or not hmac.compare_digest(derive(password,self.salt),self.verifier):
+                self.errors.append(now)
+                raise Problem(403,'Incorrect maintenance passphrase.')
+            self.errors.clear()
+            if action=='check':
+                self.offer=None
+                self.offer=latest()
+                return dict(commit=self.offer,current=state['commit'])
+            if data.get('confirm')!=action.upper():raise Problem(400,'Confirm the selected action.')
+            if action=='reboot' and not state.get('allowReboot'):raise Problem(403,'Windows reboot is disabled on this host.')
+            if action=='rollback' and not state.get('previous'):raise Problem(409,'No previous managed version.')
+            if action=='install' and (not self.offer or self.offer==state['commit'] or data.get('commit')!=self.offer):
+                raise Problem(409,'Check for a new revision first.')
+            with server.activity:
+                if server.writers or not idle(server.coordinator.store):
+                    raise Problem(409,'Finish active work and resolve reservations before maintenance.')
+                write(self.home/'request.json',dict(action=action,commit=self.offer if action=='install' else None))
+                self.action=action
+                server.draining=True
+            threading.Thread(target=server.shutdown,daemon=True).start()
+            return dict(accepted=True)
+        finally:
+            self.lock.release()
+
+
+def mirror(src,dest):
+    if src.is_symlink() or getattr(src,'is_junction',lambda:False)():
+        raise ValueError('Linked paths require manual backup.')
+    if src.is_dir():
+        dest.mkdir()
+        for item in src.iterdir():
+            if item.name!='coordinator.lock':mirror(item,dest/item.name)
+    else:
+        shutil.copy2(src,dest)
+        def digest(path):
+            with path.open('rb') as f:return hashlib.file_digest(f,'sha256').digest()
+        if digest(src)!=digest(dest):raise IOError('Backup verification failed.')
+
+
+def backup(home,state):
+    folder=home/'backups'/(time.strftime('%Y%m%d-%H%M%S')+'-'+secrets.token_hex(3))
+    folder.mkdir(parents=True)
+    for name,key in [('state','state'),('config.json','config'),('package','package')]:
+        mirror(Path(state[key]),folder/name)
+    mirror(home/'current.json',folder/'current.json')
+    return folder
+
+
+def stage(home,target,current):
+    if not SHA.fullmatch(target) or not SHA.fullmatch(current) or target==current:raise ValueError('Invalid revision.')
+    dest=home/'releases'/(target+'-'+secrets.token_hex(4))
+    dest.mkdir(parents=True)
+    git('init','-q',cwd=dest)
+    git('fetch','--no-tags',REPO,REF,cwd=dest)
+    if git('rev-parse','FETCH_HEAD',cwd=dest)!=target:raise ValueError('Release branch changed.')
+    git('merge-base','--is-ancestor',current,target,cwd=dest)
+    git('restore','--source='+target,'--worktree','--','my-ai-cloud-prototype',cwd=dest)
+    package=dest/'my-ai-cloud-prototype'
+    app=package/'my-ai-cloud'
+    if not (app/'maintenance.py').is_file():raise ValueError('Unsupported release.')
+    for cmd in ([sys.executable,'-m','unittest','discover','-s','tests','-v'],['node','--check','web/app.js']):
+        result=subprocess.run(cmd,cwd=app,timeout=300,capture_output=True,check=True)
+        if cmd[0]==sys.executable and (b'OK' not in result.stderr or b'skipped=' in result.stderr or b'Ran 0 tests' in result.stderr):
+            raise ValueError('Incomplete tests.')
+    return str(package)
+
+
+def switch(home,state,request):
+    action=request['action']
+    if action=='install':
+        target=request['commit']
+        package=stage(home,target,state['commit'])
+    elif action=='rollback':
+        target=state['previousCommit']
+        package=state['previous']
+    else:raise ValueError('Invalid action.')
+    folder=backup(home,state)
+    new=dict(state,commit=target,package=package,previous=state['package'],previousCommit=state['commit'],
+             message='Code switched. Verified backup '+folder.name)
+    write(home/'current.json',new)
+    return new
