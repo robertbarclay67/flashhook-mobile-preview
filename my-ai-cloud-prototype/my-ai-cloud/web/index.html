@@ -134,12 +134,32 @@
             </div>
             <p class="muted">Candidates are unsliced geometry, not Bambu Studio project profiles. Check color mapping, fit, supports and slicing before printing. The original GLB stays unchanged.</p>
             <details class="advanced" id="assemblyPlan" hidden>
-              <summary>No-AMS assembly · connector fit</summary>
+              <summary>No-AMS assembly · prepare and revise joints</summary>
+              <p class="muted">Find compatible flat stacked solid parts, then prepare removable dowels and blind sockets. All dimensions are in millimeters. The original model stays unchanged.</p>
+              <div class="actions"><button id="findJoints" type="button">1. Find compatible joints</button><button id="assemblyRefresh" type="button" class="secondary">Refresh saved revisions</button></div>
+              <div id="jointEditor" hidden>
+                <label for="jointPair">Mating parts</label><select id="jointPair"></select>
+                <div class="worker-fields">
+                  <div><label for="jointDiameter">Pin diameter (mm)</label><input id="jointDiameter" type="number" min="3" max="8" step=".1" value="4"></div>
+                  <div><label for="jointLength">Pin length (mm)</label><input id="jointLength" type="number" min="6" max="16" step=".1" value="8"></div>
+                  <div><label for="jointClearance">Diameter clearance (mm)</label><input id="jointClearance" type="number" min=".1" max=".8" step=".05" value=".4"></div>
+                  <div><label for="jointEnd">End clearance per socket (mm)</label><input id="jointEnd" type="number" min=".15" max="1" step=".05" value=".3"></div>
+                </div>
+                <div class="actions"><button id="stageJoint" type="button">2. Add / resize joint</button><button id="removeJoint" type="button" class="secondary">Remove selected joint</button></div>
+                <p id="jointList" class="muted"></p>
+                <button id="saveAssembly" type="button">3. Build and save test revision</button>
+              </div>
+              <div id="assemblyHistory" hidden>
+                <label for="assemblyRevision">Saved test revision</label><select id="assemblyRevision"></select>
+                <div class="actions"><button id="previewAssembly" type="button">Preview assembly / plates</button><button id="downloadAssembly" type="button">Download test ZIP</button><button id="editAssembly" type="button" class="secondary">Resume / modify joints</button></div>
+              </div>
+              <p id="assemblyStatus" role="status" aria-live="polite"></p>
+              <p class="muted">Print and dry fit the test files first. To adjust fit, resume a saved revision, change the dimensions and save a new one. Earlier downloads remain available.</p>
               <p class="muted">For separate parts, prefer a round loose-fit pin or keyed connector with a little adhesive rather than an interference fit. Calibrate the actual printer, filament and orientation before adding sockets at model joints.</p>
               <div class="worker-fields"><div><label for="pinDiameter">Nominal pin diameter (mm)</label><input id="pinDiameter" type="number" value="4" min="3" max="8" step=".5"></div><div><label for="pinLength">Pin length (mm)</label><input id="pinLength" type="number" value="8" min="6" max="16" step="1"></div></div>
               <p class="muted">Coupon: one peg and four through-hole sockets, +0.20, +0.30, +0.40 and +0.50 mm diametral clearance. Print without rearranging, mark the sockets in left-to-right order before removing from the plate, and pick an easy sliding fit. For a 4 mm peg, +0.40 mm means a 4.40 mm nominal hole (0.20 mm per side). Use a small drop of adhesive if needed. The coupon is not a model-specific joint.</p>
               <button id="couponPrint" type="button" class="secondary">Download connector calibration 3MF</button>
-              <p class="warning">Candidate parts do not have engineered connectors. Add and check actual socket placement, wall thickness, insertion depth, alignment and clearance in a modeling application before saving the assembly-ready Bambu project.</p>
+              <p class="warning">Generic candidates do not have joints. Automatic assembly revisions support only compatible convex flat stacked solid parts; other geometry requires CAD preparation. Review and slice every revision before printing.</p>
             </details>
             <p id="printStatus" role="status" aria-live="polite"></p>
             <details class="advanced" id="nativePrint"><summary>Save or download a prepared Bambu Studio project</summary>
