@@ -94,6 +94,28 @@ class AutoPreviewTests(unittest.TestCase):
             self.assertLessEqual(len(parts[-1]),CHUNK)
         self.assertEqual(b''.join(parts),self.api.raw)
         self.assertEqual(self.api.posts,0)
+    def test_native_final_export_preferred_over_intermediate_models(self):
+        final={'id':FILE,'file_kind':'final_glb','content_type':'model/gltf-binary','size_bytes':len(self.api.raw)}
+        shape=dict(final,id=ASSET,file_kind='shape_glb',size_bytes=40*1024*1024)
+        texture=dict(final,id=JOB,file_kind='textured_glb')
+        self.assertEqual(WorkerExports.glb([shape,texture,final]),final)
+        self.assertIsNone(WorkerExports.glb([shape,texture]))
+        with self.assertRaises(Problem):WorkerExports.glb([final,dict(final,id=ASSET)])
+    def test_real_job_stage_metadata_downloads_only_final_without_export_post(self):
+        original=self.api.__class__.__call__
+        class NativeJobAPI(ExportAPI):
+            def __call__(self,path,token,body=None,binary=False):
+                if path=='/v1/jobs/'+JOB:
+                    return {'id':JOB,'status':'complete','files':[
+                        {'id':ASSET,'file_kind':'shape_glb','content_type':'model/gltf-binary','size_bytes':6877516},
+                        {'id':JOB,'file_kind':'textured_glb','content_type':'model/gltf-binary','size_bytes':5710752},
+                        {'id':FILE,'file_kind':'final_glb','content_type':'model/gltf-binary','size_bytes':len(self.raw)}]}
+                return original(self,path,token,body,binary)
+        self.api.__class__=NativeJobAPI
+        self.assertEqual(self.call('model_export')['state'],'ready')
+        self.assertEqual(self.api.posts,0)
+        self.assertIn('/v1/files/'+FILE+'/download',self.api.calls)
+        self.assertNotIn('/v1/files/'+ASSET+'/download',self.api.calls)
     def test_coordinator_background_attachment_and_existing_model_preservation(self):
         cfg=config();store=Store(self.root/'coordinator.sqlite3')
         store.create({'id':'workflow','created':0,'brief':'Fixture','state':'completed','dispatchId':'dispatch',

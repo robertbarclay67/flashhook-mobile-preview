@@ -180,7 +180,7 @@ async function modelRequest(action, id, file = null) {
 }
 function modelInfo(info) {
   modelReady = info.attached;
-  $('modelBadge').textContent = info.attached ? 'Model ready' : info.automatic ? 'Preparing preview' : 'Preview available to prepare';
+  $('modelBadge').textContent = info.attached ? 'Model ready' : info.automatic ? (info.state === 'failed' ? 'Preview needs attention' : 'Preparing preview') : 'Preview available to prepare';
   $('modelStatus').textContent = info.attached ? 'Saved on this coordinator · ' + (info.bytes / 1048576).toFixed(1) + ' MiB. Open the preview on this device.' :
     info.automatic ? (info.state === 'failed' ? 'Preview needs attention. ' : 'Preparing the completed model for your phone. ') + (info.diagnostic || 'Export and private transfer run on the worker; keep this project open or return later.') : 'The job completed. Prepare its preview here, or attach a supported export below.';
   $('modelAttach').hidden = info.attached || info.automatic;

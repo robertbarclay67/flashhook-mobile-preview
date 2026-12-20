@@ -119,13 +119,21 @@ class WorkerExports:
             # storage_key is classification metadata only; never open it as a path.
             if f.get('content_type') == 'model/gltf-binary' or str(f.get('storage_key', '')).lower().endswith('.glb'):
                 fid = provider_id(f.get('id'))
-                if type(f.get('size_bytes')) is not int or not 28 <= f['size_bytes'] <= MAX_PREVIEW:
-                    raise Problem(413, 'The exported model must be at most 32 MiB.')
                 if fid not in [x['id'] for x in candidates]:
                     candidates.append(f)
+        # Native jobs retain shape and texture working files as well as the
+        # library's completed export. Only final_glb identifies that finished
+        # model; intermediate file names or list order must not choose it.
+        finals = [f for f in candidates if f.get('file_kind') == 'final_glb']
+        candidates = finals or [f for f in candidates if f.get('file_kind') not in ('shape_glb', 'textured_glb')]
         if len(candidates) > 1:
             raise Problem(409, 'Multiple GLB files belong to this asset. An operator must select the supported export; no file was guessed.')
-        return candidates[0] if candidates else None
+        if not candidates:
+            return None
+        selected = candidates[0]
+        if type(selected.get('size_bytes')) is not int or not 28 <= selected['size_bytes'] <= MAX_PREVIEW:
+            raise Problem(413, 'The exported model must be at most 32 MiB.')
+        return selected
 
     def manifest(self, dispatch):
         record = self.record(dispatch); job = provider_id(record['job'])
