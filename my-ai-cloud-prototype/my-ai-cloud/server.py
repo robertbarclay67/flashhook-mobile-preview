@@ -46,6 +46,10 @@ class CloudServer(BridgeServer):
     allow_private_pin = True
 
     def __init__(self, port, passphrase, coordinator, private_origin=None):
+        self.activity = threading.Lock()
+        self.writers = 0
+        self.draining = False
+        self.control = None
         self.coordinator = coordinator
         self.previews = Previews(coordinator.store)
         self.preview_slot = threading.BoundedSemaphore(2)
@@ -58,6 +62,18 @@ class CloudServer(BridgeServer):
 
 class CloudHandler(Handler):
     def run(self, mutation):
+        writer = mutation and self.path != '/api/cloud/maintenance'
+        with self.server.activity:
+            if self.server.draining:
+                self.close_connection=True
+                return self.send(503, {'error':'Maintenance underway.'})
+            if writer:self.server.writers+=1
+        try:return self.dispatch(mutation)
+        finally:
+            if writer:
+                with self.server.activity:self.server.writers-=1
+
+    def dispatch(self, mutation):
         if self.path.startswith('/api/print/'):
             return self.print_export(mutation)
         if self.path.startswith('/api/preview/'):
@@ -86,7 +102,13 @@ class CloudHandler(Handler):
             owner = session.setdefault('cloudOwner', secrets.token_hex(24))
             cloud = self.server.coordinator
             route = self.path.removeprefix('/api/cloud/')
-            if route == 'snapshot':
+            if route == 'maintenance':
+                if not self.server.control or not self.server.secure_browser or getattr(cloud,'demo',False):
+                    if data.get('action')!='status':raise Problem(403,'Managed launch required.')
+                    result={'enabled':False}
+                else:
+                    result=self.server.control.handle(self.server,data)
+            elif route == 'snapshot':
                 result = cloud.snapshot(owner)
             elif route == 'nodes':
                 result = {'nodes': cloud.nodes()}
@@ -265,6 +287,7 @@ def main():
     parser.add_argument('--state-dir', type=Path, default=Path(__file__).with_name('state'))
     parser.add_argument('--port', type=int, default=47841)
     parser.add_argument('--private-origin', help='Optional exact existing HTTPS Tailscale device origin; no network settings are changed.')
+    parser.add_argument('--managed-dir',type=Path)
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
         parser.error('Port must be between 1024 and 65535.')
@@ -272,16 +295,25 @@ def main():
         config = load_config(args.config)
     except Exception:
         parser.error('Node configuration is invalid. See README.md and the cluster example.')
-    if not sys.stdin.isatty():
-        parser.error('Launch in an interactive terminal to create a hidden session passphrase.')
-    prompt = '4-digit PIN or 12–256 character passphrase' if args.private_origin else '12–256 character passphrase'
-    phrase = getpass.getpass(f'Create My AI Cloud session ({prompt}): ')
-    pin = args.private_origin and re.fullmatch(r'[0-9]{4}', phrase)
-    if not pin and not 12 <= len(phrase) <= 256:
-        parser.error(f'Expected {prompt}.')
-    if phrase != getpass.getpass('Confirm PIN: ' if pin else 'Confirm session passphrase: '):
-        parser.error('Confirmation did not match.')
-    del pin
+    if args.managed_dir:
+        from maintenance import Control, credentials, read
+        state=read(args.managed_dir/'current.json')
+        if not args.private_origin or args.private_origin!=state['origin'] or str(args.state_dir)!=state['state'] or str(args.config)!=state['config'] or args.port!=state['port']:
+            parser.error('Managed launch settings mismatch.')
+        secret=credentials(args.managed_dir)
+        phrase=secret.pop('pin')
+        if not re.fullmatch('[0-9]{4}',phrase):parser.error('Invalid saved PIN.')
+    else:
+        if not sys.stdin.isatty():
+            parser.error('Launch in an interactive terminal to create a hidden session passphrase.')
+        prompt = '4-digit PIN or 12–256 character passphrase' if args.private_origin else '12–256 character passphrase'
+        phrase = getpass.getpass(f'Create My AI Cloud session ({prompt}): ')
+        pin = args.private_origin and re.fullmatch(r'[0-9]{4}', phrase)
+        if not pin and not 12 <= len(phrase) <= 256:
+            parser.error(f'Expected {prompt}.')
+        if phrase != getpass.getpass('Confirm PIN: ' if pin else 'Confirm session passphrase: '):
+            parser.error('Confirmation did not match.')
+        del pin
     lock = InstanceLock(args.state_dir)
     cloud = None
     server = None
@@ -290,6 +322,10 @@ def main():
         cloud = Coordinator(config, clients, Store(args.state_dir / 'projects.sqlite3'))
         server = CloudServer(args.port, phrase, cloud, private_origin=args.private_origin)
         del phrase
+        if args.managed_dir:
+            server.control=Control(args.managed_dir,secret)
+            del secret
+            (args.managed_dir/'ready').write_text('ready')
         print('My AI Cloud prototype · qwen3:4b director · approved Shapecast jobs only.')
         print(f'Open {server.origin}. Workflow data stays in {args.state_dir}. Ctrl+C stops the coordinator.')
         server.serve_forever(poll_interval=0.25)
@@ -302,6 +338,8 @@ def main():
         if cloud:
             cloud.close()
         lock.close()
+    if server and server.control and server.control.action:
+        raise SystemExit(73)
 
 
 if __name__ == '__main__':
