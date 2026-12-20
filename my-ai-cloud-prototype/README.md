@@ -1,5 +1,6 @@
-# My AI Cloud · two-task director prototype v0.2.5 candidate
+# My AI Cloud · two-task director prototype v0.2.6 candidate
 
+**v0.2.6** adds [Prepare for Manufacturing](MANUFACTURING.md). Install its additional dependencies in the coordinator environment for horizontal cutting. Other workflows retain their prior requirements.
 Qwen decomposes one project into two independent tasks. After you review and
 approve the exact Shapecast request, the coordinator dispatches a GPU asset task
 and a Qwen writing task independently. A joined project result becomes ready
