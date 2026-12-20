@@ -95,6 +95,10 @@ def candidate(raw,mode,printer,size,colors):
     # Same geometry preparation as generate(), including all refusals. No
     # regeneration, new solids or synthetic placeholder geometry.
     parts,dims=prepare(raw,mode,printer,size,colors)
+    return scenes_for_parts(parts,dims,mode,printer)
+
+
+def scenes_for_parts(parts,dims,mode,printer,names=None):
     plate=PRINTERS[printer]
     b=Builder()
     meshes=[b.mesh(p) for p in parts]
@@ -108,7 +112,7 @@ def candidate(raw,mode,printer,size,colors):
             lo,hi=bounds(part[1]);dim=[hi[k]-lo[k] for k in range(3)]
             offset=((plate[0]-dim[0])/2-lo[0],(plate[1]-dim[1])/2-lo[1],-lo[2])
             b.scene([b.node(base),b.node(grid),b.node(mesh,offset)],
-                    f'Plate {i} · Part {i} · {part[0]}','plate',1,[part[0]],dim,plate)
+                    f'Plate {i} · {names[i-1] if names else f"Part {i}"} · {part[0]}','plate',1,[part[0]],dim,plate)
     else:
         offset=((plate[0]-dims[0])/2,(plate[1]-dims[1])/2,0)
         b.scene([b.node(base),b.node(grid)]+[b.node(m,offset) for m in meshes],
