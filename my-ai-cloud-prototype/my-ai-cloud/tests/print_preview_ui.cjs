@@ -51,13 +51,16 @@ test('mobile preview selection, settings invalidation, candidate download and fi
   assert.equal(JSON.parse(calls.find(x=>x.route.includes('/api/print/generate')).options.body).sizeMm,120);
   el('printSize').value='100';el('printSize').fire('input');assert.equal(el('printPreviewBox').hidden,true);
   await el('couponPrint').fire('click');assert.match(downloads[1],/connector-fit-coupon.3mf/);
+  el('cutEnabled').checked=true;el('cutHeight').value='73';el('cutTop').value='#b87333';el('cutBottom').value='#f1eadb';el('cutEnabled').fire('input');
   await el('findJoints').fire('click');
   el('jointPair').value='1-2';el('jointPair').fire('change');
   el('stageJoint').fire('click');assert.equal(el('saveAssembly').disabled,false);
   await el('saveAssembly').fire('click');el('assemblyRevision').value='1';
   await el('previewAssembly').fire('click');assert.match(el('printStatus').textContent,/revision 1/);
   await el('downloadAssembly').fire('click');assert.match(downloads[2],/assembly-r1.zip/);
-  await el('editAssembly').fire('click');el('jointPair').value='1-2';el('jointPair').fire('change');
+  assert.equal(revisions[0].settings.manufacturing.height,73);
+  el('cutEnabled').checked=false;el('cutEnabled').fire('input');
+  await el('editAssembly').fire('click');assert.equal(el('cutEnabled').checked,true);assert.equal(Number(el('cutHeight').value),73);el('jointPair').value='1-2';el('jointPair').fire('change');
   assert.equal(Number(el('jointClearance').value),.4);
   el('jointClearance').value='.5';el('stageJoint').fire('click');await el('saveAssembly').fire('click');
   assert.equal(revisions[0].revision,2);assert.equal(revisions[0].parent,1);

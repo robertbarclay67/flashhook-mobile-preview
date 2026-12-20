@@ -167,6 +167,11 @@ def validate_mesh(part):
 
 
 def discover(raw,settings):
+    if 'manufacturing' in settings:
+        from manufacturing import split
+        parts,dims=split(raw,settings)
+        return {'parts':[{'part':i+1,'color':p[0]} for i,p in enumerate(parts)],
+                'pairs':[{'id':'1-2','lower':1,'upper':2,'centerMm':[dims[0]/2,dims[1]/2]}]}
     parts,dims=prepare(raw,'no-ams',settings.get('printer'),settings.get('sizeMm'),settings.get('colors'))
     _,pairs=mating(parts)
     return {'parts':[{'part':i+1,'color':p[0]} for i,p in enumerate(parts)],
@@ -191,6 +196,14 @@ def dowel(diameter,length):
 
 
 def engineer(raw,settings,joints):
+    if 'manufacturing' in settings:
+        from manufacturing import split
+        if not isinstance(joints,list) or len(joints)!=1:
+            bad('Stage one joint for the selected cut.')
+        joint=joint_params(joints[0])
+        if joint['pair']!='1-2':bad('Invalid cut interface.')
+        parts,dims=split(raw,settings,joint)
+        return parts,dims,[joint],2
     parts,dims=prepare(raw,'no-ams',settings.get('printer'),settings.get('sizeMm'),settings.get('colors'))
     meta,pairs=mating(parts)
     if not isinstance(joints,list) or not 1<=len(joints)<=12:bad('Choose one to twelve compatible interfaces.')
@@ -249,6 +262,7 @@ class Assemblies:
     def build(self,wid,data):
         job=self.previews.job(wid);raw=self.previews.read(wid);digest=hashlib.sha256(raw).hexdigest()
         settings={k:data.get(k) for k in ('printer','sizeMm','colors')}
+        if 'manufacturing' in data:settings['manufacturing']=data['manufacturing']
         parent=data.get('parent');expected=data.get('expectedHead')
         if type(expected) is not int or expected<0 or (parent is not None and (type(parent) is not int or parent<1)):bad('Invalid assembly revision selection.')
         parts,dims,joints,count=engineer(raw,settings,data.get('joints'))

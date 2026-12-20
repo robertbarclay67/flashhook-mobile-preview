@@ -209,7 +209,19 @@ function clearPrintPreviews(){
   // Canvas resize clears any previously decoded owner project image.
   $('nativeCanvas').width=1;$('nativeCanvas').height=1;
 }
-function selectedPrint(){return {mode:$('printMode').value,printer:$('printPrinter').value,sizeMm:Number($('printSize').value),colors:Number($('printColors').value)};}
+function selectedPrint(){
+  const data={mode:$('printMode').value,printer:$('printPrinter').value,sizeMm:Number($('printSize').value),colors:Number($('printColors').value)};
+  if($('cutEnabled').checked&&['ams','no-ams'].includes(data.mode)){
+    data.manufacturing={height:Number($('cutHeight').value),bottom:$('cutBottom').value,top:$('cutTop').value};
+  }
+  return data;
+}
+function restoreCut(recipe){
+  $('cutEnabled').checked=!!recipe;
+  $('cutHeight').value=recipe?.height??75;
+  $('cutBottom').value=recipe?.bottom??'#f1eadb';
+  $('cutTop').value=recipe?.top??'#b87333';
+}
 function addOption(select,value,label){
   const o=document.createElement('option');o.value=String(value);o.textContent=label;select.append(o);
 }
@@ -222,6 +234,7 @@ const printHints={
   stl:'Exports closed geometry without colors or printer settings.'
 };
 function clearPrint(){
+  restoreCut(null);
   printRevision++;printFiles=[];printKnown=false; printBusy=false;clearPrintPreviews();resetAssembly();
   $('printPanel').hidden=true;$('nativeFile').value='';$('nativeConfirm').checked=false;
   $('printStatus').textContent='';$('nativeStatus').textContent='';
@@ -229,7 +242,11 @@ function clearPrint(){
 }
 function syncPrint(){
   const mode=$('printMode').value||'ams', saved=printFiles.find(f=>f.mode===mode);
-  $('printHint').textContent=printHints[mode]||'';
+  $('manufacturingPanel').hidden=!['ams','no-ams'].includes(mode);
+  $('cutFields').hidden=!$('cutEnabled').checked;
+  for(const id of ['cutEnabled','cutHeight','cutBottom','cutTop'])$(id).disabled=printBusy;
+  $('printHint').textContent=selectedPrint().manufacturing?
+    (mode==='ams'?'Preview both colors together. Assign filaments in Bambu Studio.':'Preview the two plates. For sockets and a dowel, open No-AMS assembly below and download the saved test ZIP.'):printHints[mode]||'';
   $('makePrint').disabled=!modelReady||printBusy||mode==='manual';
   $('previewPrint').disabled=!modelReady||printBusy||mode==='manual';
   for(const id of ['printMode','printPrinter','printSize','printColors'])$(id).disabled=printBusy;
@@ -309,6 +326,7 @@ function renderJointList(){
 async function findJoints(saved=null){
   await assemblyAction(async(id,current)=>{
     if(saved){
+      restoreCut(saved.settings.manufacturing);
       for(const [key,input] of [['printer','printPrinter'],['sizeMm','printSize'],['colors','printColors']])$(input).value=saved.settings[key];
     }
     clearPrintPreviews();resetJointDraft();
@@ -351,7 +369,10 @@ $('downloadAssembly').addEventListener('click',()=>assemblyAction(async(id,curre
   printDownload(raw,'application/zip','flashhook-'+id+'-assembly-r'+revision+'.zip');$('assemblyStatus').textContent='Revision '+revision+' downloaded. Slice and dry fit, then resume this revision if needed.';
 }));
 $('printMode').addEventListener('change',()=>{clearPrintPreviews();$('nativeFile').value='';$('nativeConfirm').checked=false;$('printStatus').textContent='';syncPrint();if($('printMode').value==='no-ams')attempt(refreshAssembly);});
-for(const id of ['printPrinter','printSize','printColors'])$(id).addEventListener('input',()=>{clearPrintPreviews();resetJointDraft();$('printStatus').textContent='Settings changed. Preview again.';syncAssembly();});
+for(const id of ['printPrinter','printSize','printColors','cutEnabled','cutHeight','cutBottom','cutTop'])$(id).addEventListener('input',()=>{
+  clearPrintPreviews();resetJointDraft();$('assemblyStatus').textContent='';
+  $('printStatus').textContent='Settings changed. Preview again.';syncPrint();
+});
 
 $('nativeConfirm').addEventListener('change',syncPrint);
 $('refreshPrint').addEventListener('click',loadPrint);
