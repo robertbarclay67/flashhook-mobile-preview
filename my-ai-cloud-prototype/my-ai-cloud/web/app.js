@@ -198,6 +198,21 @@ $('resetModel').addEventListener('click',()=>modelViewer?.reset());
 // Print candidates are local, explicit downloads. Native projects are separate
 // owner attachments; the original GLB and generation job are never modified.
 let printRevision=0, printFiles=[], printBusy=false, printKnown=false;
+let printPreviewVersion=0, candidateRaw=null, candidateScenes=[], printViewer=null, nativeImages=[];
+function clearPrintPreviews(){
+  printPreviewVersion++;candidateRaw=null;candidateScenes=[];nativeImages=[];
+  printViewer?.dispose();printViewer=null;
+  $('printPreviewBox').hidden=true;$('nativePreviewBox').hidden=true;
+  $('printScene').replaceChildren();$('nativePlate').replaceChildren();$('printPalette').replaceChildren();
+  $('printSceneInfo').textContent='';$('nativePreviewStatus').textContent='';
+  // Canvas resize clears any previously decoded owner project image.
+  $('nativeCanvas').width=1;$('nativeCanvas').height=1;
+}
+function selectedPrint(){return {mode:$('printMode').value,printer:$('printPrinter').value,sizeMm:Number($('printSize').value),colors:Number($('printColors').value)};}
+function addOption(select,value,label){
+  const o=document.createElement('option');o.value=String(value);o.textContent=label;select.append(o);
+}
+
 const printHints={
   ams:'Existing closed solid color parts only. Open the standard 3MF in Bambu Studio and assign actual filaments to its objects; texture colors cannot become print colors automatically.',
   'no-ams':'Exports independently closed color parts in a ZIP plus an assembled reference. Print parts separately; no new joints or tolerances are engineered.',
@@ -206,18 +221,21 @@ const printHints={
   stl:'Exports closed geometry without colors or printer settings.'
 };
 function clearPrint(){
-  printRevision++;printFiles=[];printKnown=false; printBusy=false;
+  printRevision++;printFiles=[];printKnown=false; printBusy=false;clearPrintPreviews();
   $('printPanel').hidden=true;$('nativeFile').value='';$('nativeConfirm').checked=false;
   $('printStatus').textContent='';$('nativeStatus').textContent='';
-  $('attachPrint').disabled=true;$('getPrint').disabled=true;$('makePrint').disabled=true;
+  $('attachPrint').disabled=true;$('getPrint').disabled=true;$('makePrint').disabled=true;$('previewPrint').disabled=true;$('previewNative').disabled=true;
 }
 function syncPrint(){
   const mode=$('printMode').value||'ams', saved=printFiles.find(f=>f.mode===mode);
   $('printHint').textContent=printHints[mode]||'';
   $('makePrint').disabled=!modelReady||printBusy||mode==='manual';
+  $('previewPrint').disabled=!modelReady||printBusy||mode==='manual';
+  for(const id of ['printMode','printPrinter','printSize','printColors'])$(id).disabled=printBusy;
   $('nativePrint').hidden=mode==='stl';
+  $('assemblyPlan').hidden=mode!=='no-ams';$('couponPrint').disabled=printBusy||!modelKey;
   $('attachPrint').disabled=!modelKey||!printKnown||printBusy||!!saved||!$('nativeConfirm').checked||mode==='stl';
-  $('getPrint').disabled=!saved||printBusy;
+  $('getPrint').disabled=!saved||printBusy;$('previewNative').disabled=!saved||printBusy;
   $('nativeStatus').textContent=!printKnown?'Checking saved project files…':saved?'Owner-attached Bambu project · '+(saved.bytes/1048576).toFixed(1)+' MiB. Existing file is preserved.':'No prepared Bambu Studio project saved for this mode.';
 }
 async function printRequest(action,id,data={},file=null,mode=null){
@@ -228,7 +246,7 @@ async function printRequest(action,id,data={},file=null,mode=null){
     if(response.status===401){clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
     const result=await response.json();throw new Error(result.error||'Print preparation failed.');
   }
-  return ['generate','download'].includes(action)?response.arrayBuffer():response.json();
+  return ['generate','download','preview','native-image','coupon'].includes(action)?response.arrayBuffer():response.json();
 }
 async function loadPrint(){
   const id=modelKey,rev=printRevision;if(!id)return;
@@ -239,13 +257,15 @@ function printDownload(raw,mime,name){
   const url=URL.createObjectURL(new Blob([raw],{type:mime}));const link=document.createElement('a');link.href=url;link.download=name;
   try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
 }
-$('printMode').addEventListener('change',()=>{$('nativeFile').value='';$('nativeConfirm').checked=false;$('printStatus').textContent='';syncPrint();});
+$('printMode').addEventListener('change',()=>{clearPrintPreviews();$('nativeFile').value='';$('nativeConfirm').checked=false;$('printStatus').textContent='';syncPrint();});
+for(const id of ['printPrinter','printSize','printColors'])$(id).addEventListener('input',()=>{clearPrintPreviews();$('printStatus').textContent='Settings changed. Preview again.';});
+
 $('nativeConfirm').addEventListener('change',syncPrint);
 $('refreshPrint').addEventListener('click',loadPrint);
 $('makePrint').addEventListener('click',()=>attempt(async()=>{
   const id=modelKey,rev=printRevision,mode=$('printMode').value;
   if(!id||!modelReady||printBusy||mode==='manual')return;
-  const data={mode,printer:$('printPrinter').value,sizeMm:Number($('printSize').value),colors:Number($('printColors').value)};
+  const data=selectedPrint();
   printBusy=true;syncPrint();$('printStatus').textContent='Checking geometry and preparing local download…';
   try{
     const raw=await printRequest('generate',id,data);if(rev!==printRevision)return;
@@ -254,6 +274,92 @@ $('makePrint').addEventListener('click',()=>attempt(async()=>{
     $('printStatus').textContent='Geometry candidate downloaded. Open in Bambu Studio and review before printing.';
   }catch(e){if(rev===printRevision)$('printStatus').textContent=e.message;throw e;}
   finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+// Candidate preview: render the same validated 3MF/STL geometry and scale
+// as the downloader. Scene selection is local; no extra provider/server call.
+async function showPrintScene(){
+  const raw=candidateRaw, index=Number($('printScene').value), scene=candidateScenes[index], rev=printRevision, epoch=++printPreviewVersion;
+  if(!raw||!scene)return;
+  printViewer?.dispose();printViewer=null;
+  $('printSceneInfo').textContent=scene.parts+' part'+(scene.parts===1?'':'s')+' · '+scene.dimensionsMm.join(' × ')+' mm'+(scene.plateMm?' · nominal build volume '+scene.plateMm.join(' × ')+' mm':'');
+  $('printPalette').replaceChildren();
+  for(const color of scene.colors){
+    if(!/^#[0-9A-F]{6}$/i.test(color))continue;
+    const tag=document.createElement('span'),swatch=document.createElement('canvas');swatch.width=14;swatch.height=14;
+    const ctx=swatch.getContext('2d');if(ctx){ctx.fillStyle=color;ctx.fillRect(0,0,14,14);}
+    tag.append(swatch,document.createTextNode(' '+color));$('printPalette').append(tag);
+  }
+  const canvas=$('printCanvas').cloneNode(false);$('printCanvas').replaceWith(canvas);
+  try{
+    const viewer=await window.ModelPreview.open(canvas,raw,index,scene.kind==='plate');
+    if(rev!==printRevision||epoch!==printPreviewVersion){viewer.dispose();return;}
+    printViewer=viewer;
+  }catch(e){if(rev===printRevision&&epoch===printPreviewVersion)$('printSceneInfo').textContent=e.message;throw e;}
+}
+$('previewPrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision;if(!id||!modelReady||printBusy||$('printMode').value==='manual')return;
+  clearPrintPreviews();const epoch=printPreviewVersion,data=selectedPrint();
+  printBusy=true;syncPrint();$('printStatus').textContent='Checking geometry and preparing interactive preview…';
+  try{
+    const raw=await printRequest('preview',id,data);
+    if(rev!==printRevision||epoch!==printPreviewVersion)return;
+    candidateScenes=window.ModelPreview.scenes(raw);candidateRaw=raw;
+    $('printScene').replaceChildren();candidateScenes.forEach((s,i)=>addOption($('printScene'),i,s.name));
+    $('printScene').value='0';$('printPreviewBox').hidden=false;
+    await showPrintScene();
+    if(rev===printRevision)$('printStatus').textContent='Candidate geometry preview ready. Choose a view or download the matching print files.';
+  }catch(e){if(rev===printRevision)$('printStatus').textContent=e.message;throw e;}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+$('printScene').addEventListener('change',()=>attempt(showPrintScene));
+$('printZoomOut').addEventListener('click',()=>printViewer?.zoomOut());
+$('printZoomIn').addEventListener('click',()=>printViewer?.zoomIn());
+$('printReset').addEventListener('click',()=>printViewer?.reset());
+// Native 3MF preview uses embedded PNGs, never pretends a proposed layout
+// corresponds to slicer plate arrangements or actual painted filament colors.
+async function showNativeImage(){
+  const id=modelKey,rev=printRevision,epoch=++printPreviewVersion,mode=$('printMode').value;
+  const item=nativeImages[Number($('nativePlate').value)];
+  if(!id||!item)return;
+  $('nativePreviewStatus').textContent='Loading saved plate image…';
+  try{
+    const raw=await printRequest('native-image',id,{mode,plate:item.plate,view:item.view});
+    if(rev!==printRevision||epoch!==printPreviewVersion)return;
+    const image=await createImageBitmap(new Blob([raw],{type:'image/png'}));
+    try{
+      if(rev!==printRevision||epoch!==printPreviewVersion)return;
+      if(image.width>2048||image.height>2048)throw new Error('Plate image exceeds preview limits.');
+      const canvas=$('nativeCanvas');canvas.width=image.width;canvas.height=image.height;
+      const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Cannot display this plate image.');
+      ctx.drawImage(image,0,0);
+      $('nativePreviewStatus').textContent='Embedded plate '+item.plate+' · '+(item.view==='top'?'top view':'perspective view');
+    }finally{image.close();}
+  }catch(e){if(rev===printRevision&&epoch===printPreviewVersion)$('nativePreviewStatus').textContent=e.message;throw e;}
+}
+$('previewNative').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision,mode=$('printMode').value;
+  if(!id||printBusy||!printFiles.some(f=>f.mode===mode))return;
+  clearPrintPreviews();const epoch=printPreviewVersion;
+  printBusy=true;syncPrint();$('printStatus').textContent='Reading embedded Bambu plate images…';
+  try{
+    const result=await printRequest('native-views',id,{mode});
+    if(rev!==printRevision||epoch!==printPreviewVersion)return;
+    nativeImages=result.images;
+    if(!nativeImages.length){$('printStatus').textContent='No supported plate images saved inside this Bambu project. Reopen it in Bambu Studio; the original file is still available.';return;}
+    $('nativePlate').replaceChildren();nativeImages.forEach((item,i)=>addOption($('nativePlate'),i,'Plate '+item.plate+' · '+(item.view==='top'?'top view':'perspective')));
+    $('nativePlate').value='0';$('nativePreviewBox').hidden=false;await showNativeImage();
+    if(rev===printRevision)$('printStatus').textContent='Embedded preview ready. Download the original saved Bambu 3MF when ready.';
+  }catch(e){if(rev===printRevision)$('printStatus').textContent=e.message;throw e;}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+$('nativePlate').addEventListener('change',()=>attempt(showNativeImage));
+$('couponPrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision;if(!id||printBusy||$('printMode').value!=='no-ams')return;
+  printBusy=true;syncPrint();
+  try{
+    const raw=await printRequest('coupon',id,{diameterMm:Number($('pinDiameter').value),lengthMm:Number($('pinLength').value)});
+    if(rev===printRevision){printDownload(raw,'model/3mf','flashhook-connector-fit-coupon.3mf');$('printStatus').textContent='Slip-fit calibration coupon downloaded. Slice and test before engineering model-specific connectors.';}
+  }finally{if(rev===printRevision){printBusy=false;syncPrint();}}
 }));
 $('attachPrint').addEventListener('click',()=>attempt(async()=>{
   const id=modelKey,rev=printRevision,mode=$('printMode').value,file=$('nativeFile').files?.[0];
