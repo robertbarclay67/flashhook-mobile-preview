@@ -125,6 +125,7 @@ function clearModel() {
   $('modelViewport').hidden = true; $('modelAttach').hidden = true;
   $('modelFile').value = ''; $('modelPanel').hidden = true;
   $('viewModel').disabled = true; $('downloadModel').disabled = true;
+  clearPrint();
 }
 async function modelRequest(action, id, file = null) {
   const response = await fetch('/api/preview/' + action + '/' + id, {
@@ -144,6 +145,7 @@ function modelInfo(info) {
   $('modelStatus').textContent = info.attached ? 'Saved on this coordinator · ' + (info.bytes / 1048576).toFixed(1) + ' MiB. Open the preview on this device.' : 'The job completed, but no model file has been attached yet.';
   $('modelAttach').hidden = info.attached;
   $('viewModel').disabled = !info.attached; $('downloadModel').disabled = !info.attached;
+  syncPrint();
 }
 function updateModel(w) {
   const key = !snapshot?.demo && w?.tasks.asset.state === 'completed' && w.tasks.asset.jobId ? w.id : null;
@@ -151,6 +153,7 @@ function updateModel(w) {
   clearModel();
   if (!key) return;
   modelKey = key; $('modelPanel').hidden = false;
+  $('printPanel').hidden=false; syncPrint(); loadPrint();
   $('modelBadge').textContent = 'Checking'; $('modelStatus').textContent = 'Checking for an attached model…';
   const sequence = modelSequence;
   modelRequest('info',key).then(info=>{if(sequence===modelSequence)modelInfo(info);}).catch(e=>{
@@ -192,6 +195,81 @@ $('downloadModel').addEventListener('click',()=>attempt(async()=>{
 $('zoomIn').addEventListener('click',()=>modelViewer?.zoomIn());
 $('zoomOut').addEventListener('click',()=>modelViewer?.zoomOut());
 $('resetModel').addEventListener('click',()=>modelViewer?.reset());
+// Print candidates are local, explicit downloads. Native projects are separate
+// owner attachments; the original GLB and generation job are never modified.
+let printRevision=0, printFiles=[], printBusy=false, printKnown=false;
+const printHints={
+  ams:'Existing closed solid color parts only. Open the standard 3MF in Bambu Studio and assign actual filaments to its objects; texture colors cannot become print colors automatically.',
+  'no-ams':'Exports independently closed color parts in a ZIP plus an assembled reference. Print parts separately; no new joints or tolerances are engineered.',
+  manual:'Prepare layer pauses or manual filament changes in Bambu Studio, then attach the saved project below. Not every color pattern is suitable for this method.',
+  single:'Exports closed geometry in one color. Surface textures are deliberately omitted.',
+  stl:'Exports closed geometry without colors or printer settings.'
+};
+function clearPrint(){
+  printRevision++;printFiles=[];printKnown=false; printBusy=false;
+  $('printPanel').hidden=true;$('nativeFile').value='';$('nativeConfirm').checked=false;
+  $('printStatus').textContent='';$('nativeStatus').textContent='';
+  $('attachPrint').disabled=true;$('getPrint').disabled=true;$('makePrint').disabled=true;
+}
+function syncPrint(){
+  const mode=$('printMode').value||'ams', saved=printFiles.find(f=>f.mode===mode);
+  $('printHint').textContent=printHints[mode]||'';
+  $('makePrint').disabled=!modelReady||printBusy||mode==='manual';
+  $('nativePrint').hidden=mode==='stl';
+  $('attachPrint').disabled=!modelKey||!printKnown||printBusy||!!saved||!$('nativeConfirm').checked||mode==='stl';
+  $('getPrint').disabled=!saved||printBusy;
+  $('nativeStatus').textContent=!printKnown?'Checking saved project files…':saved?'Owner-attached Bambu project · '+(saved.bytes/1048576).toFixed(1)+' MiB. Existing file is preserved.':'No prepared Bambu Studio project saved for this mode.';
+}
+async function printRequest(action,id,data={},file=null,mode=null){
+  const headers={'Content-Type':file?'model/3mf':'application/json','X-FlashHook-CSRF':csrf};
+  if(file)headers['X-FlashHook-Print-Mode']=mode;
+  const response=await fetch('/api/print/'+action+'/'+id,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,body:file||JSON.stringify(data)});
+  if(!response.ok){
+    if(response.status===401){clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
+    const result=await response.json();throw new Error(result.error||'Print preparation failed.');
+  }
+  return ['generate','download'].includes(action)?response.arrayBuffer():response.json();
+}
+async function loadPrint(){
+  const id=modelKey,rev=printRevision;if(!id)return;
+  try{const data=await printRequest('info',id);if(rev===printRevision){printFiles=data.projects;printKnown=true;syncPrint();}}
+  catch(e){if(rev===printRevision)$('nativeStatus').textContent=e.message;}
+}
+function printDownload(raw,mime,name){
+  const url=URL.createObjectURL(new Blob([raw],{type:mime}));const link=document.createElement('a');link.href=url;link.download=name;
+  try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+}
+$('printMode').addEventListener('change',()=>{$('nativeFile').value='';$('nativeConfirm').checked=false;$('printStatus').textContent='';syncPrint();});
+$('nativeConfirm').addEventListener('change',syncPrint);
+$('refreshPrint').addEventListener('click',loadPrint);
+$('makePrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision,mode=$('printMode').value;
+  if(!id||!modelReady||printBusy||mode==='manual')return;
+  const data={mode,printer:$('printPrinter').value,sizeMm:Number($('printSize').value),colors:Number($('printColors').value)};
+  printBusy=true;syncPrint();$('printStatus').textContent='Checking geometry and preparing local download…';
+  try{
+    const raw=await printRequest('generate',id,data);if(rev!==printRevision)return;
+    const ext=mode==='no-ams'?'zip':mode==='stl'?'stl':'3mf';
+    printDownload(raw,ext==='zip'?'application/zip':ext==='stl'?'model/stl':'model/3mf','flashhook-'+id+'-'+mode+'-candidate.'+ext);
+    $('printStatus').textContent='Geometry candidate downloaded. Open in Bambu Studio and review before printing.';
+  }catch(e){if(rev===printRevision)$('printStatus').textContent=e.message;throw e;}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+$('attachPrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision,mode=$('printMode').value,file=$('nativeFile').files?.[0];
+  if(!id||printBusy||!printKnown||!$('nativeConfirm').checked||mode==='stl'||printFiles.some(f=>f.mode===mode))return;
+  if(!file||!/\.3mf$/i.test(file.name)||file.size>32*1024*1024)throw new Error('Choose an unsliced Bambu Studio .3mf project up to 32 MiB.');
+  printBusy=true;syncPrint();$('printStatus').textContent='Saving owner-labeled project…';
+  try{const result=await printRequest('attach',id,{},file,mode);if(rev===printRevision){printFiles=result.projects;$('nativeFile').value='';$('nativeConfirm').checked=false;$('printStatus').textContent='Prepared project saved privately.';}}
+  catch(e){if(rev===printRevision)$('printStatus').textContent=e.message;throw e;}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+$('getPrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision,mode=$('printMode').value;if(!id||printBusy||!printFiles.some(f=>f.mode===mode))return;
+  printBusy=true;syncPrint();
+  try{const raw=await printRequest('download',id,{mode});if(rev===printRevision){printDownload(raw,'model/3mf','flashhook-'+id+'-'+mode+'-bambu.3mf');$('printStatus').textContent='Saved Bambu project downloaded.';}}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
 $('unlockForm').addEventListener('submit', event => { event.preventDefault(); attempt(async () => {
   const passphrase = $('passphrase').value; $('passphrase').value = '';
   const result = await api('/api/unlock', { passphrase }); csrf = result.csrf;
