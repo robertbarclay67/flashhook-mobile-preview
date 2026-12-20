@@ -1,0 +1,15 @@
+{
+  "syntheticOnly": true,
+  "isolatedVirtualEnvironment": true,
+  "productionSourceUnchanged": {
+    "coordinator.py": true,
+    "worker.py": true,
+    "common.py": true
+  },
+  "workerLedgersChecked": 245,
+  "generationPosts": 299,
+  "duplicatePostsDetected": 0,
+  "scalingBatches": 39,
+  "failureInjectionCases": 4,
+  "allControlledBatchesCompleted": true
+}

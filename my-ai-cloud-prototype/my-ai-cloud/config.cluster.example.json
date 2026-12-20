@@ -1,0 +1,7 @@
+{
+  "director": "director",
+  "nodes": [
+    {"id": "director", "label": "Director PC · Qwen", "capabilities": ["qwen"], "transport": "local"},
+    {"id": "gpu-pc", "label": "GPU PC · Shapecast", "capabilities": ["shapecast"], "transport": "ssh", "sshAlias": "flashhook-gpu", "python": "C:\\Users\\YOUR_USER\\AppData\\Local\\Programs\\Python\\Python314\\python.exe", "root": "C:\\Users\\YOUR_USER\\FlashHook-My-AI-Cloud"}
+  ]
+}

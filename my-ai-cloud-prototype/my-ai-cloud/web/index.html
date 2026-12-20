@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My AI Cloud · FlashHook</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/model-preview.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">⚡ <span>FlashHook</span><span class="brand-divider">/</span><span class="product">My AI Cloud</span></a>
+  <span class="environment"><span class="dot"></span> Local coordinator</span>
+</header>
+<main>
+  <div class="page-title"><div><h1>AI Director</h1><p class="muted">Plan, approve and track work on your own machines.</p></div></div>
+  <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
+  <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
+  <section id="unlock" class="card">
+    <h2>Unlock My AI Cloud</h2><p id="unlockHelp" class="muted">Enter the four-digit PIN from the coordinator setup.</p>
+    <form id="unlockForm"><label id="credentialLabel" for="passphrase">4-digit PIN</label><input id="passphrase" type="password" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" minlength="4" maxlength="4" required><button>Unlock workspace</button></form>
+  </section>
+  <div id="workspace" hidden>
+    <div class="workspace-toolbar">
+      <details id="settingsPanel" class="settings card">
+        <summary>⚙ Settings &amp; connections</summary>
+        <div class="settings-body">
+          <div class="titleRow"><div><h2>Enrolled AI workers</h2><p class="muted">Read-only checks for the installed engines. No generation is submitted.</p></div><button id="checkNodes" class="secondary">Check workers</button></div>
+          <div id="nodeList" class="nodes"><p class="muted">Check workers to see current availability and diagnostics.</p></div>
+          <p class="muted">Workers are enrolled in the coordinator configuration. This interface cannot add hosts, change credentials or enable cloud fallback.</p>
+        </div>
+      </details>
+      <button id="lock" class="secondary lock">Lock workspace</button>
+    </div>
+    <div class="workspace-grid">
+      <aside class="card sidebar">
+        <div class="titleRow"><h2>Projects</h2><button id="newProject" class="new-project" type="button">+ New</button></div>
+        <div id="workflowList" class="project-list"><p class="muted">No projects yet.</p></div>
+        <p class="muted sidebar-note">Saved on this coordinator; shared by its unlocked sessions.</p>
+      </aside>
+      <div class="work-area">
+        <section class="card" id="composer">
+          <h2>Start a project</h2><p class="muted">Qwen makes a plan for a 3D asset and a writing task. Nothing is generated until you approve the exact request.</p>
+          <form id="projectForm">
+            <div class="brief-import">
+              <label for="briefFile">Import a FlashHook workshop brief (.txt)</label>
+              <input id="briefFile" type="file" accept=".txt,text/plain" aria-describedby="importHelp">
+              <p id="importHelp" class="muted">Optional. Download a brief from FlashHook, then choose it here with an empty project brief. Review the text before planning.</p>
+            </div>
+            <label for="brief">Project brief</label>
+            <textarea id="brief" rows="5" maxlength="4000" required placeholder="Create a stylized lighthouse with a copper roof for a game scene, and write a short scene introduction."></textarea>
+            <label for="constraints">Locked creative constraints <span class="optional">(optional)</span></label>
+            <textarea id="constraints" rows="3" maxlength="500" placeholder="Copper roof, warm colors, no text on the model."></textarea>
+            <div class="worker-fields"><div><label for="assetNode">3D asset worker · Shapecast</label><select id="assetNode" required></select></div><div><label for="textNode">Writing worker · Qwen</label><select id="textNode" required></select></div></div>
+            <button id="planButton">Create Qwen plan →</button>
+          </form>
+        </section>
+        <div id="detail" hidden>
+          <section class="card project-overview">
+            <div class="titleRow"><h2 id="projectTitle"></h2><span id="workflowState" class="badge"></span></div>
+            <p id="summary"></p>
+            <p id="workflowDiagnostic" class="warning" hidden></p>
+            <ol class="steps" aria-label="Workflow stages">
+              <li id="stagePlan">Plan</li><li id="stageQueue">Queue</li><li id="stageReview">Approve</li><li id="stageRun">Generate &amp; write</li><li id="stageResult">Results</li>
+            </ol>
+            <p id="stageHint" class="stage-hint"></p>
+          </section>
+          <section class="card" id="preparePanel" hidden>
+            <h2>Queue the asset request</h2>
+            <p class="muted">The prompt includes your locked constraints. Review is available after a GPU slot is reserved.</p>
+            <label class="check"><input id="automaticReference" type="checkbox" checked><span>Automatically use the first generated reference for this static preview and continue to the 3D model.</span></label>
+            <p class="muted">The exact request below will include this choice. Turning it off may require reference selection in Shapecast. Rigged and animated models are not supported by this preview.</p>
+            <details class="advanced"><summary>Advanced request settings</summary>
+              <p class="muted">Leave the JSON as {} for provider defaults. Use only settings supported by the installed schema.</p>
+              <button id="getSchema" class="secondary">Read live schema</button>
+              <details><summary>Installed request schema</summary><pre id="schema">Not checked in this view.</pre></details>
+              <label for="payload">Additional request settings · JSON object</label><textarea id="payload" rows="5" spellcheck="false">{}</textarea>
+            </details>
+            <div class="actions"><button id="prepare">Queue for validation and review</button><button id="cancel" class="secondary">Cancel before dispatch</button></div>
+          </section>
+          <section class="card review-card" id="reviewPanel" hidden>
+            <h2>Review the exact request</h2><p class="muted">GPU slot reserved. Check what will be sent to Shapecast before proceeding.</p>
+            <p id="reviewDestination" class="mono"></p><pre id="reviewPayload"></pre>
+            <label class="check"><input id="approval" type="checkbox"><span id="approvalText">I approve this exact Shapecast request with up to three automatic 3D asset attempts after confirmed failures, the Qwen writing task, and automatic GLB export and private preview storage.</span></label>
+            <button id="start" disabled>Approve and run both tasks</button>
+            <p class="muted">Approval expires in five minutes and is bound to this session. A restart requires fresh approval. Uncertain submissions are never retried automatically.</p>
+          </section>
+          <section class="card tasks-card">
+            <h2>Task progress</h2>
+            <div class="task-grid">
+              <article class="task asset-task">
+                <div class="titleRow"><h3>3D asset</h3><span id="assetState" class="badge"></span></div>
+                <p id="assetDestination" class="muted"></p><p id="assetQueue" class="queue-status"></p><p id="assetDiagnostic" role="status" aria-live="polite"></p><p id="assetJob" class="mono"></p><p id="assetTiming" class="muted"></p>
+                <p id="assetCheckStatus" class="muted" role="status" aria-live="polite"></p>
+                <details id="assetFailureDetails" hidden><summary id="assetFailureSummary">Failure details</summary><pre id="assetFailureText"></pre></details>
+                <div class="actions"><button id="reconcile" class="secondary">Check existing job record</button><button id="continueAsset" class="secondary" hidden>Continue with first reference</button><button id="retryAsset" class="secondary" hidden>Review 3D asset retry</button></div>
+                <p id="assetRecoveryHint" class="muted"></p>
+              </article>
+              <article class="task writing-task">
+                <div class="titleRow"><h3>Writing</h3><span id="writingState" class="badge"></span></div>
+                <p id="writingDestination" class="muted"></p><p id="writingTask"></p><p id="writingTiming" class="muted"></p><pre id="writingOutput">Writing starts after you approve this workflow.</pre>
+              </article>
+            </div>
+          </section>
+          <section class="card result-card" id="modelPanel" hidden>
+            <div class="titleRow"><h2>3D model preview</h2><span class="badge" id="modelBadge">Export required</span></div>
+            <p id="modelStatus" role="status" aria-live="polite">Checking for an attached model…</p>
+            <div id="modelAttach" hidden>
+              <p class="muted">Export this exact completed job in Shapecast as a self-contained, uncompressed GLB (up to 32 MiB), then attach it here once. The model stays on this coordinator and is available to its unlocked sessions.</p>
+              <label for="modelFile">Exported GLB file</label><input type="file" id="modelFile" accept=".glb,model/gltf-binary">
+              <button id="attachModel" type="button">Attach exported model</button>
+            </div>
+            <div class="actions"><button id="refreshModel" type="button" class="secondary">Refresh model status</button><button id="prepareModel" type="button" class="secondary" hidden>Prepare preview</button><button id="viewModel" type="button" class="secondary" disabled>View saved model</button><button id="downloadModel" type="button" class="secondary" disabled>Download GLB</button></div>
+            <div id="modelViewport" hidden>
+              <canvas id="modelCanvas" tabindex="0" aria-label="Interactive 3D model. Drag or use arrow keys to rotate; pinch, scroll, or use zoom buttons."></canvas>
+              <div class="model-controls"><button id="zoomOut" class="secondary" type="button">− Zoom</button><button id="resetModel" class="secondary" type="button">Reset view</button><button id="zoomIn" class="secondary" type="button">+ Zoom</button></div>
+              <p class="muted">Drag to rotate · pinch or scroll to zoom. Static preview with base colors and textures; advanced materials and animation are not rendered.</p>
+            </div>
+          </section>
+          <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Open the model preview when preparation finishes, or download its GLB separately. Reported job completion and preview rendering do not independently certify mesh quality.</p><button id="exportResult" class="secondary" type="button">Download project result (.txt)</button><p class="muted">Keep the writing and asset job reference with your FlashHook project. This text receipt contains no 3D file.</p></section>
+        </div>
+      </div>
+    </div>
+  </div>
+  <footer>Local workers · Explicit approvals · No paid fallback</footer>
+</main>
+</body>
+</html>

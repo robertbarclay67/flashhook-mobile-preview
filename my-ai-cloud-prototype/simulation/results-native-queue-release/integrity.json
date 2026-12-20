@@ -1,0 +1,69 @@
+{
+  "syntheticOnly": true,
+  "sourceHashesMatch": true,
+  "cases": [
+    {
+      "case": "burst-16-0",
+      "posts": 8,
+      "uniqueDispatchTicketRows": 8
+    },
+    {
+      "case": "burst-16-1",
+      "posts": 8,
+      "uniqueDispatchTicketRows": 8
+    },
+    {
+      "case": "burst-2-0",
+      "posts": 8,
+      "uniqueDispatchTicketRows": 8
+    },
+    {
+      "case": "burst-2-1",
+      "posts": 8,
+      "uniqueDispatchTicketRows": 8
+    },
+    {
+      "case": "burst-4-0",
+      "posts": 8,
+      "uniqueDispatchTicketRows": 8
+    },
+    {
+      "case": "burst-4-1",
+      "posts": 8,
+      "uniqueDispatchTicketRows": 8
+    },
+    {
+      "case": "burst-8-0",
+      "posts": 8,
+      "uniqueDispatchTicketRows": 8
+    },
+    {
+      "case": "burst-8-1",
+      "posts": 8,
+      "uniqueDispatchTicketRows": 8
+    },
+    {
+      "case": "failure-coordinator-restart",
+      "posts": 1,
+      "uniqueDispatchTicketRows": 1
+    },
+    {
+      "case": "failure-disconnect",
+      "posts": 1,
+      "uniqueDispatchTicketRows": 1
+    },
+    {
+      "case": "failure-lost-submit-response",
+      "posts": 1,
+      "uniqueDispatchTicketRows": 1
+    },
+    {
+      "case": "failure-worker-restart",
+      "posts": 1,
+      "uniqueDispatchTicketRows": 1
+    }
+  ],
+  "generationPosts": 68,
+  "uniqueDispatchTicketRows": 68,
+  "duplicateDispatchTicketRows": 0
+}
