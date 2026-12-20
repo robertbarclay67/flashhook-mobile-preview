@@ -123,15 +123,36 @@
               <div><label for="printColors">Available filament colors</label><input id="printColors" type="number" min="1" max="16" value="4" step="1"></div>
             </div>
             <p class="muted" id="printHint"></p>
-            <button type="button" id="makePrint" disabled>Download geometry candidate</button>
+            <div class="actions"><button type="button" id="previewPrint" disabled>Preview 3MF / plates</button><button type="button" class="secondary" id="makePrint" disabled>Download geometry candidate</button></div>
+            <div id="printPreviewBox" hidden>
+              <label for="printScene">Preview view</label><select id="printScene" aria-label="Assembled model or individual build plate"></select>
+              <p id="printSceneInfo" class="muted"></p>
+              <div id="printPalette" class="print-palette" aria-label="Source colors"></div>
+              <canvas class="print-canvas" id="printCanvas" tabindex="0" aria-label="Interactive print geometry. Drag to rotate, pinch to zoom."></canvas>
+              <div class="model-controls"><button id="printZoomOut" class="secondary" type="button">− Zoom</button><button id="printReset" class="secondary" type="button">Reset view</button><button id="printZoomIn" class="secondary" type="button">+ Zoom</button></div>
+              <p class="muted">Proposed plate views use centered geometry and a 10 mm grid, not a slicer arrangement or toolpath.</p>
+            </div>
             <p class="muted">Candidates are unsliced geometry, not Bambu Studio project profiles. Check color mapping, fit, supports and slicing before printing. The original GLB stays unchanged.</p>
+            <details class="advanced" id="assemblyPlan" hidden>
+              <summary>No-AMS assembly · connector fit</summary>
+              <p class="muted">For separate parts, prefer a round loose-fit pin or keyed connector with a little adhesive rather than an interference fit. Calibrate the actual printer, filament and orientation before adding sockets at model joints.</p>
+              <div class="worker-fields"><div><label for="pinDiameter">Nominal pin diameter (mm)</label><input id="pinDiameter" type="number" value="4" min="3" max="8" step=".5"></div><div><label for="pinLength">Pin length (mm)</label><input id="pinLength" type="number" value="8" min="6" max="16" step="1"></div></div>
+              <p class="muted">Coupon: one peg and four through-hole sockets, +0.20, +0.30, +0.40 and +0.50 mm diametral clearance. Print without rearranging, mark the sockets in left-to-right order before removing from the plate, and pick an easy sliding fit. For a 4 mm peg, +0.40 mm means a 4.40 mm nominal hole (0.20 mm per side). Use a small drop of adhesive if needed. The coupon is not a model-specific joint.</p>
+              <button id="couponPrint" type="button" class="secondary">Download connector calibration 3MF</button>
+              <p class="warning">Candidate parts do not have engineered connectors. Add and check actual socket placement, wall thickness, insertion depth, alignment and clearance in a modeling application before saving the assembly-ready Bambu project.</p>
+            </details>
             <p id="printStatus" role="status" aria-live="polite"></p>
             <details class="advanced" id="nativePrint"><summary>Save or download a prepared Bambu Studio project</summary>
               <p class="muted">Save the correct unsliced .3mf from Bambu Studio with the chosen print method, colors and plates. Attach once here; other unlocked devices can download it. Files are owner-labeled, not automatically slice-verified.</p>
               <label for="nativeFile">Bambu Studio project (.3mf, up to 32 MiB)</label><input id="nativeFile" type="file" accept=".3mf,model/3mf,application/zip">
               <label class="check"><input id="nativeConfirm" type="checkbox"><span>This is the correct project and print method for the selected asset.</span></label>
-              <div class="actions"><button type="button" id="attachPrint" disabled>Attach prepared project</button><button type="button" class="secondary" id="getPrint" disabled>Download saved Bambu 3MF</button><button type="button" class="secondary" id="refreshPrint">Refresh saved files</button></div>
+              <div class="actions"><button type="button" id="attachPrint" disabled>Attach prepared project</button><button type="button" class="secondary" id="previewNative" disabled>Preview saved plates</button><button type="button" class="secondary" id="getPrint" disabled>Download saved Bambu 3MF</button><button type="button" class="secondary" id="refreshPrint">Refresh saved files</button></div>
               <p class="muted" id="nativeStatus"></p>
+              <div id="nativePreviewBox" hidden><label for="nativePlate">Embedded Bambu plate image</label><select id="nativePlate"></select>
+                <canvas id="nativeCanvas" class="native-canvas" aria-label="Saved Bambu Studio plate image"></canvas>
+                <p id="nativePreviewStatus" class="muted" role="status"></p>
+                <p class="muted">Image stored inside the saved .3mf. It may be stale; reopen and slice the actual project to verify.</p>
+              </div>
             </details>
           </section>
           <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Inspect and export the asset in Shapecast on the selected worker. The reported job completion does not independently verify the asset file.</p><button id="exportResult" class="secondary" type="button">Download project result (.txt)</button><p class="muted">Keep the writing and asset job reference with your FlashHook project. No 3D file is included.</p></section>
