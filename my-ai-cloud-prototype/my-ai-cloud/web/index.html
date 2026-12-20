@@ -114,6 +114,26 @@
               <p class="muted">Drag to rotate · pinch or scroll to zoom. Static preview with base colors and textures; advanced materials and animation are not rendered.</p>
             </div>
           </section>
+          <section class="card result-card" id="printPanel" hidden>
+            <h2>3D printing exports</h2>
+            <div class="worker-fields">
+              <div><label for="printMode">Print method</label><select id="printMode"><option value="ams">Full color · AMS</option><option value="no-ams">Color-separated · No AMS</option><option value="manual">Manual filament changes</option><option value="single">Single color / paint</option><option value="stl">Universal STL</option></select></div>
+              <div><label for="printPrinter">Bambu printer</label><select id="printPrinter"><option value="x1c">X1 Carbon</option><option value="a1-mini">A1 Mini</option><option value="a1">A1</option></select></div>
+              <div><label for="printSize">Longest dimension (mm)</label><input id="printSize" type="number" min="10" max="256" value="120" step="1"></div>
+              <div><label for="printColors">Available filament colors</label><input id="printColors" type="number" min="1" max="16" value="4" step="1"></div>
+            </div>
+            <p class="muted" id="printHint"></p>
+            <button type="button" id="makePrint" disabled>Download geometry candidate</button>
+            <p class="muted">Candidates are unsliced geometry, not Bambu Studio project profiles. Check color mapping, fit, supports and slicing before printing. The original GLB stays unchanged.</p>
+            <p id="printStatus" role="status" aria-live="polite"></p>
+            <details class="advanced" id="nativePrint"><summary>Save or download a prepared Bambu Studio project</summary>
+              <p class="muted">Save the correct unsliced .3mf from Bambu Studio with the chosen print method, colors and plates. Attach once here; other unlocked devices can download it. Files are owner-labeled, not automatically slice-verified.</p>
+              <label for="nativeFile">Bambu Studio project (.3mf, up to 32 MiB)</label><input id="nativeFile" type="file" accept=".3mf,model/3mf,application/zip">
+              <label class="check"><input id="nativeConfirm" type="checkbox"><span>This is the correct project and print method for the selected asset.</span></label>
+              <div class="actions"><button type="button" id="attachPrint" disabled>Attach prepared project</button><button type="button" class="secondary" id="getPrint" disabled>Download saved Bambu 3MF</button><button type="button" class="secondary" id="refreshPrint">Refresh saved files</button></div>
+              <p class="muted" id="nativeStatus"></p>
+            </details>
+          </section>
           <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Inspect and export the asset in Shapecast on the selected worker. The reported job completion does not independently verify the asset file.</p><button id="exportResult" class="secondary" type="button">Download project result (.txt)</button><p class="muted">Keep the writing and asset job reference with your FlashHook project. No 3D file is included.</p></section>
         </div>
       </div>
