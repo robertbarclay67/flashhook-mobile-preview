@@ -87,3 +87,9 @@ footer{padding:12px 0 18px}
 #modelCanvas:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
 .model-controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 #modelFile{font-size:13px}
+
+.print-canvas{display:block;width:100%;height:clamp(290px,48vw,480px);touch-action:none;background:#0e141a;border:1px solid var(--line);border-radius:9px;cursor:grab}
+.print-canvas:active{cursor:grabbing}.print-canvas:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.print-palette{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}.print-palette span{border:1px solid var(--line);border-radius:5px;padding:3px 8px;font:12px Consolas,monospace}
+.native-canvas{display:block;max-width:100%;width:100%;height:auto;border:1px solid var(--line);border-radius:9px;background:#10171e;margin-top:10px}
+#printPreviewBox,#nativePreviewBox{margin-top:12px}
