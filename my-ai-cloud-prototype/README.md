@@ -1,4 +1,4 @@
-# My AI Cloud · two-task director prototype v0.2.2
+# My AI Cloud · two-task director prototype v0.2.3
 
 Qwen decomposes one project into two independent tasks. After you review and
 approve the exact Shapecast request, the coordinator dispatches a GPU asset task
@@ -18,6 +18,8 @@ worker/2 protocol are retained; update the coordinator/worker code together.
 an approval ticket. Busy workers retain pending projects rather than rejecting
 them. Read [QUEUE.md](QUEUE.md) for behavior, recovery and upgrade steps.
 Update both the coordinator and enrolled workers to the worker/2 protocol.
+
+**v0.2.3:** Local print candidate exports and owner-attached Bambu 3MF projects, documented in [PRINT-EXPORTS.md](PRINT-EXPORTS.md). No automatic slicing or printing.
 
 **v0.2.2:** Private, owner-attached GLB preview; see [MODEL-PREVIEW.md](MODEL-PREVIEW.md). Worker/2 protocol unchanged.
 
