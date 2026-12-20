@@ -210,6 +210,20 @@ class CloudHandler(Handler):
                         return self.send(200,thumbnails(raw))
                     return self.send(200,thumbnails(raw,data),'image/png')
                 raw=projects.previews.read(wid)
+                if 'manufacturing' in data:
+                    from manufacturing import split
+                    from print_exports import export_parts
+                    from print_previews import scenes_for_parts
+                    mode=data.get('mode')
+                    if mode not in ('ams','no-ams'):raise Problem(400,'Choose AMS or No AMS.')
+                    parts,dims=split(raw,data)
+                    if action=='preview':
+                        result=scenes_for_parts(parts,dims,mode,data['printer'])
+                        mime='model/gltf-binary'
+                    else:
+                        result,mime,_=export_parts(parts,mode,dims)
+                    if len(result)>MAX_FILE:raise Problem(413,'Prepared file exceeds 32 MiB.')
+                    return self.send(200,result,mime)
                 if action=='preview':
                     result=candidate(raw,data.get('mode'),data.get('printer'),data.get('sizeMm'),data.get('colors'))
                     return self.send(200,result,'model/gltf-binary')
