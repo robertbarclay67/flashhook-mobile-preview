@@ -216,6 +216,10 @@ def prepare(raw, mode, printer, size, color_limit):
 
 def generate(raw, mode, printer, size, color_limit):
     parts,dims=prepare(raw,mode,printer,size,color_limit)
+    return export_parts(parts,mode,dims)
+
+
+def export_parts(parts,mode,dims):
     if mode=='stl':return stl(parts),'model/stl','stl'
     if mode!='no-ams':return pack_3mf(parts),'model/3mf','3mf'
     # Each independently closed shell is placed at its own origin. The assembled
