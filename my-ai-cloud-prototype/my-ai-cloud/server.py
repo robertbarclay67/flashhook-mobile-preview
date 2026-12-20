@@ -15,6 +15,7 @@ from nodes import load_config, NodeClient
 from previews import Previews, MAX_PREVIEW
 from print_exports import PrintProjects, generate, MAX_FILE
 from print_previews import candidate, thumbnails
+from assembly import Assemblies
 from connectors import coupon
 
 WEB = Path(__file__).with_name('web')
@@ -47,6 +48,7 @@ class CloudServer(BridgeServer):
         self.previews = Previews(coordinator.store)
         self.preview_slot = threading.BoundedSemaphore(2)
         self.print_projects = PrintProjects(self.previews)
+        self.assemblies = Assemblies(self.previews)
         self.print_slot = threading.BoundedSemaphore(1)
         super().__init__(port, passphrase, Manager(), private_origin=private_origin)
         self.RequestHandlerClass = CloudHandler
@@ -159,7 +161,7 @@ class CloudHandler(Handler):
                 raise Problem(405, 'Use an authenticated same-origin POST.')
             _, session = self.session()
             self.csrf(session)
-            match = re.fullmatch(r'/api/print/(info|generate|attach|download|preview|native-views|native-image|coupon)/([A-Za-z0-9_-]{1,80})', self.path)
+            match = re.fullmatch(r'/api/print/(info|generate|attach|download|preview|native-views|native-image|coupon|assembly-info|assembly-inspect|assembly-build|assembly-preview|assembly-download)/([A-Za-z0-9_-]{1,80})', self.path)
             if not match or getattr(self.server.coordinator, 'demo', False):
                 raise Problem(404, 'Print exports require a real completed asset job.')
             action,wid=match.groups()
@@ -183,6 +185,15 @@ class CloudHandler(Handler):
                     if len(raw)!=n:raise Problem(400,'Incomplete upload.')
                     return self.send(200,projects.attach(wid,modes[0],raw))
                 data=self.body()
+                if action=='assembly-info':
+                    return self.send(200,self.server.assemblies.info(wid))
+                if action=='assembly-inspect':
+                    return self.send(200,self.server.assemblies.inspect(wid,data))
+                if action=='assembly-build':
+                    return self.send(200,self.server.assemblies.build(wid,data))
+                if action in ('assembly-preview','assembly-download'):
+                    preview=action=='assembly-preview'
+                    return self.send(200,self.server.assemblies.read(wid,data.get('revision'),'preview' if preview else 'bundle'),'model/gltf-binary' if preview else 'application/zip')
                 if action=='info':
                     return self.send(200,projects.info(wid))
                 if action=='coupon':
