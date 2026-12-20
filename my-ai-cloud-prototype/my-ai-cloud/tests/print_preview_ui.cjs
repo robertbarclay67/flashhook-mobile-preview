@@ -1,7 +1,7 @@
 // Local UI state test; synthetic response and renderer, no real browser or GPU.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),test=require('node:test');
 test('mobile preview selection, settings invalidation, candidate download and fit coupon',async()=>{
-  const els=new Map(),calls=[],downloads=[],renders=[];
+  const els=new Map(),calls=[],downloads=[],renders=[],revisions=[];
   class El{
     constructor(id=''){this.id=id;this.value='';this.hidden=false;this.disabled=false;this.checked=false;this.handlers={};this.children=[];this.classList={toggle(){}};}
     append(...v){this.children.push(...v);} replaceChildren(...v){this.children=v;}
@@ -9,6 +9,7 @@ test('mobile preview selection, settings invalidation, candidate download and fi
     cloneNode(){return new El(this.id);}replaceWith(e){els.set(this.id,e);}
     getContext(){return {fillRect(){},drawImage(){}};}
     click(){downloads.push(this.download);}
+    checkValidity(){return true;}scrollIntoView(){}
     fire(t){return this.handlers[t]({preventDefault(){}});}
   }
   const el=id=>{if(!els.has(id))els.set(id,new El(id));return els.get(id);};
@@ -21,6 +22,14 @@ test('mobile preview selection, settings invalidation, candidate download and fi
     calls.push({route,options});
     if(route==='/api/session')return res({authorized:false,csrf:'fixture'});
     if(route.includes('/api/print/info'))return res({projects:[]});
+    if(route.includes('/api/print/assembly-info'))return res({revisions});
+    if(route.includes('/api/print/assembly-inspect'))return res({pairs:[{id:'1-2',lower:1,upper:2}]});
+    if(route.includes('/api/print/assembly-build')){
+      const b=JSON.parse(options.body);
+      revisions.unshift({revision:revisions.length+1,parent:b.parent,settings:b,joints:b.joints});
+      return res({revisions});
+    }
+    if(route.includes('/api/print/assembly-preview')||route.includes('/api/print/assembly-download'))return res({},true);
     if(route.includes('/api/print/preview')||route.includes('/api/print/generate')||route.includes('/api/print/coupon'))return res({},true);
     throw Error('Unexpected '+route);
   };
@@ -42,5 +51,16 @@ test('mobile preview selection, settings invalidation, candidate download and fi
   assert.equal(JSON.parse(calls.find(x=>x.route.includes('/api/print/generate')).options.body).sizeMm,120);
   el('printSize').value='100';el('printSize').fire('input');assert.equal(el('printPreviewBox').hidden,true);
   await el('couponPrint').fire('click');assert.match(downloads[1],/connector-fit-coupon.3mf/);
+  await el('findJoints').fire('click');
+  el('jointPair').value='1-2';el('jointPair').fire('change');
+  el('stageJoint').fire('click');assert.equal(el('saveAssembly').disabled,false);
+  await el('saveAssembly').fire('click');el('assemblyRevision').value='1';
+  await el('previewAssembly').fire('click');assert.match(el('printStatus').textContent,/revision 1/);
+  await el('downloadAssembly').fire('click');assert.match(downloads[2],/assembly-r1.zip/);
+  await el('editAssembly').fire('click');el('jointPair').value='1-2';el('jointPair').fire('change');
+  assert.equal(Number(el('jointClearance').value),.4);
+  el('jointClearance').value='.5';el('stageJoint').fire('click');await el('saveAssembly').fire('click');
+  assert.equal(revisions[0].revision,2);assert.equal(revisions[0].parent,1);
+  assert.equal(revisions[0].joints[0].clearance,.5);assert.equal(revisions[1].joints[0].clearance,.4);
   el('printMode').value='ams';el('printMode').fire('change');assert.equal(el('assemblyPlan').hidden,true);
 });
