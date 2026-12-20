@@ -66,7 +66,7 @@ protocol change, public exposure or print command is introduced.
   space (up to about 12.5 GiB plus overhead). No public route or cloud transfer.
 - Requires unlocked session, same origin and CSRF token on all print routes.
   No synthetic demo attachments. GLB-only interactive preview remains unchanged;
-  3MF/plate/exploded visualization is future work.
+  3MF/plate/exploded visualization was future work in v0.2.3; see [PLATE-PREVIEWS.md](PLATE-PREVIEWS.md) for the v0.2.4 preview and calibration addition.
 
 ## Evidence
 
