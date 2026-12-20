@@ -172,7 +172,7 @@ def solid_parts(groups, size_mm, bed):
     return parts,dims
 
 
-def pack_3mf(parts, separate=False):
+def pack_3mf(parts, separate=False, names=None):
     root=ET.Element(f'{{{CORE}}}model',{'unit':'millimeter','xml:lang':'en-US'})
     resources=ET.SubElement(root,f'{{{CORE}}}resources')
     colors=list(dict.fromkeys(p[0] for p in parts))
@@ -180,7 +180,7 @@ def pack_3mf(parts, separate=False):
     for color in colors:ET.SubElement(mats,f'{{{MAT}}}color',color=color+'FF')
     build=ET.SubElement(root,f'{{{CORE}}}build')
     for n,(color,vs,ts) in enumerate(parts,2):
-        obj=ET.SubElement(resources,f'{{{CORE}}}object',id=str(n),type='model',name=f'Part {n-1} {color}',pid='1',pindex=str(colors.index(color)))
+        obj=ET.SubElement(resources,f'{{{CORE}}}object',id=str(n),type='model',name=names[n-2] if names else f'Part {n-1} {color}',pid='1',pindex=str(colors.index(color)))
         mesh=ET.SubElement(obj,f'{{{CORE}}}mesh')
         vertices=ET.SubElement(mesh,f'{{{CORE}}}vertices')
         off=[min(p[k] for p in vs) if separate else 0 for k in range(3)]
@@ -204,14 +204,18 @@ def stl(parts):
     return out.getvalue()
 
 
-def generate(raw, mode, printer, size, color_limit):
+def prepare(raw, mode, printer, size, color_limit):
     if not isinstance(mode,str) or mode not in MODES or not isinstance(printer,str) or printer not in PRINTERS or type(size) not in (int,float) or not math.isfinite(size) or not 10<=size<=256 or type(color_limit) is not int or not 1<=color_limit<=16:
         bad("Select a supported printer, size (10–256 mm), mode and color limit (1–16).")
     colored=mode in ('ams','no-ams')
     groups=meshes(raw,colored)
     if colored and (len(groups)<2 or len(groups)>color_limit):
         bad("The source does not contain the selected number of distinct solid colors (at least two, within your limit). Prepare colored solid parts first.")
-    parts,dims=solid_parts(groups,size,PRINTERS[printer])
+    return solid_parts(groups,size,PRINTERS[printer])
+
+
+def generate(raw, mode, printer, size, color_limit):
+    parts,dims=prepare(raw,mode,printer,size,color_limit)
     if mode=='stl':return stl(parts),'model/stl','stl'
     if mode!='no-ams':return pack_3mf(parts),'model/3mf','3mf'
     # Each independently closed shell is placed at its own origin. The assembled
