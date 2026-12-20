@@ -13,14 +13,22 @@ window.ModelPreview = (() => {
       (2*x*y-2*z*w)*b,(1-2*x*x-2*z*z)*b,(2*y*z+2*x*w)*b,0,
       (2*x*z+2*y*w)*c,(2*y*z-2*x*w)*c,(1-2*x*x-2*y*y)*c,0,u,v,t,1];
   }
-  function parse(raw) {
+  function document(raw) {
     const d=new DataView(raw);
     if(raw.byteLength<28||raw.byteLength>32*1024*1024||d.getUint32(0,true)!==0x46546c67||d.getUint32(4,true)!==2||d.getUint32(8,true)!==raw.byteLength)fail('Invalid GLB container.');
     const j=d.getUint32(12,true), end=20+j;
     if(j>2*1024*1024||end+8>raw.byteLength||d.getUint32(16,true)!==0x4e4f534a||d.getUint32(end+4,true)!==0x004e4942||end+8+d.getUint32(end,true)!==raw.byteLength)fail();
     const g=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(raw,20,j)));
     if(g.asset?.version!=='2.0'||g.extensionsRequired?.length||g.buffers?.length!==1||JSON.stringify(g).includes('"uri"'))fail('External or compressed GLB content is not supported.');
-    const bin=new DataView(raw,end+8,d.getUint32(end,true));
+    return {g,bin:new DataView(raw,end+8,d.getUint32(end,true))};
+  }
+  function scenes(raw) {
+    const {g}=document(raw);
+    if(g.extras?.flashhookPrintPreview!==true||!Array.isArray(g.scenes)||!g.scenes.length||g.scenes.length>129)fail('Invalid print preview scenes.');
+    return g.scenes.map(s=>({name:s.name,...s.extras}));
+  }
+  function parse(raw,sceneIndex) {
+    const {g,bin}=document(raw);
     function view(i) {
       const v=g.bufferViews?.[i], start=v?.byteOffset||0;
       if(!v||v.buffer!==0||!Number.isSafeInteger(start)||!Number.isSafeInteger(v.byteLength)||start<0||v.byteLength<0||start+v.byteLength>bin.byteLength)fail();
@@ -51,7 +59,7 @@ window.ModelPreview = (() => {
       if(node.mesh!==undefined){
         const mesh=g.meshes?.[node.mesh];if(!mesh||mesh.weights)fail();
         for(const p of mesh.primitives){
-          if(parts.length>=128||(p.mode!==undefined&&p.mode!==4)||p.targets||p.extensions?.KHR_draco_mesh_compression)fail();
+          if(parts.length>=(g.extras?.flashhookPrintPreview===true?130:128)||(p.mode!==undefined&&p.mode!==4)||p.targets||p.extensions?.KHR_draco_mesh_compression)fail();
           const pos=accessor(p.attributes.POSITION,['VEC3']);
           if((total+=pos.count)>1000000)fail('Model exceeds the mobile preview geometry limit.');
           const norm=p.attributes.NORMAL===undefined?null:accessor(p.attributes.NORMAL,['VEC3']);
@@ -82,7 +90,7 @@ window.ModelPreview = (() => {
       }
       for(const child of node.children||[])walk(child,m,[...ancestors,index]);
     }
-    const roots=g.scenes?.[g.scene??0]?.nodes;if(!roots)fail();
+    const roots=g.scenes?.[sceneIndex??g.scene??0]?.nodes;if(!roots)fail();
     roots.forEach(i=>walk(i,identity(),[]));
     if(!parts.length)fail('No visible static triangle mesh was found.');
     const center=lo.map((v,i)=>(v+hi[i])/2),scale=Math.max(...hi.map((v,i)=>v-lo[i]));
@@ -91,10 +99,10 @@ window.ModelPreview = (() => {
     const image=i=>{const t=g.textures?.[i],im=g.images?.[t?.source];if(!im||!['image/png','image/jpeg'].includes(im.mimeType))fail();const {v,start}=view(im.bufferView);return new Blob([new Uint8Array(raw,bin.byteOffset+start,v.byteLength)],{type:im.mimeType});};
     return {parts,image,total,totalIndices};
   }
-  async function open(canvas,raw) {
-    const model=parse(raw), gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
+  async function open(canvas,raw,sceneIndex,plate=false) {
+    const model=parse(raw,sceneIndex), gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
     if(!gl)fail('WebGL 2 is unavailable on this device. Download the model to view it in a 3D application.');
-    const resources=[], listeners=[];let disposed=false, observer, yaw=.55,pitch=.27,zoom=1;
+    const resources=[], listeners=[];let disposed=false, observer, yaw=.55,pitch=plate ? .90 : .27,zoom=1;
     const own=(kind,obj)=>{resources.push([kind,obj]);return obj;};
     const dispose=()=>{if(disposed)return;disposed=true;observer?.disconnect();for(const [target,type,fn] of listeners)target.removeEventListener(type,fn);for(const [kind,obj] of resources)gl['delete'+kind](obj);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);};
     const on=(target,type,fn,options)=>{target.addEventListener(type,fn,options);listeners.push([target,type,fn]);};
@@ -152,10 +160,10 @@ window.ModelPreview = (() => {
       on(canvas,'pointermove',e=>{if(!points.has(e.pointerId))return;const old=points.get(e.pointerId),before=points.size===2?distance():0;points.set(e.pointerId,[e.clientX,e.clientY]);if(points.size===2){if(before>0)scaleBy(distance()/before);}else adjust((e.clientX-old[0])*.009,(e.clientY-old[1])*.009);});
       for(const evt of ['pointerup','pointercancel','lostpointercapture'])on(canvas,evt,e=>points.delete(e.pointerId));
       on(canvas,'wheel',e=>{e.preventDefault();scaleBy(Math.exp(-e.deltaY*.001));},{passive:false});
-      on(canvas,'keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','-','0'].includes(e.key)){e.preventDefault();if(e.key==='+')scaleBy(1.2);else if(e.key==='-')scaleBy(1/1.2);else if(e.key==='0'){yaw=.55;pitch=.27;zoom=1;draw();}else adjust(e.key==='ArrowLeft'?-.2:e.key==='ArrowRight'?.2:0,e.key==='ArrowUp'?-.2:e.key==='ArrowDown'?.2:0);}});
+      on(canvas,'keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','-','0'].includes(e.key)){e.preventDefault();if(e.key==='+')scaleBy(1.2);else if(e.key==='-')scaleBy(1/1.2);else if(e.key==='0'){yaw=.55;pitch=plate ? .90 : .27;zoom=1;draw();}else adjust(e.key==='ArrowLeft'?-.2:e.key==='ArrowRight'?.2:0,e.key==='ArrowUp'?-.2:e.key==='ArrowDown'?.2:0);}});
       observer=new ResizeObserver(draw);observer.observe(canvas);draw();
-      return {dispose,zoomIn:()=>scaleBy(1.2),zoomOut:()=>scaleBy(1/1.2),reset:()=>{yaw=.55;pitch=.27;zoom=1;draw();}};
+      return {dispose,zoomIn:()=>scaleBy(1.2),zoomOut:()=>scaleBy(1/1.2),reset:()=>{yaw=.55;pitch=plate ? .90 : .27;zoom=1;draw();}};
     }catch(e){dispose();throw e;}
   }
-  return {open,parse};
+  return {open,parse,scenes};
 })();
