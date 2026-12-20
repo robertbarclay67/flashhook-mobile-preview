@@ -43,6 +43,8 @@ class InstanceLock:
 
 
 class CloudServer(BridgeServer):
+    allow_private_pin = True
+
     def __init__(self, port, passphrase, coordinator, private_origin=None):
         self.coordinator = coordinator
         self.previews = Previews(coordinator.store)
@@ -248,7 +250,12 @@ class CloudHandler(Handler):
                  '/style.css': ('style.css', 'text/css; charset=utf-8')}
         if self.path in files:
             filename, mime = files[self.path]
-            return self.send(200, (WEB / filename).read_bytes(), mime)
+            content = (WEB / filename).read_bytes()
+            if self.path == '/' and self.server.pin_mode:
+                content = (content.replace(b'Session passphrase', b'4-digit PIN')
+                           .replace(b'Enter the session passphrase from the coordinator launch window.', b'Enter the PIN you set on the AI PC.')
+                           .replace(b'minlength="12" maxlength="256"', b'inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4"'))
+            return self.send(200, content, mime)
         return super().get()
 
 
@@ -267,9 +274,14 @@ def main():
         parser.error('Node configuration is invalid. See README.md and the cluster example.')
     if not sys.stdin.isatty():
         parser.error('Launch in an interactive terminal to create a hidden session passphrase.')
-    phrase = getpass.getpass('Create My AI Cloud session passphrase (12–256 characters): ')
-    if not 12 <= len(phrase) <= 256 or phrase != getpass.getpass('Confirm session passphrase: '):
-        parser.error('Passphrase length or confirmation did not match.')
+    prompt = '4-digit PIN or 12–256 character passphrase' if args.private_origin else '12–256 character passphrase'
+    phrase = getpass.getpass(f'Create My AI Cloud session ({prompt}): ')
+    pin = args.private_origin and re.fullmatch(r'[0-9]{4}', phrase)
+    if not pin and not 12 <= len(phrase) <= 256:
+        parser.error(f'Expected {prompt}.')
+    if phrase != getpass.getpass('Confirm PIN: ' if pin else 'Confirm session passphrase: '):
+        parser.error('Confirmation did not match.')
+    del pin
     lock = InstanceLock(args.state_dir)
     cloud = None
     server = None
