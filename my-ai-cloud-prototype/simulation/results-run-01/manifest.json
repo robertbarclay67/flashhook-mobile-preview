@@ -1,0 +1,26 @@
+{
+  "syntheticOnly": true,
+  "isolatedVenv": true,
+  "python": "3.14.6 (tags/v3.14.6:c63aec6, Jun 10 2026, 10:26:10) [MSC v.1944 64 bit (AMD64)]",
+  "simulationInputs": {
+    "planSeconds": 0.06,
+    "writeSeconds": 0.35,
+    "gpuSeconds": 1.2,
+    "adapterRoundtripSeconds": 0.03,
+    "workflowsPerBatch": 8
+  },
+  "prototypeHashes": {
+    "coordinator.py": "f3374191c9c02d38ba9d8ae65f654d284a8691c290851dac51214677ecdaa13a",
+    "worker.py": "0d80c8db6e51429015d438c45164f7c04b8c67a8827d1e6ceb2152302c69e200",
+    "common.py": "f23e67d45b752e2e9b89dbfc6f0c46fa602127331a9432628697027b909b152d"
+  },
+  "controlledAdmission": "Experiment driver holds each GPU slot until the previous asset completes. This policy is NOT integrated into the production coordinator.",
+  "excluded": [
+    "real inference",
+    "GPU VRAM contention",
+    "hardware power/thermal behavior",
+    "SSH/TLS overhead",
+    "human approval time",
+    "asset quality"
+  ]
+}
