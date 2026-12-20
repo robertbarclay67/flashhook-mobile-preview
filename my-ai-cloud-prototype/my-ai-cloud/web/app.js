@@ -146,6 +146,7 @@ function modelInfo(info) {
   $('modelAttach').hidden = info.attached;
   $('viewModel').disabled = !info.attached; $('downloadModel').disabled = !info.attached;
   syncPrint();
+  if(modelReady&&$('printMode').value==='no-ams')attempt(refreshAssembly);
 }
 function updateModel(w) {
   const key = !snapshot?.demo && w?.tasks.asset.state === 'completed' && w.tasks.asset.jobId ? w.id : null;
@@ -215,13 +216,13 @@ function addOption(select,value,label){
 
 const printHints={
   ams:'Existing closed solid color parts only. Open the standard 3MF in Bambu Studio and assign actual filaments to its objects; texture colors cannot become print colors automatically.',
-  'no-ams':'Exports independently closed color parts in a ZIP plus an assembled reference. Print parts separately; no new joints or tolerances are engineered.',
+  'no-ams':'Exports independently closed color parts in a ZIP plus an assembled reference. Generic export has no engineered joints. Use No-AMS assembly below for an editable connector revision.',
   manual:'Prepare layer pauses or manual filament changes in Bambu Studio, then attach the saved project below. Not every color pattern is suitable for this method.',
   single:'Exports closed geometry in one color. Surface textures are deliberately omitted.',
   stl:'Exports closed geometry without colors or printer settings.'
 };
 function clearPrint(){
-  printRevision++;printFiles=[];printKnown=false; printBusy=false;clearPrintPreviews();
+  printRevision++;printFiles=[];printKnown=false; printBusy=false;clearPrintPreviews();resetAssembly();
   $('printPanel').hidden=true;$('nativeFile').value='';$('nativeConfirm').checked=false;
   $('printStatus').textContent='';$('nativeStatus').textContent='';
   $('attachPrint').disabled=true;$('getPrint').disabled=true;$('makePrint').disabled=true;$('previewPrint').disabled=true;$('previewNative').disabled=true;
@@ -236,6 +237,7 @@ function syncPrint(){
   $('assemblyPlan').hidden=mode!=='no-ams';$('couponPrint').disabled=printBusy||!modelKey;
   $('attachPrint').disabled=!modelKey||!printKnown||printBusy||!!saved||!$('nativeConfirm').checked||mode==='stl';
   $('getPrint').disabled=!saved||printBusy;$('previewNative').disabled=!saved||printBusy;
+  syncAssembly();
   $('nativeStatus').textContent=!printKnown?'Checking saved project files…':saved?'Owner-attached Bambu project · '+(saved.bytes/1048576).toFixed(1)+' MiB. Existing file is preserved.':'No prepared Bambu Studio project saved for this mode.';
 }
 async function printRequest(action,id,data={},file=null,mode=null){
@@ -246,19 +248,110 @@ async function printRequest(action,id,data={},file=null,mode=null){
     if(response.status===401){clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
     const result=await response.json();throw new Error(result.error||'Print preparation failed.');
   }
-  return ['generate','download','preview','native-image','coupon'].includes(action)?response.arrayBuffer():response.json();
+  return ['generate','download','preview','native-image','coupon','assembly-preview','assembly-download'].includes(action)?response.arrayBuffer():response.json();
 }
 async function loadPrint(){
   const id=modelKey,rev=printRevision;if(!id)return;
-  try{const data=await printRequest('info',id);if(rev===printRevision){printFiles=data.projects;printKnown=true;syncPrint();}}
+  try{const data=await printRequest('info',id);if(rev===printRevision){printFiles=data.projects;printKnown=true;syncPrint();if($('printMode').value==='no-ams')await refreshAssembly();}}
   catch(e){if(rev===printRevision)$('nativeStatus').textContent=e.message;}
 }
 function printDownload(raw,mime,name){
   const url=URL.createObjectURL(new Blob([raw],{type:mime}));const link=document.createElement('a');link.href=url;link.download=name;
   try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
 }
-$('printMode').addEventListener('change',()=>{clearPrintPreviews();$('nativeFile').value='';$('nativeConfirm').checked=false;$('printStatus').textContent='';syncPrint();});
-for(const id of ['printPrinter','printSize','printColors'])$(id).addEventListener('input',()=>{clearPrintPreviews();$('printStatus').textContent='Settings changed. Preview again.';});
+// Immutable assembly revisions, separate from the source GLB and generic exports.
+let assemblyRows=[],assemblyPairs=[],jointDraft=[],assemblyParent=null,assemblyKnown=false;
+function resetJointDraft(){
+  assemblyPairs=[];jointDraft=[];assemblyParent=null;$('jointEditor').hidden=true;$('jointPair').replaceChildren();$('jointList').textContent='';
+}
+function resetAssembly(){
+  resetJointDraft();assemblyRows=[];assemblyKnown=false;$('assemblyHistory').hidden=true;$('assemblyRevision').replaceChildren();$('assemblyStatus').textContent='';
+}
+function syncAssembly(){
+  const ready=!!modelKey&&modelReady&&!printBusy;
+  for(const id of ['findJoints','assemblyRefresh'])$(id).disabled=!ready;
+  for(const id of ['jointPair','jointDiameter','jointLength','jointClearance','jointEnd','stageJoint','removeJoint'])$(id).disabled=!ready||!assemblyPairs.length;
+  $('saveAssembly').disabled=!ready||!jointDraft.length||!assemblyKnown;
+  for(const id of ['assemblyRevision','previewAssembly','downloadAssembly','editAssembly'])$(id).disabled=!ready||!assemblyRows.length;
+}
+function renderAssembly(preferred){
+  const value=preferred??Number($('assemblyRevision').value);
+  $('assemblyRevision').replaceChildren();
+  assemblyRows.forEach(r=>addOption($('assemblyRevision'),r.revision,'Revision '+r.revision+(r.parent?' · from '+r.parent:'')));
+  if(assemblyRows.some(r=>r.revision===value))$('assemblyRevision').value=String(value);
+  $('assemblyHistory').hidden=!assemblyRows.length;syncAssembly();
+}
+async function assemblyAction(fn){
+  const id=modelKey,rev=printRevision;if(!id||!modelReady||printBusy)return;
+  printBusy=true;syncPrint();
+  try{await fn(id,()=>rev===printRevision);}
+  catch(e){if(rev===printRevision)$('assemblyStatus').textContent=e.message;}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}
+async function refreshAssembly(){
+  await assemblyAction(async(id,current)=>{
+    const result=await printRequest('assembly-info',id);if(!current())return;
+    assemblyRows=result.revisions;assemblyKnown=true;renderAssembly();
+  });
+}
+function selectedJoint(){
+  const pair=$('jointPair').value;
+  return {pair,diameter:Number($('jointDiameter').value),length:Number($('jointLength').value),clearance:Number($('jointClearance').value),endClearance:Number($('jointEnd').value)};
+}
+function showJoint(){
+  const j=jointDraft.find(j=>j.pair===$('jointPair').value)||{diameter:4,length:8,clearance:.4,endClearance:.3};
+  $('jointDiameter').value=j.diameter;$('jointLength').value=j.length;$('jointClearance').value=j.clearance;$('jointEnd').value=j.endClearance;
+}
+function renderJointList(){
+  $('jointList').textContent=jointDraft.length?jointDraft.map(j=>'Parts '+j.pair+': pin '+j.diameter+' × '+j.length+' mm; bore '+(j.diameter+j.clearance).toFixed(3)+' mm; depth '+(j.length/2+j.endClearance).toFixed(3)+' mm').join(' | '):'No joints staged.';
+  syncAssembly();
+}
+async function findJoints(saved=null){
+  await assemblyAction(async(id,current)=>{
+    if(saved){
+      for(const [key,input] of [['printer','printPrinter'],['sizeMm','printSize'],['colors','printColors']])$(input).value=saved.settings[key];
+    }
+    clearPrintPreviews();resetJointDraft();
+    const info=await printRequest('assembly-info',id);if(!current())return;
+    assemblyRows=info.revisions;assemblyKnown=true;renderAssembly(saved?.revision);
+    const found=await printRequest('assembly-inspect',id,selectedPrint());if(!current())return;
+    assemblyPairs=found.pairs;assemblyParent=saved?.revision??null;jointDraft=saved?saved.joints.map(j=>({...j})):[];
+    assemblyPairs.forEach(p=>addOption($('jointPair'),p.id,'Part '+p.lower+' → Part '+p.upper));
+    $('jointEditor').hidden=!assemblyPairs.length;showJoint();renderJointList();
+    $('assemblyStatus').textContent=assemblyPairs.length?(saved?'Editing revision '+saved.revision+'. Save creates a new revision.':'Choose a mating pair and stage its joint.'):'No compatible touching convex flat faces found. Source and previous revisions are unchanged.';
+  });
+}
+$('findJoints').addEventListener('click',()=>findJoints());
+$('assemblyRefresh').addEventListener('click',refreshAssembly);
+$('jointPair').addEventListener('change',showJoint);
+$('stageJoint').addEventListener('click',()=>{
+  const j=selectedJoint();if(!j.pair)return;
+  if(!['jointDiameter','jointLength','jointClearance','jointEnd'].every(id=>$(id).checkValidity())){$('assemblyStatus').textContent='Enter valid dimensions in the allowed ranges.';return;}
+  jointDraft=jointDraft.filter(old=>old.pair!==j.pair).concat(j);renderJointList();
+});
+$('removeJoint').addEventListener('click',()=>{jointDraft=jointDraft.filter(j=>j.pair!==$('jointPair').value);showJoint();renderJointList();});
+$('editAssembly').addEventListener('click',()=>{const saved=assemblyRows.find(r=>r.revision===Number($('assemblyRevision').value));if(saved)return findJoints(saved);});
+$('saveAssembly').addEventListener('click',()=>assemblyAction(async(id,current)=>{
+  $('assemblyStatus').textContent='Building and checking actual connector geometry…';
+  const result=await printRequest('assembly-build',id,{...selectedPrint(),parent:assemblyParent,expectedHead:assemblyRows[0]?.revision??0,joints:jointDraft});if(!current())return;
+  assemblyRows=result.revisions;assemblyParent=assemblyRows[0].revision;renderAssembly(assemblyParent);
+  $('assemblyStatus').textContent='Revision '+assemblyParent+' saved. Preview or download its exact test files.';
+}));
+$('previewAssembly').addEventListener('click',()=>assemblyAction(async(id,current)=>{
+  const revision=Number($('assemblyRevision').value);clearPrintPreviews();
+  const raw=await printRequest('assembly-preview',id,{revision});if(!current())return;
+  candidateScenes=window.ModelPreview.scenes(raw);candidateRaw=raw;
+  candidateScenes.forEach((s,i)=>addOption($('printScene'),i,s.name));$('printScene').value='0';$('printPreviewBox').hidden=false;
+  $('printStatus').textContent='Saved assembly revision '+revision+' preview. Use Download test ZIP below for these exact files (generic export excludes joints).';
+  await showPrintScene();
+  if(current()){$('assemblyStatus').textContent='Preview of revision '+revision+' ready above.';$('printPreviewBox').scrollIntoView({block:'nearest'});}
+}));
+$('downloadAssembly').addEventListener('click',()=>assemblyAction(async(id,current)=>{
+  const revision=Number($('assemblyRevision').value),raw=await printRequest('assembly-download',id,{revision});if(!current())return;
+  printDownload(raw,'application/zip','flashhook-'+id+'-assembly-r'+revision+'.zip');$('assemblyStatus').textContent='Revision '+revision+' downloaded. Slice and dry fit, then resume this revision if needed.';
+}));
+$('printMode').addEventListener('change',()=>{clearPrintPreviews();$('nativeFile').value='';$('nativeConfirm').checked=false;$('printStatus').textContent='';syncPrint();if($('printMode').value==='no-ams')attempt(refreshAssembly);});
+for(const id of ['printPrinter','printSize','printColors'])$(id).addEventListener('input',()=>{clearPrintPreviews();resetJointDraft();$('printStatus').textContent='Settings changed. Preview again.';syncAssembly();});
 
 $('nativeConfirm').addEventListener('change',syncPrint);
 $('refreshPrint').addEventListener('click',loadPrint);
