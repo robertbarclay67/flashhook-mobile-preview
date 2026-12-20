@@ -1,0 +1,465 @@
+'use strict';
+const $ = id => document.getElementById(id);
+let csrf = '', selected = null, snapshot = null, reviewing = null, dirty = false, polling = false, populated = false, creating = false;
+let lastListKey = '', importSequence = 0;
+const say = (message, error = false) => { $('notice').textContent = message; $('notice').classList.toggle('error', error); };
+async function api(route, data = {}) {
+  const response = await fetch(route, { method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+    headers: { 'Content-Type': 'application/json', 'X-FlashHook-CSRF': csrf }, body: JSON.stringify(data) });
+  const result = await response.json();
+  if (!response.ok) {
+    if (response.status === 401) { clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
+    throw new Error(result.error || 'Coordinator request failed.');
+  }
+  return result;
+}
+async function attempt(work) { try { await work(); } catch (error) { say(error.message || 'Coordinator is unavailable.', true); } }
+function button(label, action, active = false) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'workflow' + (active ? ' active' : ''); b.textContent = label; b.addEventListener('click', action); return b;
+}
+function formatTime(value) { return value ? new Date(value * 1000).toLocaleTimeString() : '—'; }
+function selectWorkflow(item) {
+  importSequence++;
+  creating = false; selected = item.id; reviewing = null; dirty = false;
+  $('approval').checked = false; $('payload').value = JSON.stringify(item.requestSettings || {}, null, 2);
+  $('schema').textContent = 'Not checked in this view.'; render();
+}
+function showStage(w) {
+  const stages = ['stagePlan', 'stageQueue', 'stageReview', 'stageRun', 'stageResult'];
+  const guide = {
+    planning: [0, 'Qwen is planning your project.'],
+    awaiting_review: [1, 'Review the plan, then queue the asset request.'],
+    queued_for_capacity: [1, 'Waiting for capacity on your selected GPU worker.'],
+    preparing: [1, 'Validating the request against the installed worker schema.'],
+    awaiting_approval: [2, 'Inspect the exact request and approve it to start both tasks.'],
+    queued: [3, 'Approved. Both tasks are queued for execution.'],
+    running: [3, 'Track generation and writing independently below.'],
+    completed: [4, 'Both tasks completed. Inspect the asset in Shapecast.'],
+    cancelled: [-1, 'Project cancelled. Inspect any previously dispatched job in Shapecast.'],
+    needs_attention: [-1, 'Action required. Check the task diagnostics; uncertain submissions must not be repeated.']
+  };
+  let [current, hint] = guide[w.state] || [-1, 'Check the workflow and task status below.'];
+  if (w.review?.otherSession) hint = 'The active review belongs to another browser session. No approval is available here.';
+  else if (w.resumeRequired) hint = 'Pending request restored. Queue it for fresh validation and session review.';
+  else if (w.tasks.asset.state === 'awaiting_selection') hint = 'Action required: select the reference in Shapecast on the asset worker.';
+  else if (w.state === 'awaiting_approval' && dirty) hint = 'Request settings changed. Queue a new review before approving.';
+  for (const [index, id] of stages.entries()) {
+    const step = $(id);
+    step.classList.toggle('current', index === current);
+    step.classList.toggle('done', current >= 0 && index < current);
+    step.setAttribute('aria-current', index === current ? 'step' : 'false');
+  }
+  $('stageHint').textContent = hint;
+}
+function render() {
+  const w = snapshot.workflows.find(item => item.id === selected);
+  $('detail').hidden = !w; $('composer').hidden = !!w;
+  const listKey = JSON.stringify([selected, snapshot.workflows.map(item => [item.id, item.brief, item.state])]);
+  if (listKey !== lastListKey) {
+  $('workflowList').replaceChildren();
+  for (const item of snapshot.workflows) {
+    const b = button(item.brief.slice(0, 80), () => { const latest = snapshot.workflows.find(candidate => candidate.id === item.id); if (latest) selectWorkflow(latest); }, item.id === selected);
+    const state = document.createElement('small'); state.textContent = item.state.replaceAll('_', ' '); b.append(state); $('workflowList').append(b);
+  }
+  if (!snapshot.workflows.length) $('workflowList').textContent = 'No projects yet.';
+  lastListKey = listKey;
+  }
+  updateModel(w);
+  if (!w) return;
+  $('projectTitle').textContent = w.brief.slice(0, 140);
+  $('workflowState').textContent = w.state.replaceAll('_', ' ');
+  $('summary').textContent = w.plan?.summary || (w.state === 'planning' ? 'Qwen is preparing a two-task plan.' : 'No completed plan available.');
+  $('workflowDiagnostic').hidden = !w.diagnostic; $('workflowDiagnostic').textContent = w.diagnostic || '';
+  for (const [key, prefix] of [['asset', 'asset'], ['writing', 'writing']]) {
+    const task = w.tasks[key]; $(prefix + 'State').textContent = task.state.replaceAll('_', ' ');
+    $(prefix + 'Destination').textContent = snapshot.nodes.find(n => n.id === task.nodeId)?.label || task.nodeId;
+    $(prefix + 'Timing').textContent = 'Started ' + formatTime(task.started) + (task.finished ? ' · finished ' + formatTime(task.finished) : '');
+  }
+  $('assetDiagnostic').textContent = w.tasks.asset.diagnostic || (w.tasks.asset.state === 'completed' ? 'Worker reported completion.' : '');
+  const reservation = snapshot.reservations?.find(item => item.workflowId === w.id);
+  $('assetQueue').textContent = w.resumeRequired ? 'Queued settings restored. Review again in this session to resume.' :
+    w.tasks.asset.queuePosition ? 'Queue position ' + w.tasks.asset.queuePosition + ' on the selected GPU worker.' :
+    reservation ? 'GPU slot reserved for this project · ' + reservation.phase.replaceAll('_', ' ') : '';
+  $('assetJob').textContent = w.tasks.asset.jobId ? 'Job ' + w.tasks.asset.jobId : '';
+  $('writingTask').textContent = w.plan?.writingTask || '';
+  $('writingOutput').textContent = w.tasks.writing.output || w.tasks.writing.diagnostic || 'Writing starts after approval; it does not wait for the GPU job to finish.';
+  $('reconcile').disabled = !w.dispatchId;
+  const waiting = ['queued_for_capacity', 'preparing'].includes(w.state);
+  $('preparePanel').hidden = !['awaiting_review', 'awaiting_approval', 'preparing', 'queued_for_capacity', 'queued'].includes(w.state);
+  $('prepare').disabled = waiting || w.state === 'queued';
+  $('payload').disabled = waiting || w.state === 'queued';
+  const review = w.review && !w.review.otherSession ? w.review : null;
+  $('reviewPanel').hidden = !review;
+  if (review) {
+    if (reviewing !== review.id) { reviewing = review.id; dirty = false; $('approval').checked = false; }
+    $('reviewPayload').textContent = JSON.stringify(review.payload, null, 2);
+    $('reviewDestination').textContent = 'Worker ' + w.tasks.asset.nodeId + ' · POST /v1/jobs · schema ' + review.schemaHash.slice(0, 12) + ' · expires ' + formatTime(review.expires);
+  }
+  $('start').disabled = !review || dirty || !$('approval').checked || review.expires <= Date.now() / 1000;
+  showStage(w);
+  $('joined').hidden = !w.result; $('exportResult').disabled = !resultText(w, snapshot.nodes, snapshot.demo);
+  $('joinedText').textContent = w.result ? 'Both tasks completed for project ' + w.id + '. Asset job: ' + w.result.asset.jobId : '';
+}
+async function refresh() {
+  if (polling || $('workspace').hidden) return;
+  polling = true;
+  try {
+    snapshot = await api('/api/cloud/snapshot'); $('demo').hidden = !snapshot.demo;
+    if (!populated) {
+      for (const [id, capability] of [['assetNode', 'shapecast'], ['textNode', 'qwen']]) {
+        $(id).replaceChildren();
+        for (const n of snapshot.nodes.filter(node => node.capabilities.includes(capability))) { const option = document.createElement('option'); option.value = n.id; option.textContent = n.label; $(id).append(option); }
+      }
+      populated = true;
+    }
+    if (!creating && !selected && snapshot.workflows.length) { selected = snapshot.workflows[0].id; $('payload').value = JSON.stringify(snapshot.workflows[0].requestSettings || {}, null, 2); }
+    if (snapshot.schedulerError) say(snapshot.schedulerError, true);
+    render();
+  } finally { polling = false; }
+}
+// Model attachment is independent of generation and writing; no provider call.
+let modelKey = null, modelSequence = 0, modelViewer = null, modelReady = false;
+function clearModel() {
+  modelSequence++; modelKey = null; modelReady = false;
+  modelViewer?.dispose(); modelViewer = null;
+  $('modelViewport').hidden = true; $('modelAttach').hidden = true;
+  $('modelFile').value = ''; $('modelPanel').hidden = true;
+  $('viewModel').disabled = true; $('downloadModel').disabled = true;
+  clearPrint();
+}
+async function modelRequest(action, id, file = null) {
+  const response = await fetch('/api/preview/' + action + '/' + id, {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+    headers: {'Content-Type': file ? 'model/gltf-binary' : 'application/json', 'X-FlashHook-CSRF': csrf},
+    body: file || '{}'
+  });
+  if (!response.ok) {
+    if (response.status === 401) { clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
+    const result = await response.json(); throw new Error(result.error || 'Model request failed.');
+  }
+  return action === 'view' ? response.arrayBuffer() : response.json();
+}
+function modelInfo(info) {
+  modelReady = info.attached;
+  $('modelBadge').textContent = info.attached ? 'Owner-attached GLB' : 'Export required';
+  $('modelStatus').textContent = info.attached ? 'Saved on this coordinator · ' + (info.bytes / 1048576).toFixed(1) + ' MiB. Open the preview on this device.' : 'The job completed, but no model file has been attached yet.';
+  $('modelAttach').hidden = info.attached;
+  $('viewModel').disabled = !info.attached; $('downloadModel').disabled = !info.attached;
+  syncPrint();
+}
+function updateModel(w) {
+  const key = !snapshot?.demo && w?.tasks.asset.state === 'completed' && w.tasks.asset.jobId ? w.id : null;
+  if (key === modelKey) return;
+  clearModel();
+  if (!key) return;
+  modelKey = key; $('modelPanel').hidden = false;
+  $('printPanel').hidden=false; syncPrint(); loadPrint();
+  $('modelBadge').textContent = 'Checking'; $('modelStatus').textContent = 'Checking for an attached model…';
+  const sequence = modelSequence;
+  modelRequest('info',key).then(info=>{if(sequence===modelSequence)modelInfo(info);}).catch(e=>{
+    if(sequence===modelSequence){$('modelStatus').textContent=e.message+' Refresh model status to retry.';$('modelAttach').hidden=true;}
+  });
+}
+$('refreshModel').addEventListener('click',()=>{if(snapshot && !$('workspace').hidden){clearModel();updateModel(snapshot.workflows.find(w=>w.id===selected));}});
+$('attachModel').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey, sequence=modelSequence, file=$('modelFile').files?.[0];
+  if(!id||modelReady||!file||!/\.glb$/i.test(file.name)||file.size>32*1024*1024)throw new Error('Choose an exported GLB file no larger than 32 MiB.');
+  $('attachModel').disabled=true; $('modelStatus').textContent='Saving model privately on this coordinator…';
+  try{
+    const info=await modelRequest('attach',id,file);
+    if(sequence===modelSequence){$('modelFile').value='';modelInfo(info);}
+  }catch(e){if(sequence===modelSequence){$('modelStatus').textContent=e.message;try{const info=await modelRequest('info',id);if(sequence===modelSequence)modelInfo(info);}catch{} }throw e;}
+  finally{$('attachModel').disabled=false;}
+}));
+$('viewModel').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,sequence=++modelSequence;if(!id||!modelReady)return;
+  modelViewer?.dispose();modelViewer=null;
+  $('viewModel').disabled=true;$('modelStatus').textContent='Loading the saved model…';
+  try{
+    const raw=await modelRequest('view',id);if(sequence!==modelSequence)return;
+    $('modelViewport').hidden=false;
+    const canvas=$('modelCanvas').cloneNode(false);$('modelCanvas').replaceWith(canvas);
+    const viewer=await window.ModelPreview.open(canvas,raw);
+    if(sequence!==modelSequence){viewer.dispose();return;}
+    modelViewer=viewer;$('modelStatus').textContent='Model displayed · owner-attached export, not independently certified.';
+  }catch(e){if(sequence===modelSequence){$('modelViewport').hidden=true;$('modelStatus').textContent=e.message;}throw e;}
+  finally{if(sequence===modelSequence)$('viewModel').disabled=false;}
+}));
+$('downloadModel').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,sequence=modelSequence;if(!id||!modelReady)return;
+  const raw=await modelRequest('view',id);if(sequence!==modelSequence)return;
+  const url=URL.createObjectURL(new Blob([raw],{type:'model/gltf-binary'}));
+  const link=document.createElement('a');link.href=url;link.download='flashhook-'+id+'.glb';
+  try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+}));
+$('zoomIn').addEventListener('click',()=>modelViewer?.zoomIn());
+$('zoomOut').addEventListener('click',()=>modelViewer?.zoomOut());
+$('resetModel').addEventListener('click',()=>modelViewer?.reset());
+// Print candidates are local, explicit downloads. Native projects are separate
+// owner attachments; the original GLB and generation job are never modified.
+let printRevision=0, printFiles=[], printBusy=false, printKnown=false;
+let printPreviewVersion=0, candidateRaw=null, candidateScenes=[], printViewer=null, nativeImages=[];
+function clearPrintPreviews(){
+  printPreviewVersion++;candidateRaw=null;candidateScenes=[];nativeImages=[];
+  printViewer?.dispose();printViewer=null;
+  $('printPreviewBox').hidden=true;$('nativePreviewBox').hidden=true;
+  $('printScene').replaceChildren();$('nativePlate').replaceChildren();$('printPalette').replaceChildren();
+  $('printSceneInfo').textContent='';$('nativePreviewStatus').textContent='';
+  // Canvas resize clears any previously decoded owner project image.
+  $('nativeCanvas').width=1;$('nativeCanvas').height=1;
+}
+function selectedPrint(){return {mode:$('printMode').value,printer:$('printPrinter').value,sizeMm:Number($('printSize').value),colors:Number($('printColors').value)};}
+function addOption(select,value,label){
+  const o=document.createElement('option');o.value=String(value);o.textContent=label;select.append(o);
+}
+
+const printHints={
+  ams:'Existing closed solid color parts only. Open the standard 3MF in Bambu Studio and assign actual filaments to its objects; texture colors cannot become print colors automatically.',
+  'no-ams':'Exports independently closed color parts in a ZIP plus an assembled reference. Print parts separately; no new joints or tolerances are engineered.',
+  manual:'Prepare layer pauses or manual filament changes in Bambu Studio, then attach the saved project below. Not every color pattern is suitable for this method.',
+  single:'Exports closed geometry in one color. Surface textures are deliberately omitted.',
+  stl:'Exports closed geometry without colors or printer settings.'
+};
+function clearPrint(){
+  printRevision++;printFiles=[];printKnown=false; printBusy=false;clearPrintPreviews();
+  $('printPanel').hidden=true;$('nativeFile').value='';$('nativeConfirm').checked=false;
+  $('printStatus').textContent='';$('nativeStatus').textContent='';
+  $('attachPrint').disabled=true;$('getPrint').disabled=true;$('makePrint').disabled=true;$('previewPrint').disabled=true;$('previewNative').disabled=true;
+}
+function syncPrint(){
+  const mode=$('printMode').value||'ams', saved=printFiles.find(f=>f.mode===mode);
+  $('printHint').textContent=printHints[mode]||'';
+  $('makePrint').disabled=!modelReady||printBusy||mode==='manual';
+  $('previewPrint').disabled=!modelReady||printBusy||mode==='manual';
+  for(const id of ['printMode','printPrinter','printSize','printColors'])$(id).disabled=printBusy;
+  $('nativePrint').hidden=mode==='stl';
+  $('assemblyPlan').hidden=mode!=='no-ams';$('couponPrint').disabled=printBusy||!modelKey;
+  $('attachPrint').disabled=!modelKey||!printKnown||printBusy||!!saved||!$('nativeConfirm').checked||mode==='stl';
+  $('getPrint').disabled=!saved||printBusy;$('previewNative').disabled=!saved||printBusy;
+  $('nativeStatus').textContent=!printKnown?'Checking saved project files…':saved?'Owner-attached Bambu project · '+(saved.bytes/1048576).toFixed(1)+' MiB. Existing file is preserved.':'No prepared Bambu Studio project saved for this mode.';
+}
+async function printRequest(action,id,data={},file=null,mode=null){
+  const headers={'Content-Type':file?'model/3mf':'application/json','X-FlashHook-CSRF':csrf};
+  if(file)headers['X-FlashHook-Print-Mode']=mode;
+  const response=await fetch('/api/print/'+action+'/'+id,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,body:file||JSON.stringify(data)});
+  if(!response.ok){
+    if(response.status===401){clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
+    const result=await response.json();throw new Error(result.error||'Print preparation failed.');
+  }
+  return ['generate','download','preview','native-image','coupon'].includes(action)?response.arrayBuffer():response.json();
+}
+async function loadPrint(){
+  const id=modelKey,rev=printRevision;if(!id)return;
+  try{const data=await printRequest('info',id);if(rev===printRevision){printFiles=data.projects;printKnown=true;syncPrint();}}
+  catch(e){if(rev===printRevision)$('nativeStatus').textContent=e.message;}
+}
+function printDownload(raw,mime,name){
+  const url=URL.createObjectURL(new Blob([raw],{type:mime}));const link=document.createElement('a');link.href=url;link.download=name;
+  try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+}
+$('printMode').addEventListener('change',()=>{clearPrintPreviews();$('nativeFile').value='';$('nativeConfirm').checked=false;$('printStatus').textContent='';syncPrint();});
+for(const id of ['printPrinter','printSize','printColors'])$(id).addEventListener('input',()=>{clearPrintPreviews();$('printStatus').textContent='Settings changed. Preview again.';});
+
+$('nativeConfirm').addEventListener('change',syncPrint);
+$('refreshPrint').addEventListener('click',loadPrint);
+$('makePrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision,mode=$('printMode').value;
+  if(!id||!modelReady||printBusy||mode==='manual')return;
+  const data=selectedPrint();
+  printBusy=true;syncPrint();$('printStatus').textContent='Checking geometry and preparing local download…';
+  try{
+    const raw=await printRequest('generate',id,data);if(rev!==printRevision)return;
+    const ext=mode==='no-ams'?'zip':mode==='stl'?'stl':'3mf';
+    printDownload(raw,ext==='zip'?'application/zip':ext==='stl'?'model/stl':'model/3mf','flashhook-'+id+'-'+mode+'-candidate.'+ext);
+    $('printStatus').textContent='Geometry candidate downloaded. Open in Bambu Studio and review before printing.';
+  }catch(e){if(rev===printRevision)$('printStatus').textContent=e.message;throw e;}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+// Candidate preview: render the same validated 3MF/STL geometry and scale
+// as the downloader. Scene selection is local; no extra provider/server call.
+async function showPrintScene(){
+  const raw=candidateRaw, index=Number($('printScene').value), scene=candidateScenes[index], rev=printRevision, epoch=++printPreviewVersion;
+  if(!raw||!scene)return;
+  printViewer?.dispose();printViewer=null;
+  $('printSceneInfo').textContent=scene.parts+' part'+(scene.parts===1?'':'s')+' · '+scene.dimensionsMm.join(' × ')+' mm'+(scene.plateMm?' · nominal build volume '+scene.plateMm.join(' × ')+' mm':'');
+  $('printPalette').replaceChildren();
+  for(const color of scene.colors){
+    if(!/^#[0-9A-F]{6}$/i.test(color))continue;
+    const tag=document.createElement('span'),swatch=document.createElement('canvas');swatch.width=14;swatch.height=14;
+    const ctx=swatch.getContext('2d');if(ctx){ctx.fillStyle=color;ctx.fillRect(0,0,14,14);}
+    tag.append(swatch,document.createTextNode(' '+color));$('printPalette').append(tag);
+  }
+  const canvas=$('printCanvas').cloneNode(false);$('printCanvas').replaceWith(canvas);
+  try{
+    const viewer=await window.ModelPreview.open(canvas,raw,index,scene.kind==='plate');
+    if(rev!==printRevision||epoch!==printPreviewVersion){viewer.dispose();return;}
+    printViewer=viewer;
+  }catch(e){if(rev===printRevision&&epoch===printPreviewVersion)$('printSceneInfo').textContent=e.message;throw e;}
+}
+$('previewPrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision;if(!id||!modelReady||printBusy||$('printMode').value==='manual')return;
+  clearPrintPreviews();const epoch=printPreviewVersion,data=selectedPrint();
+  printBusy=true;syncPrint();$('printStatus').textContent='Checking geometry and preparing interactive preview…';
+  try{
+    const raw=await printRequest('preview',id,data);
+    if(rev!==printRevision||epoch!==printPreviewVersion)return;
+    candidateScenes=window.ModelPreview.scenes(raw);candidateRaw=raw;
+    $('printScene').replaceChildren();candidateScenes.forEach((s,i)=>addOption($('printScene'),i,s.name));
+    $('printScene').value='0';$('printPreviewBox').hidden=false;
+    await showPrintScene();
+    if(rev===printRevision)$('printStatus').textContent='Candidate geometry preview ready. Choose a view or download the matching print files.';
+  }catch(e){if(rev===printRevision)$('printStatus').textContent=e.message;throw e;}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+$('printScene').addEventListener('change',()=>attempt(showPrintScene));
+$('printZoomOut').addEventListener('click',()=>printViewer?.zoomOut());
+$('printZoomIn').addEventListener('click',()=>printViewer?.zoomIn());
+$('printReset').addEventListener('click',()=>printViewer?.reset());
+// Native 3MF preview uses embedded PNGs, never pretends a proposed layout
+// corresponds to slicer plate arrangements or actual painted filament colors.
+async function showNativeImage(){
+  const id=modelKey,rev=printRevision,epoch=++printPreviewVersion,mode=$('printMode').value;
+  const item=nativeImages[Number($('nativePlate').value)];
+  if(!id||!item)return;
+  $('nativePreviewStatus').textContent='Loading saved plate image…';
+  try{
+    const raw=await printRequest('native-image',id,{mode,plate:item.plate,view:item.view});
+    if(rev!==printRevision||epoch!==printPreviewVersion)return;
+    const image=await createImageBitmap(new Blob([raw],{type:'image/png'}));
+    try{
+      if(rev!==printRevision||epoch!==printPreviewVersion)return;
+      if(image.width>2048||image.height>2048)throw new Error('Plate image exceeds preview limits.');
+      const canvas=$('nativeCanvas');canvas.width=image.width;canvas.height=image.height;
+      const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Cannot display this plate image.');
+      ctx.drawImage(image,0,0);
+      $('nativePreviewStatus').textContent='Embedded plate '+item.plate+' · '+(item.view==='top'?'top view':'perspective view');
+    }finally{image.close();}
+  }catch(e){if(rev===printRevision&&epoch===printPreviewVersion)$('nativePreviewStatus').textContent=e.message;throw e;}
+}
+$('previewNative').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision,mode=$('printMode').value;
+  if(!id||printBusy||!printFiles.some(f=>f.mode===mode))return;
+  clearPrintPreviews();const epoch=printPreviewVersion;
+  printBusy=true;syncPrint();$('printStatus').textContent='Reading embedded Bambu plate images…';
+  try{
+    const result=await printRequest('native-views',id,{mode});
+    if(rev!==printRevision||epoch!==printPreviewVersion)return;
+    nativeImages=result.images;
+    if(!nativeImages.length){$('printStatus').textContent='No supported plate images saved inside this Bambu project. Reopen it in Bambu Studio; the original file is still available.';return;}
+    $('nativePlate').replaceChildren();nativeImages.forEach((item,i)=>addOption($('nativePlate'),i,'Plate '+item.plate+' · '+(item.view==='top'?'top view':'perspective')));
+    $('nativePlate').value='0';$('nativePreviewBox').hidden=false;await showNativeImage();
+    if(rev===printRevision)$('printStatus').textContent='Embedded preview ready. Download the original saved Bambu 3MF when ready.';
+  }catch(e){if(rev===printRevision)$('printStatus').textContent=e.message;throw e;}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+$('nativePlate').addEventListener('change',()=>attempt(showNativeImage));
+$('couponPrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision;if(!id||printBusy||$('printMode').value!=='no-ams')return;
+  printBusy=true;syncPrint();
+  try{
+    const raw=await printRequest('coupon',id,{diameterMm:Number($('pinDiameter').value),lengthMm:Number($('pinLength').value)});
+    if(rev===printRevision){printDownload(raw,'model/3mf','flashhook-connector-fit-coupon.3mf');$('printStatus').textContent='Slip-fit calibration coupon downloaded. Slice and test before engineering model-specific connectors.';}
+  }finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+$('attachPrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision,mode=$('printMode').value,file=$('nativeFile').files?.[0];
+  if(!id||printBusy||!printKnown||!$('nativeConfirm').checked||mode==='stl'||printFiles.some(f=>f.mode===mode))return;
+  if(!file||!/\.3mf$/i.test(file.name)||file.size>32*1024*1024)throw new Error('Choose an unsliced Bambu Studio .3mf project up to 32 MiB.');
+  printBusy=true;syncPrint();$('printStatus').textContent='Saving owner-labeled project…';
+  try{const result=await printRequest('attach',id,{},file,mode);if(rev===printRevision){printFiles=result.projects;$('nativeFile').value='';$('nativeConfirm').checked=false;$('printStatus').textContent='Prepared project saved privately.';}}
+  catch(e){if(rev===printRevision)$('printStatus').textContent=e.message;throw e;}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+$('getPrint').addEventListener('click',()=>attempt(async()=>{
+  const id=modelKey,rev=printRevision,mode=$('printMode').value;if(!id||printBusy||!printFiles.some(f=>f.mode===mode))return;
+  printBusy=true;syncPrint();
+  try{const raw=await printRequest('download',id,{mode});if(rev===printRevision){printDownload(raw,'model/3mf','flashhook-'+id+'-'+mode+'-bambu.3mf');$('printStatus').textContent='Saved Bambu project downloaded.';}}
+  finally{if(rev===printRevision){printBusy=false;syncPrint();}}
+}));
+$('unlockForm').addEventListener('submit', event => { event.preventDefault(); attempt(async () => {
+  const passphrase = $('passphrase').value; $('passphrase').value = '';
+  const result = await api('/api/unlock', { passphrase }); csrf = result.csrf;
+  $('unlock').hidden = true; $('workspace').hidden = false; await refresh(); say('Coordinator unlocked. Select workers and ask Qwen to plan your project.');
+}); });
+$('newProject').addEventListener('click', () => {
+  if (!snapshot) return;
+  importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
+});
+$('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearModel(); await api('/api/lock'); location.reload(); }));
+$('checkNodes').addEventListener('click', () => attempt(async () => {
+  $('checkNodes').disabled = true; say('Checking enrolled workers and their actual engines…');
+  try {
+    const result = await api('/api/cloud/nodes'); $('nodeList').replaceChildren();
+    for (const n of result.nodes) { const card = document.createElement('div'); card.className = 'node'; const name = document.createElement('strong'); name.textContent = n.label; card.append(name);
+      const content = document.createElement('span'); content.textContent = Object.entries(n.capabilities).map(([cap, status]) => cap + ': ' + (status.ready ? 'ready' : status.diagnostic)).join(' · ') || n.diagnostic; card.append(content); $('nodeList').append(card); }
+    say('Worker checks complete. No generation was submitted.');
+  } finally { $('checkNodes').disabled = false; }
+}));
+// Local text handoff only. Choosing a file never invokes an API or submits a workflow.
+async function readBrief(file) {
+  if (!file || !/\.txt$/i.test(file.name)) throw new Error('Choose a UTF-8 .txt workshop brief.');
+  if (file.size > 16000) throw new Error('Brief exceeds the supported size; copy a shorter excerpt instead.');
+  let text;
+  try { text = new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer()); }
+  catch { throw new Error('This file is not readable UTF-8 text.'); }
+  text = text.replace(/\r\n?/g, '\n').trim();
+  if (!text || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) throw new Error('Choose a nonempty plain-text brief.');
+  if (text.length > 4000) throw new Error('Brief exceeds 4,000 characters. Shorten it first; nothing was truncated.');
+  return text;
+}
+$('briefFile').addEventListener('change', () => {
+  const file = $('briefFile').files?.[0]; $('briefFile').value = '';
+  if (!file) return;
+  const sequence = ++importSequence;
+  attempt(async () => {
+    if ($('brief').value.trim()) throw new Error('Clear the project brief before importing. Existing text was preserved.');
+    const text = await readBrief(file);
+    if (sequence !== importSequence || $('composer').hidden || $('workspace').hidden || $('brief').value) return;
+    $('brief').value = text;
+    say('Brief imported locally. Review it, add locked constraints, and create a plan when ready.');
+  });
+});
+function resultText(w, nodes, demo) {
+  if (!w || w.state !== 'completed' || !w.result || !w.result.asset?.jobId || w.tasks.writing.state !== 'completed' || w.tasks.asset.state !== 'completed') return null;
+  const label = id => nodes.find(n=>n.id===id)?.label || id;
+  // Export only the user-facing result; never serialize the workflow, review, ticket, credentials or config.
+  return [
+    demo ? 'SIMULATED FlashHook result — no actual asset generated' : 'FlashHook My AI Cloud — project result',
+    'Workflow: '+w.id, 'Asset worker: '+label(w.tasks.asset.nodeId),
+    'Shapecast job reference: '+w.result.asset.jobId, 'Writing worker: '+label(w.tasks.writing.nodeId),
+    '', 'PROJECT BRIEF', w.brief, '', 'LOCKED CONSTRAINTS', w.constraints || '(none)',
+    '', 'WRITING', w.tasks.writing.output || '',
+    '', 'ASSET STATUS', 'Worker reported job completion. Inspect/export the asset in Shapecast; no asset file or independent mesh validation is included.'
+  ].join('\n');
+}
+$('exportResult').addEventListener('click', () => attempt(async () => {
+  const w = snapshot?.workflows.find(item=>item.id===selected);
+  const text = !$('workspace').hidden && resultText(w,snapshot?.nodes || [],snapshot?.demo);
+  if (!text) throw new Error('Only a completed project result can be downloaded.');
+  const url = URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+  const link = document.createElement('a'); link.href = url; link.download = 'flashhook-project-result.txt';
+  try { link.click(); } finally { setTimeout(()=>URL.revokeObjectURL(url),1000); }
+  say('Result downloaded locally. Attach the text to your FlashHook project if desired.');
+}));
+$('projectForm').addEventListener('submit', event => { event.preventDefault(); attempt(async () => {
+  importSequence++; $('planButton').disabled = true; $('newProject').disabled = true; $('briefFile').disabled = true;
+  try { const result = await api('/api/cloud/create', { brief: $('brief').value, constraints: $('constraints').value, assetNode: $('assetNode').value, textNode: $('textNode').value }); creating = false; selected = result.workflowId; reviewing = null; dirty = false; $('approval').checked = false; $('payload').value = '{}'; $('schema').textContent = 'Not checked in this view.'; $('brief').value = ''; $('constraints').value = ''; await refresh(); say('Qwen is planning. You can track progress on the workflow board.'); }
+  finally { $('planButton').disabled = false; $('newProject').disabled = false; $('briefFile').disabled = false; }
+}); });
+$('getSchema').addEventListener('click', () => attempt(async () => { say('Reading the selected worker’s installed contract…'); const result = await api('/api/cloud/schema', { workflowId: selected }); $('schema').textContent = JSON.stringify(result.schema, null, 2); say('Live schema received. Use only its supported settings.'); }));
+$('payload').addEventListener('input', () => { dirty = true; $('approval').checked = false; $('start').disabled = true; if (snapshot) render(); });
+$('prepare').addEventListener('click', () => attempt(async () => { const payload = JSON.parse($('payload').value); await api('/api/cloud/prepare', { workflowId: selected, payload }); $('approval').checked = false; await refresh(); say('Request queued. Validation and review will appear when this worker has a free GPU slot.'); }));
+$('approval').addEventListener('change', render);
+$('start').addEventListener('click', () => attempt(async () => {
+  const w = snapshot.workflows.find(item => item.id === selected); if (!w?.review || w.review.otherSession || w.review.expires <= Date.now() / 1000 || dirty || !$('approval').checked) return;
+  $('start').disabled = true; await api('/api/cloud/start', { workflowId: selected, reviewId: w.review.id, approved: true });
+  $('approval').checked = false; await refresh(); say('Both tasks approved and queued. Watch each lane for dispatch, progress or a required action.');
+}));
+$('reconcile').addEventListener('click', () => attempt(async () => { await api('/api/cloud/reconcile', { workflowId: selected }); say('Checking the worker’s existing dispatch record. No generation is being resubmitted.'); }));
+$('cancel').addEventListener('click', () => attempt(async () => { await api('/api/cloud/cancel', { workflowId: selected }); await refresh(); }));
+attempt(async () => {
+  const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' }); if (!response.ok) throw new Error('Cannot initialize a local session.');
+  const result = await response.json(); csrf = result.csrf; $('unlock').hidden = result.authorized; $('workspace').hidden = !result.authorized;
+  if (result.authorized) await refresh(); say(result.authorized ? 'Coordinator connected. Existing projects restored.' : 'Coordinator connected. Unlock to view your projects.');
+});
+setInterval(() => attempt(refresh), 2000);
