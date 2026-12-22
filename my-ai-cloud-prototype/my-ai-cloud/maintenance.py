@@ -55,14 +55,15 @@ def read(path):
 
 def enroll(home):
     if not sys.stdin.isatty():raise RuntimeError('Use an interactive Windows console.')
-    pin=getpass.getpass('Choose your four-digit workspace PIN: ')
-    if not re.fullmatch('[0-9]{4}',pin) or pin!=getpass.getpass('Confirm PIN: '):
-        raise ValueError('PIN confirmation failed.')
-    admin=getpass.getpass('Choose a separate maintenance passphrase (12–128 characters): ')
-    if not 12<=len(admin)<=128 or admin!=getpass.getpass('Confirm maintenance passphrase: '):
-        raise ValueError('Passphrase confirmation failed.')
-    salt=secrets.token_bytes(32)
-    secret=dict(pin=pin,salt=salt.hex(),verifier=derive(admin,salt).hex())
+    while True:
+        pin=getpass.getpass('Choose a four-digit PIN for workspace and maintenance: ')
+        if not re.fullmatch('[0-9]{4}',pin):
+            print('Enter exactly four digits (0–9). Please try again.')
+            continue
+        if pin==getpass.getpass('Confirm PIN: '):
+            break
+        print('PINs did not match. Please enter both again.')
+    secret=dict(pin=pin)
     encrypted=protect(json.dumps(secret).encode())
     if json.loads(protect(encrypted,True))!=secret:raise RuntimeError('Credential check failed.')
     atomic(home/'access.dpapi',encrypted)
@@ -73,7 +74,12 @@ def derive(value,salt):
 
 
 def credentials(home):
-    return json.loads(protect((home/'access.dpapi').read_bytes(),True))
+    # Older records also carry a separate verifier. Ignore it without rewriting the file.
+    pin=json.loads(protect((home/'access.dpapi').read_bytes(),True))['pin']
+    if not isinstance(pin,str) or not re.fullmatch('[0-9]{4}',pin):
+        raise ValueError('Invalid saved PIN.')
+    salt=secrets.token_bytes(32)
+    return dict(pin=pin,salt=salt.hex(),verifier=derive(pin,salt).hex())
 
 
 def git(*args,cwd=None):
@@ -123,9 +129,9 @@ class Control:
             self.errors=[t for t in self.errors if now-t<900]
             if len(self.errors)>=5:raise Problem(429,'Maintenance locked. Wait 15 minutes.')
             password=data.get('password')
-            if not isinstance(password,str) or not 12<=len(password)<=128 or not hmac.compare_digest(derive(password,self.salt),self.verifier):
+            if not isinstance(password,str) or not re.fullmatch('[0-9]{4}',password) or not hmac.compare_digest(derive(password,self.salt),self.verifier):
                 self.errors.append(now)
-                raise Problem(403,'Incorrect maintenance passphrase.')
+                raise Problem(403,'Incorrect PIN. Please try again.')
             self.errors.clear()
             if action=='check':
                 self.offer=None
