@@ -21,7 +21,7 @@ class MaintenanceTests(unittest.TestCase):
         self.store.create(workflow())
         self.server=SimpleNamespace(activity=threading.Lock(),writers=0,draining=False,shutdown=Mock(),
             coordinator=SimpleNamespace(store=self.store))
-        self.password='sample-admin-testing'
+        self.password='0075'
         self.control=Control(self.home,dict(salt='00'*32,verifier=derive(self.password,bytes(32)).hex()))
         (root/'app').mkdir()
         (root/'app'/'code').write_bytes(b'original')
@@ -33,6 +33,36 @@ class MaintenanceTests(unittest.TestCase):
         data=dict(action=action,password=self.password,confirm=action.upper())
         data.update(kwargs)
         return self.control.handle(self.server,data)
+
+    def test_retry_and_persistence(self):
+        from maintenance import enroll,credentials
+        with patch('maintenance.sys.stdin.isatty',return_value=True),patch('maintenance.protect',side_effect=lambda raw,*args:raw),patch('maintenance.getpass.getpass',side_effect=['12','abcd','1234','1235','0075','0075']) as prompt:
+            enroll(self.home)
+            self.assertEqual(prompt.call_count,6)
+            secret=credentials(self.home)
+            self.assertEqual(secret.pop('pin'),'0075')
+            self.control=Control(self.home,secret)
+            with self.assertRaises(Problem):self.call('restart',password='0076')
+            self.assertTrue(self.call('restart')['accepted'])
+
+    def test_cancel_retains_previous_pin_and_old_record(self):
+        from maintenance import enroll,credentials
+        path=self.home/'access.dpapi'
+        write(path,dict(pin='0075',salt='00',verifier='00'))
+        old=path.read_bytes()
+        with patch('maintenance.sys.stdin.isatty',return_value=True),patch('maintenance.protect',side_effect=lambda raw,*args:raw),patch('maintenance.getpass.getpass',side_effect=['1234','1235',KeyboardInterrupt]):
+            with self.assertRaises(KeyboardInterrupt):enroll(self.home)
+            secret=credentials(self.home)
+            self.assertEqual(path.read_bytes(),old)
+            self.assertEqual(secret['pin'],'0075')
+            self.control=Control(self.home,secret)
+            self.assertTrue(self.call('restart')['accepted'])
+
+    def test_maintenance_limit(self):
+        for i in range(5):
+            with self.assertRaises(Problem):self.call('restart',password='1111')
+        with self.assertRaises(Problem) as err:self.call('restart')
+        self.assertEqual(err.exception.status,429)
 
     def test_auth_and_reboot(self):
         for data in [dict(password='0123'),dict(confirm='')]:
