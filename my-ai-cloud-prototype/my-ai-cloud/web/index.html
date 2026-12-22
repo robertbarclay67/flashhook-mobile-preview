@@ -18,7 +18,7 @@
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.2.7</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.2.7.1</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -27,12 +27,12 @@
         <summary>⚙ Settings &amp; connections</summary>
         <div class="settings-body">
           <details class="advanced" id="maintPanel">
-            <summary>Remote maintenance · v0.2.7</summary>
+            <summary>Remote maintenance · v0.2.7.1</summary>
             <p id="maintStatus" role="status"></p>
             <button id="maintRefresh" type="button" class="secondary">Refresh status</button>
             <div id="maintTools" hidden>
-              <label for="maintPass">Maintenance passphrase</label>
-              <input type="password" autocomplete="off" id="maintPass" maxlength="128">
+              <label for="maintPass">4-digit workspace PIN</label>
+              <input type="password" autocomplete="off" id="maintPass" inputmode="numeric" maxlength="4">
               <div class="actions">
                 <button type="button" id="maintCheck">Check for updates</button>
                 <button type="button" id="maintInstall" hidden>Install checked revision</button>
@@ -40,7 +40,7 @@
                 <button type="button" id="maintRollback" hidden>Restore previous code</button>
                 <button type="button" id="maintReboot" hidden>Restart Windows</button>
               </div>
-              <p class="muted">Re-enter the maintenance passphrase for each action. A restart signs you out. Save work and check other apps before restarting Windows.</p>
+              <p class="muted">Re-enter your workspace PIN for each action. A restart signs you out. Save work and check other apps before restarting Windows.</p>
             </div>
           </details>
           <div class="titleRow"><div><h2>Enrolled AI workers</h2><p class="muted">Read-only checks for the installed engines. No generation is submitted.</p></div><button id="checkNodes" class="secondary">Check workers</button></div>
