@@ -589,7 +589,7 @@ async function maintain(action){
   const message=$('maintStatus'), body={action};
   if(action!=='status'){
     body.password=$('maintPass').value;$('maintPass').value='';
-    if(!body.password){message.textContent='Enter your maintenance passphrase.';return;}
+    if(!/^[0-9]{4}$/.test(body.password)){message.textContent='Enter your four-digit PIN and try again.';$('maintPass').focus();return;}
     if(action!=='check'){
       const descriptions={restart:'Restart My AI Cloud and sign out all devices?',
         install:'Back up and install '+offeredRelease+'? The coordinator will be offline during testing.',
