@@ -70,17 +70,54 @@ class Coordinator:
             return self.clients[node_id].call(operation, **request)
 
     def nodes(self):
-        rows = []
-        for spec in self.config['nodes']:
+        # Inspect only enrolled adapters. A health check must never outrank queued work.
+        def inspect(spec):
+            nid = spec['id']
+            row = dict(id=nid, label=spec['label'], transport=spec['transport'],
+                       declaredCapabilities=spec['capabilities'], capabilities={}, available=False)
+            with self._gate:
+                if nid in self._busy or any(r['nodeId'] == nid for r in self.store.reservations()):
+                    return dict(row, diagnostic='Busy or reserved')
+            lock = self.node_locks[nid]
+            if not lock.acquire(blocking=False):
+                return dict(row, diagnostic='Adapter in use')
             try:
-                health = self.call(spec['id'], 'health')
+                if self.stop.is_set():
+                    return dict(row, diagnostic='Stopping')
+                client = self.clients[nid]
+                health = client.call('health')
+                for cap in spec['capabilities']:
+                    check = health['capabilities'][cap]
+                    row['capabilities'][cap] = dict(ready=check['ready'] is True,
+                        diagnostic=str(check.get('diagnostic', 'Unavailable'))[:240])
+                if 'shapecast' in spec['capabilities'] and client.call('capacity')['available'] is not True:
+                    return dict(row, diagnostic='Worker has a pending job or lease')
+                row['available'] = any(c['ready'] for c in row['capabilities'].values())
+                return row
             except Problem as e:
-                health = {'diagnostic': e.message, 'capabilities': {}}
-            rows.append({'id': spec['id'], 'label': spec['label'], 'transport': spec['transport'],
-                         'declaredCapabilities': spec['capabilities'], **health})
-        return rows
+                return dict(row, diagnostic=e.message)
+            except (KeyError, TypeError, AttributeError, ValueError):
+                return dict(row, diagnostic='Invalid worker health response')
+            finally:
+                lock.release()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return list(pool.map(inspect, self.config['nodes']))
 
-    def create(self, brief, constraints, asset_node, text_node):
+    def directory(self):
+        rows = self.nodes()
+        def ready(cap):
+            return [r['id'] for r in rows if r['available'] and r['capabilities'].get(cap, {}).get('ready')]
+        pairs = [(a,t) for a in ready('shapecast') for t in ready('qwen') if a != t]
+        return dict(nodes=rows, split=dict(assetNode=pairs[0][0], textNode=pairs[0][1]) if pairs else None)
+
+    def create(self, brief, constraints, asset_node, text_node, split=False):
+        if split:
+            if asset_node == text_node:
+                raise Problem(409, 'Split mode needs two enrolled hosts.')
+            rows = self.nodes()
+            for nid, cap in ((asset_node, 'shapecast'), (text_node, 'qwen')):
+                if not any(r['id']==nid and r['available'] and r['capabilities'].get(cap, {}).get('ready') for r in rows):
+                    raise Problem(409, 'Selected split worker unavailable. Refresh the AI Directory. No fallback.')
         brief = text(brief, 4000, 'Project brief')
         if not isinstance(constraints, str) or len(constraints) > 500:
             raise Problem(400, 'Locked constraints must be at most 500 characters.')
@@ -93,6 +130,7 @@ class Coordinator:
             wid = secrets.token_hex(16)
             now = time.time()
             self.store.create({'id': wid, 'brief': brief, 'constraints': constraints, 'created': now,
+                'planner': text_node if split else self.config['director'], 'split': bool(split),
                 'updated': now, 'state': 'planning', 'plan': None, 'result': None,
                 'tasks': {'asset': {'engine': 'shapecast', 'nodeId': asset_node, 'state': 'waiting_for_plan'},
                           'writing': {'engine': 'qwen', 'nodeId': text_node, 'state': 'waiting_for_plan'}}})
@@ -118,7 +156,7 @@ class Coordinator:
     def _plan(self, wid):
         w = self.store.get(wid)
         try:
-            plan = validate_plan(self.call(self.config['director'], 'plan', brief=w['brief'], constraints=w['constraints']))
+            plan = validate_plan(self.call(w.get('planner',self.config['director']), 'plan', brief=w['brief'], constraints=w['constraints']))
             def finish(current):
                 if current['state'] == 'planning':
                     current.update(plan=plan, state='awaiting_review')
@@ -416,7 +454,7 @@ class Coordinator:
                 w['resumeRequired'] = pending.get('requiresSession', False)
             if review:
                 w['review'] = {k: review[k] for k in ('id', 'payload', 'schemaHash', 'expires')} if review['owner'] == owner else {'otherSession': True}
-        return {'workflows': rows, 'nodes': self.config['nodes'], 'director': self.config['director'],
+        return {'workflows': rows, 'nodes': [{k:n[k] for k in ('id','label','capabilities','transport')} for n in self.config['nodes']], 'director': self.config['director'],
                 'reservations': self.store.reservations(), 'prototype': '0.2', 'demo': getattr(self, 'demo', False),
                 'schedulerError': self.scheduler_error,
                 'diagnostic': 'FIFO admission is integrated. Status has separate capacity. No automatic retry of uncertain generation.'}
@@ -453,7 +491,7 @@ class Coordinator:
                 if w['state'] != 'cancelled' and task['state'] == 'queued' and task.get('nextCheck', 0) <= now:
                     self._launch(task['nodeId'], self._write, w['id'])
             for w in sorted(rows, key=lambda w: (w['created'], w['id'])):
-                if w['state'] == 'planning': self._launch(self.config['director'], self._plan, w['id'])
+                if w['state'] == 'planning': self._launch(w.get('planner',self.config['director']), self._plan, w['id'])
             # Polling has its own bounded executor and never shares the engine
             # queue. Rotate by last-poll time so more nodes do not starve one.
             for w in sorted(rows, key=lambda w: self._last_poll.get(w['id'], 0)):

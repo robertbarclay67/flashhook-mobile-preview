@@ -75,6 +75,14 @@ function render() {
     $(prefix + 'Destination').textContent = snapshot.nodes.find(n => n.id === task.nodeId)?.label || task.nodeId;
     $(prefix + 'Timing').textContent = 'Started ' + formatTime(task.started) + (task.finished ? ' · finished ' + formatTime(task.finished) : '');
   }
+  if (w.split) {
+    const a=w.tasks.asset, t=w.tasks.writing;
+    $('summary').textContent += ' · Split plan and writing on ' + w.planner;
+    if (a.finished && t.finished && a.started && t.started) {
+      const overlap=Math.max(0,Math.min(a.finished,t.finished)-Math.max(a.started,t.started));
+      $('summary').textContent += ' · Coordinator task overlap ' + overlap.toFixed(1) + ' s (includes polling delay)';
+    }
+  }
   $('assetDiagnostic').textContent = w.tasks.asset.diagnostic || (w.tasks.asset.state === 'completed' ? 'Worker reported completion.' : '');
   const reservation = snapshot.reservations?.find(item => item.workflowId === w.id);
   $('assetQueue').textContent = w.resumeRequired ? 'Queued settings restored. Review again in this session to resume.' :
@@ -501,12 +509,31 @@ $('newProject').addEventListener('click', () => {
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
 });
 $('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearModel(); await api('/api/lock'); location.reload(); }));
+$('findPair').addEventListener('click', () => attempt(async () => {
+  $('findPair').disabled = true;
+  $('splitMode').checked = true;
+  $('textNode').value = '';
+  $('pairStatus').textContent = 'Checking enrolled adapters…';
+  try {
+    const {split} = await api('/api/cloud/nodes');
+    if (!split) {
+      $('pairStatus').textContent = 'No available pair. See Settings → AI Directory for diagnostics.';
+      return;
+    }
+    $('assetNode').value = split.assetNode;
+    $('textNode').value = split.textNode;
+    $('pairStatus').textContent = 'Review the selected pair. Both workers will be checked again before planning.';
+  } catch(e) {
+    $('pairStatus').textContent = 'Discovery failed. No work submitted.';
+    throw e;
+  } finally { $('findPair').disabled = false; }
+}));
 $('checkNodes').addEventListener('click', () => attempt(async () => {
   $('checkNodes').disabled = true; say('Checking enrolled workers and their actual engines…');
   try {
     const result = await api('/api/cloud/nodes'); $('nodeList').replaceChildren();
     for (const n of result.nodes) { const card = document.createElement('div'); card.className = 'node'; const name = document.createElement('strong'); name.textContent = n.label; card.append(name);
-      const content = document.createElement('span'); content.textContent = Object.entries(n.capabilities).map(([cap, status]) => cap + ': ' + (status.ready ? 'ready' : status.diagnostic)).join(' · ') || n.diagnostic; card.append(content); $('nodeList').append(card); }
+      const content = document.createElement('span'); content.textContent = n.diagnostic || Object.entries(n.capabilities).map(([cap, status]) => cap + ': ' + (status.ready ? 'ready' : status.diagnostic)).join(' · ') || n.diagnostic; card.append(content); $('nodeList').append(card); }
     say('Worker checks complete. No generation was submitted.');
   } finally { $('checkNodes').disabled = false; }
 }));
@@ -558,7 +585,7 @@ $('exportResult').addEventListener('click', () => attempt(async () => {
 }));
 $('projectForm').addEventListener('submit', event => { event.preventDefault(); attempt(async () => {
   importSequence++; $('planButton').disabled = true; $('newProject').disabled = true; $('briefFile').disabled = true;
-  try { const result = await api('/api/cloud/create', { brief: $('brief').value, constraints: $('constraints').value, assetNode: $('assetNode').value, textNode: $('textNode').value }); creating = false; selected = result.workflowId; reviewing = null; dirty = false; $('approval').checked = false; $('payload').value = '{}'; $('schema').textContent = 'Not checked in this view.'; $('brief').value = ''; $('constraints').value = ''; await refresh(); say('Qwen is planning. You can track progress on the workflow board.'); }
+  try { const result = await api('/api/cloud/create', { brief: $('brief').value, constraints: $('constraints').value, assetNode: $('assetNode').value, textNode: $('textNode').value, split: $('splitMode').checked }); creating = false; selected = result.workflowId; reviewing = null; dirty = false; $('approval').checked = false; $('payload').value = '{}'; $('schema').textContent = 'Not checked in this view.'; $('brief').value = ''; $('constraints').value = ''; await refresh(); say('Qwen is planning. You can track progress on the workflow board.'); }
   finally { $('planButton').disabled = false; $('newProject').disabled = false; $('briefFile').disabled = false; }
 }); });
 $('getSchema').addEventListener('click', () => attempt(async () => { say('Reading the selected worker’s installed contract…'); const result = await api('/api/cloud/schema', { workflowId: selected }); $('schema').textContent = JSON.stringify(result.schema, null, 2); say('Live schema received. Use only its supported settings.'); }));

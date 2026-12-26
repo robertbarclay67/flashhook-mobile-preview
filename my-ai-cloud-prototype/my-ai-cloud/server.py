@@ -111,9 +111,9 @@ class CloudHandler(Handler):
             elif route == 'snapshot':
                 result = cloud.snapshot(owner)
             elif route == 'nodes':
-                result = {'nodes': cloud.nodes()}
+                result = cloud.directory()
             elif route == 'create':
-                result = cloud.create(data.get('brief'), data.get('constraints', ''), data.get('assetNode'), data.get('textNode'))
+                result = cloud.create(data.get('brief'), data.get('constraints', ''), data.get('assetNode'), data.get('textNode'), split=data.get('split') is True)
             elif route == 'schema':
                 result = cloud.schema(data.get('workflowId'))
             elif route == 'prepare':

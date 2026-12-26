@@ -30,6 +30,10 @@ def load_config(path):
             # The alias is an administrator-enrolled ~/.ssh/config profile, never a URL.
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', node.get('sshAlias', '')):
                 raise ValueError('SSH node needs a safe enrolled profile name.')
+            if isinstance(node.get('root'), str) and node['root'].startswith('/'):
+                if caps != ['qwen'] or not all(re.fullmatch(r'(?:/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+', node.get(k, '')) for k in ('root','python')):
+                    raise ValueError('Linux workers require Qwen only and absolute simple paths.')
+                continue
             for key in ('root', 'python'):
                 if not re.fullmatch(r'[A-Za-z]:\\[A-Za-z0-9_ .\\-]+', node.get(key, '')) or '..' in node[key]:
                     raise ValueError('SSH paths must be absolute Windows paths without shell metacharacters or parent traversal.')
@@ -69,12 +73,16 @@ class NodeClient:
                       "\\my-ai-cloud\\worker.py' --node-id '" + node['id'] + "' --capabilities '" +
                       ','.join(node['capabilities']) + "' --state-dir '" + root + "\\worker-state'")
             command = base64.b64encode(script.encode('utf-16le')).decode()
+            remote = ['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', command]
+            if root.startswith('/'):
+                remote = [node['python'], root + '/my-ai-cloud/worker.py', '--node-id', node['id'],
+                          '--capabilities', 'qwen', '--state-dir', root + '/worker-state']
             ssh = str(Path(os.environ.get('WINDIR', r'C:\Windows')) / 'System32' / 'OpenSSH' / 'ssh.exe') if os.name == 'nt' else 'ssh'
             try:
                 completed = subprocess.run([ssh, '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                     '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=8',
-                    node['sshAlias'], 'powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', command],
-                    input=encoded, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=210,
+                    node['sshAlias'], *remote],
+                    input=encoded, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30 if operation == "health" else 210,
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
                 if completed.returncode or len(completed.stdout) > 2 * 1024 * 1024:
                     raise ValueError()

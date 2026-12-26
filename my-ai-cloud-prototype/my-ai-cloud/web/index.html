@@ -43,7 +43,7 @@
               <p class="muted">Re-enter your workspace PIN for each action. A restart signs you out. Save work and check other apps before restarting Windows.</p>
             </div>
           </details>
-          <div class="titleRow"><div><h2>Enrolled AI workers</h2><p class="muted">Read-only checks for the installed engines. No generation is submitted.</p></div><button id="checkNodes" class="secondary">Check workers</button></div>
+          <div class="titleRow"><div><h2>AI Directory</h2><p class="muted">Read-only checks for the installed engines. No generation is submitted.</p></div><button id="checkNodes" class="secondary">Discover approved apps</button></div>
           <div id="nodeList" class="nodes"><p class="muted">Check workers to see current availability and diagnostics.</p></div>
           <p class="muted">Workers are enrolled in the coordinator configuration. This interface cannot add hosts, change credentials or enable cloud fallback.</p>
         </div>
@@ -70,6 +70,9 @@
             <label for="constraints">Locked creative constraints <span class="optional">(optional)</span></label>
             <textarea id="constraints" rows="3" maxlength="500" placeholder="Copper roof, warm colors, no text on the model."></textarea>
             <div class="worker-fields"><div><label for="assetNode">3D asset worker · Shapecast</label><select id="assetNode" required></select></div><div><label for="textNode">Writing worker · Qwen</label><select id="textNode" required></select></div></div>
+            <label><input id="splitMode" type="checkbox"> Split devices · plan and write on the selected Qwen worker</label>
+            <button type="button" id="findPair" class="secondary">Find available pair</button>
+            <p id="pairStatus" role="status" class="muted">No automatic fallback. Review the selected devices before planning.</p>
             <button id="planButton">Create Qwen plan →</button>
           </form>
         </section>
