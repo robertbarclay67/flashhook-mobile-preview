@@ -41,7 +41,7 @@ function showStage(w) {
   let [current, hint] = guide[w.state] || [-1, 'Check the workflow and task status below.'];
   if (w.review?.otherSession) hint = 'The active review belongs to another browser session. No approval is available here.';
   else if (w.resumeRequired) hint = 'Pending request restored. Queue it for fresh validation and session review.';
-  else if (w.tasks.asset.state === 'awaiting_selection') hint = 'Action required: select the reference in Shapecast on the asset worker.';
+  else if (w.tasks.asset.state === 'awaiting_selection') hint = 'Check 3D asset below for reference selection.';
   else if (w.state === 'awaiting_approval' && dirty) hint = 'Request settings changed. Queue a new review before approving.';
   for (const [index, id] of stages.entries()) {
     const step = $(id);
@@ -51,6 +51,104 @@ function showStage(w) {
   }
   $('stageHint').textContent = hint;
 }
+let choiceView=null;
+function updateChoices(w) {
+  const a=w?.tasks.asset, decision=w?.referenceDecision;
+  $('lastCheck').textContent=a?.checkedAt?'Last checked '+formatTime(a.checkedAt):'';
+  if(decision) $('lastCheck').textContent+=' · Reference '+decision.number+' '+decision.status+
+    (decision.status==='unconfirmed'?' · Inspect Shapecast before continuing. Do not resend.':'');
+  const key=a?.state==='awaiting_selection' && a.jobId && !decision ? w.id+'|'+a.jobId : '';
+  if(key && choiceView?.key===key) return;
+  if(!key && !choiceView) return;
+  if($('zoomChoice').open) $('zoomChoice').close();
+  $('zoomCanvas').width=0;
+  $('choices').replaceChildren();
+  $('choicePanel').hidden=!key;
+  $('approveChoice').hidden=true;
+  $('approveChoice').disabled=true;
+  choiceView=null;
+  if(!key)return;
+  const local=!snapshot.demo && snapshot.nodes.some(n=>n.id===a.nodeId && n.transport==='local');
+  $('choiceStatus').textContent=local?'View the images, then choose one to build the mesh.':'Select in Shapecast on the GPU computer.';
+  $('loadChoices').hidden=!local;
+  $('loadChoices').disabled=false;
+  choiceView={key,workflowId:w.id,job:a.jobId};
+}
+function drawReference(canvas,source,limit){
+  const scale=Math.min(1,limit/Math.max(source.width,source.height));
+  canvas.width=Math.max(1,Math.round(source.width*scale));
+  canvas.height=Math.max(1,Math.round(source.height*scale));
+  canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+}
+$('loadChoices').addEventListener('click',async()=>{
+  const view=choiceView;
+  if(!view || view.loading)return;
+  view.loading=true;
+  $('loadChoices').disabled=true;
+  $('choiceStatus').textContent='Checking references against the current job…';
+  try{
+    const reply=await api('/api/cloud/references',{workflowId:view.workflowId,action:'list'});
+    if(choiceView!==view)return;
+    if(reply.jobId!==view.job)throw Error('Job changed. Refresh the project.');
+    const cards=[], picks=[];
+    for(const [index,encoded] of reply.images.entries()){
+      const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+      const bitmap=await createImageBitmap(new Blob([bytes]));
+      if(choiceView!==view){bitmap.close();return;}
+      const canvas=document.createElement('canvas');
+      try{ drawReference(canvas,bitmap,1600); }finally{bitmap.close();}
+      const card=document.createElement('div');
+      const zoom=button('Enlarge '+(index+1),()=>{
+        drawReference($('zoomCanvas'),canvas,1600);
+        $('zoomChoice').showModal();
+      });
+      zoom.className='secondary'; zoom.append(canvas);
+      const pick=button('Choose '+(index+1),()=>{
+        if(choiceView!==view || view.sent)return;
+        view.index=index;
+        picks.forEach((p,i)=>p.setAttribute('aria-pressed',String(i===index)));
+        $('approveChoice').disabled=false;
+        $('approveChoice').textContent='Approve #'+(index+1)+' & continue 3D generation';
+        $('choiceStatus').textContent='Reference '+(index+1)+' selected. Approval continues this job on the GPU computer.';
+      });
+      pick.className='secondary'; pick.setAttribute('aria-pressed','false');
+      picks.push(pick); card.append(zoom); card.append(pick); cards.push(card);
+    }
+    view.ticket=reply.ticket;
+    $('choices').replaceChildren(...cards);
+    $('choiceStatus').textContent='Tap an image to enlarge. Choose one before approving.';
+    $('loadChoices').hidden=true;
+    $('approveChoice').hidden=false;
+    $('approveChoice').textContent='Approve & continue 3D generation';
+  }catch(e){
+    if(view===choiceView){
+      $('choiceStatus').textContent=e.message;
+      view.loading=false; $('loadChoices').disabled=false;
+    }
+  }
+});
+$('approveChoice').addEventListener('click',async()=>{
+  const v=choiceView;
+  if(!v || v.sent || !Number.isInteger(v.index))return;
+  v.sent=true;
+  $('approveChoice').disabled=true;
+  $('choiceStatus').textContent='Sending your choice once…';
+  try{
+    await api('/api/cloud/references',{workflowId:v.workflowId,action:'select',ticket:v.ticket,index:v.index,approved:true});
+    if(v===choiceView)$('choiceStatus').textContent='Accepted. Checking the existing job…';
+  }catch(e){
+    if(v===choiceView){
+      $('choiceStatus').textContent=e.message+' Check existing job record before taking another action.';
+      if(e.message.includes('expired') || e.message.includes('Images changed')){
+        $('choices').replaceChildren(); $('approveChoice').hidden=true;
+        $('loadChoices').hidden=false; $('loadChoices').disabled=false;
+        choiceView={key:v.key,workflowId:v.workflowId,job:v.job};
+      }
+    }
+  }
+  await attempt(refresh);
+});
+
 function render() {
   const w = snapshot.workflows.find(item => item.id === selected);
   $('detail').hidden = !w; $('composer').hidden = !!w;
@@ -65,6 +163,7 @@ function render() {
   lastListKey = listKey;
   }
   updateModel(w);
+  updateChoices(w);
   if (!w) return;
   $('projectTitle').textContent = w.brief.slice(0, 140);
   $('workflowState').textContent = w.state.replaceAll('_', ' ');
@@ -118,12 +217,12 @@ function renderActivity(s) {
   const stamp = t => t ? new Date(t*1000).toLocaleString() : '—';
   const node = id => s.nodes.find(n => n.id === id);
   const notice = $('selectionNotice');
-  const waiting = s.workflows.filter(w=>w.tasks.asset.state==='awaiting_selection');
+  const waiting = s.workflows.filter(w=>w.tasks.asset.state==='awaiting_selection' && !w.referenceDecision);
   if (notice) {
     notice.hidden=!waiting.length;
     notice.textContent=waiting.map(w=>{
       const a=w.tasks.asset;
-      return 'Reference selection needed · '+w.brief.slice(0,52)+' · Open Shapecast on '+(node(a.nodeId)?.label || a.nodeId)+' for job '+(a.jobId || 'ID unavailable')+'. This dashboard cannot select a reference. Do not submit again.';
+      return 'Reference selection needed · '+w.brief.slice(0,52)+ ' · '+(node(a.nodeId)?.label || a.nodeId)+' for job '+(a.jobId || 'ID unavailable')+'. Open this project → 3D asset → View references.';
     }).join(' • ');
   }
   const rows = [];
@@ -219,6 +318,7 @@ async function refresh() {
 // Model attachment is independent of generation and writing; no provider call.
 let modelKey = null, modelSequence = 0, modelViewer = null, modelReady = false;
 function clearModel() {
+  updateChoices(null);
   hideCode();
   clearMaintenance();
   modelSequence++; modelKey = null; modelReady = false;
@@ -749,7 +849,7 @@ $('start').addEventListener('click', () => attempt(async () => {
   $('start').disabled = true; await api('/api/cloud/start', { workflowId: selected, reviewId: w.review.id, approved: true });
   $('approval').checked = false; await refresh(); say('Both tasks approved and queued. Watch each lane for dispatch, progress or a required action.');
 }));
-$('reconcile').addEventListener('click', () => attempt(async () => { await api('/api/cloud/reconcile', { workflowId: selected }); say('Checking the worker’s existing dispatch record. No generation is being resubmitted.'); }));
+$('reconcile').addEventListener('click', () => attempt(async () => { await api('/api/cloud/reconcile', { workflowId: selected }); $('lastCheck').textContent='Checking existing job…'; say('Checking the existing job. No generation is being resubmitted.'); }));
 $('cancel').addEventListener('click', () => attempt(async () => { await api('/api/cloud/cancel', { workflowId: selected }); await refresh(); }));
 attempt(async () => {
   const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' }); if (!response.ok) throw new Error('Cannot initialize a local session.');

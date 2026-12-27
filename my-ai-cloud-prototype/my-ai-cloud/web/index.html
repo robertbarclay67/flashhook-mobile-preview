@@ -18,7 +18,7 @@
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.2.9 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.2.9.1 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -138,7 +138,15 @@
                 <div class="titleRow"><h3>3D asset</h3><span id="assetState" class="badge"></span></div>
                 <p id="assetDestination" class="muted"></p><p id="assetQueue" class="queue-status"></p><p id="assetDiagnostic"></p><p id="assetJob" class="mono"></p><p id="assetTiming" class="muted"></p>
                 <button id="reconcile" class="secondary">Check existing job record</button>
-                <p class="muted">If reference selection is required, approve it in Shapecast on the GPU PC.</p>
+                <p id="lastCheck" class="muted" role="status"></p>
+                <section id="choicePanel" hidden>
+                  <h3>Choose a reference</h3>
+                  <p id="choiceStatus" role="status"></p>
+                  <button id="loadChoices" class="secondary">View references</button>
+                  <div id="choices"></div>
+                  <button id="approveChoice" hidden disabled>Approve &amp; continue 3D generation</button>
+                  <dialog id="zoomChoice"><form method="dialog"><button>Close</button></form><canvas id="zoomCanvas"></canvas></dialog>
+                </section>
               </article>
               <article class="task writing-task">
                 <div class="titleRow"><h3>Writing</h3><span id="writingState" class="badge"></span></div>

@@ -1,6 +1,7 @@
 """My AI Cloud local web coordinator. Inherits the bridge's origin/auth boundary."""
 import argparse
 import telemetry
+from references import References
 import getpass
 import os
 from pathlib import Path
@@ -53,6 +54,7 @@ class CloudServer(BridgeServer):
         self.draining = False
         self.control = None
         self.coordinator = coordinator
+        self.references = References(coordinator)
         self.previews = Previews(coordinator.store)
         self.preview_slot = threading.BoundedSemaphore(2)
         self.print_projects = PrintProjects(self.previews)
@@ -120,6 +122,8 @@ class CloudHandler(Handler):
                 if not self.server.paired:
                     raise Problem(403,'Pairing requires private HTTPS mode.')
                 result = self.server.paired.manage(data)
+            elif route == 'references':
+                result = self.server.references.handle(session,data)
             elif route == 'maintenance':
                 if not self.server.control or not self.server.secure_browser or getattr(cloud,'demo',False):
                     if data.get('action')!='status':raise Problem(403,'Managed launch required.')

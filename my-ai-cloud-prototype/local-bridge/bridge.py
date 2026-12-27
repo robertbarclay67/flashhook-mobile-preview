@@ -259,8 +259,10 @@ class Manager:
         result = self.call('shapecast', '/v1/jobs/' + job_id)
         state = result.get('status')
         allowed = {'pending', 'queued', 'running', 'processing', 'completed', 'succeeded', 'failed', 'cancelled',
-                   'generating_image', 'awaiting_selection'}
-        diagnostic = ('Reference image ready. Review and approve it in Shapecast to begin the 3D mesh.'
+                   'generating_shape', 'generating_texture', 'generating_textures', 'texturing', 'rigging', 'exporting', 'awaiting_views', 'awaiting_rig', 'generating_image', 'awaiting_selection'}
+        diagnostic = ('Building the 3D mesh from the selected reference.'
+                      if state == 'generating_shape' else
+                      'Reference image ready. Select a reference to begin the 3D mesh.'
                       if state == 'awaiting_selection' else
                       'Creating the reference image; the 3D mesh is not complete.'
                       if state == 'generating_image' else

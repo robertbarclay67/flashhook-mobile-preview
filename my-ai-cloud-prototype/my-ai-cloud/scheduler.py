@@ -386,7 +386,7 @@ class Coordinator:
         if not isinstance(result, dict) or not isinstance(result.get('state'), str):
             raise Problem(502, 'Invalid worker status response.')
         status = result['state']
-        allowed = {'submitted', 'pending', 'queued', 'running', 'processing', 'generating_image', 'awaiting_selection',
+        allowed = {'submitted', 'pending', 'queued', 'running', 'processing', 'generating_shape', 'generating_texture', 'generating_textures', 'texturing', 'rigging', 'exporting', 'awaiting_views', 'awaiting_rig', 'generating_image', 'awaiting_selection',
                    'completed', 'succeeded', 'failed', 'cancelled', 'uncertain', 'unknown'}
         if status not in allowed: status = 'unknown'
         with self._gate:
@@ -395,6 +395,7 @@ class Coordinator:
                     return False
                 w.pop('approved', None)
                 task = w['tasks']['asset']
+                task['checkedAt'] = time.time()
                 if result.get('jobId'): task['acceptedBy'] = task['nodeId']
                 task.update(state='completed' if status in SUCCESS else status, jobId=result.get('jobId'),
                             diagnostic=str(result.get('diagnostic', ''))[:500])
@@ -517,7 +518,7 @@ class Coordinator:
             # Polling has its own bounded executor and never shares the engine
             # queue. Rotate by last-poll time so more nodes do not starve one.
             for w in sorted(rows, key=lambda w: self._last_poll.get(w['id'], 0)):
-                if (w.get('dispatchId') and w['tasks']['asset']['state'] not in TERMINAL | {'dispatching', 'uncertain', 'unknown'}
+                if (w.get('dispatchId') and w['tasks']['asset']['state'] not in TERMINAL | {'dispatching', 'uncertain'} and (w['tasks']['asset']['state'] != 'unknown' or w['tasks']['asset'].get('jobId'))
                         and now - self._last_poll.get(w['id'], 0) >= self.poll_interval):
                     self._queue_poll(w['id'], w)
 

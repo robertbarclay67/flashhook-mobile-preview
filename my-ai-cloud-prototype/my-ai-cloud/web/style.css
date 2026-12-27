@@ -109,3 +109,12 @@ footer{padding:12px 0 18px}
 .usageRow span:last-child{text-align:right}
 .liveTask{color:var(--green);margin-top:9px;border-top:1px solid var(--line);padding-top:8px}
 #taskLog{max-height:52vh;overflow:auto;display:grid;gap:8px}
+#choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+#choices button{display:block;width:100%;padding:8px;margin:5px 0;white-space:normal}
+#choices canvas,#zoomCanvas{display:block;width:100%;height:auto;margin-top:6px}
+#choices [aria-pressed=true]{background:var(--green);color:var(--bg);font-weight:700}
+#zoomChoice{width:min(94vw,960px);background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px}
+#zoomChoice::backdrop{background:#000b}
+#zoomChoice form{position:sticky;top:0;text-align:right}
+#choicePanel{border-top:1px solid var(--blue);padding-top:14px;margin-top:14px}
+#approveChoice{width:100%;white-space:normal}
