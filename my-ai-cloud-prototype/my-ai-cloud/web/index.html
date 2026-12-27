@@ -18,16 +18,18 @@
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.2.9.1 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.3.0 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
+    <button id="updateNotice" class="secondary" hidden></button>
     <div class="workspace-toolbar">
       <details id="settingsPanel" class="settings card">
         <summary>⚙ Settings &amp; connections</summary>
         <div class="settings-body">
           <details class="advanced" id="maintPanel">
-            <summary>Remote maintenance</summary>
+            <summary>Updates &amp; remote maintenance</summary>
+            <p id="updatePolicy" class="muted"></p>
             <p id="maintStatus" role="status"></p>
             <button id="maintRefresh" type="button" class="secondary">Refresh status</button>
             <div id="maintTools" hidden>
@@ -35,9 +37,12 @@
               <input type="password" autocomplete="off" id="maintPass" inputmode="numeric" maxlength="4">
               <div class="actions">
                 <button type="button" id="maintCheck">Check for updates</button>
-                <button type="button" id="maintInstall" hidden>Install checked revision</button>
+                <button type="button" id="maintInstall" hidden>Install when idle</button>
+                <button id="maintEnable" type="button">Enable automatic updates</button>
+                <button id="maintPause" type="button" class="secondary">Pause automatic updates</button>
+                <button id="maintCancel" type="button" class="secondary" hidden>Cancel queue &amp; pause</button>
                 <button type="button" id="maintRestart">Restart My AI Cloud</button>
-                <button type="button" id="maintRollback" hidden>Restore previous code</button>
+                <button type="button" id="maintRollback" hidden>Restore previous version when idle</button>
                 <button type="button" id="maintReboot" hidden>Restart Windows</button>
               </div>
               <p class="muted">Re-enter your workspace PIN for each action. A restart signs you out. Save work and check other apps before restarting Windows.</p>

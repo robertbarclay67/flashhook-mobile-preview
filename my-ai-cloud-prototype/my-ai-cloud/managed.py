@@ -25,6 +25,7 @@ def run(home):
         except OSError:
             code=1
         if not ready.exists() and fallback:
+            write(home/'updates.json',dict(auto=False,pending=None))
             state=dict(fallback,message='New release failed startup. Previous code restored.')
             write(home/'current.json',state)
             fallback=None
@@ -51,6 +52,7 @@ def run(home):
                 with_lock.close()
             fallback,state=state,new
         except Exception as exc:
+            write(home/'updates.json',dict(auto=False,pending=None))
             state['message']='Maintenance failed ('+type(exc).__name__+'). Existing version retained.'
             write(home/'current.json',state)
 

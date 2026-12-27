@@ -137,6 +137,7 @@ class CloudHandler(Handler):
                     if node['transport'] == 'local' and not result['demo']:
                         devices[node['id']] = dict(load=telemetry.sample(), age=0, status='Coordinator')
                 result['devices'] = devices
+                if self.server.control:result['updates']=self.server.control.info()
             elif route == 'nodes':
                 result = cloud.directory()
             elif route == 'create':
@@ -352,6 +353,8 @@ def main():
         del phrase
         if args.managed_dir:
             server.control=Control(args.managed_dir,secret)
+            if server.paired:server.paired.release=state['commit']
+            threading.Thread(target=server.control.watch,args=(server,),daemon=True).start()
             del secret
             (args.managed_dir/'ready').write_text('ready')
         print('My AI Cloud prototype · qwen3:4b director · approved Shapecast jobs only.')

@@ -73,7 +73,7 @@ def confirm_ui(origin):
             conn.request('GET','/')
             r=conn.getresponse()
             page=r.read(500000)
-            if r.status==200 and b'v0.2.9.1 preview' in page and b'id="nameDevice"' in page:
+            if r.status==200 and b'v0.3.0 preview' in page and b'id="nameDevice"' in page:
                 print('PRIVATE HTTPS VERIFIED',origin+'/')
                 return
     except Exception:
@@ -92,7 +92,14 @@ def main():
     config=load_config(cfg['config'])
     require(all(n['transport']=='local' for n in config['nodes']),'Remote ledger backup required.')
     require(any('shapecast' in n['capabilities'] for n in config['nodes']),'No local Shapecast worker.')
-    secret=credentials(home)
+    credentials(home)
+    from maintenance import git,write,SHA
+    from managed import run
+    root=Path(__file__).resolve().parents[1]
+    revision=git('rev-parse','HEAD',cwd=root)
+    require(SHA.fullmatch(revision) and not git('status','--porcelain','--untracked-files=no',cwd=root),'Expected clean pinned checkout.')
+    managed_home=home.parent/'ota-management'
+    require(not (managed_home/'current.json').exists(),'Already initialized. Start managed.py with the existing ota-management home.')
     probe()
     print('Running tests in the installed Python environment...')
     tests=subprocess.run([sys.executable,'-B','-m','unittest','discover','-s','tests','-v'],capture_output=True,timeout=300)
@@ -119,14 +126,17 @@ def main():
         for p in home.iterdir():
             if p.name not in ('backups','current.json','coordinator.lock'): mirror(p,dest/p.name)
         print('Verified backup:',dest)
-        clients={n['id']:NodeClient(n,folder/'workers') for n in config['nodes']}
-        cloud=Coordinator(config,clients,Store(folder/'projects.sqlite3'))
-        stack.callback(cloud.close)
-        server=CloudServer(port,secret.pop('pin'),cloud,private_origin=origin)
-        stack.callback(server.server_close)
-        print('v0.2.9.1 RUNNING. Keep this SSH window open.')
+        managed_home.mkdir(exist_ok=True)
+        mirror(home/'access.dpapi',managed_home/'access.dpapi')
+        credentials(managed_home)
+        write(managed_home/'current.json',dict(config=cfg['config'],state=cfg['state'],origin=origin,
+              port=port,package=str(root),commit=revision,allowReboot=False))
+    lock=InstanceLock(managed_home)
+    try:
+        print('Starting supervised update channel. Keep this SSH window open.')
         threading.Thread(target=confirm_ui,args=(origin,),daemon=True).start()
-        server.serve_forever(poll_interval=.25)
+        return run(managed_home)
+    finally:lock.close()
 
 if __name__=='__main__':
     try: main()

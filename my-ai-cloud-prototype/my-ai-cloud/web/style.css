@@ -118,3 +118,4 @@ footer{padding:12px 0 18px}
 #zoomChoice form{position:sticky;top:0;text-align:right}
 #choicePanel{border-top:1px solid var(--blue);padding-top:14px;margin-top:14px}
 #approveChoice{width:100%;white-space:normal}
+#updateNotice{margin-bottom:14px;color:var(--green);border-color:var(--green);white-space:normal;max-width:100%}

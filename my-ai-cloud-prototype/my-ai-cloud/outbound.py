@@ -71,6 +71,7 @@ class Directory:
         self.cloud = cloud
         self.lock = threading.RLock()
         self.code = None
+        self.release = None
         self.workers = {}
         with cloud.store.connection() as db:
             db.execute('CREATE TABLE IF NOT EXISTS device_names (id TEXT PRIMARY KEY, alias TEXT NOT NULL)')
@@ -185,7 +186,7 @@ class Directory:
     def telemetry(self):
         with self.lock:
             now = time.monotonic()
-            return {node: dict(status=c.status(),
+            return {node: dict(status=c.status(),revision=getattr(c,'revision',None),
                                age=int(now-c.sampled) if c.sampled is not None else None,
                                load=c.load if c.sampled is not None and now-c.sampled < 15 else {},
                                picked=c.pending['operation'] if c.pending and c.pending['taken'] else None)
@@ -211,7 +212,14 @@ class Directory:
                 client.load = {k:data[k] for k in ('cpu','memory','gpu')
                                if type(data.get(k)) is int and 0 <= data[k] <= 100}
                 if beat: return dict(received=True)
+                revision=data.get('revision')
+                client.revision=revision if isinstance(revision,str) and re.fullmatch('[a-f0-9]{40}',revision) else None
                 client.ready = data.get('ready') is True
+                if not job and self.release and client.revision and self.release!=client.revision and data.get('follow') is True:
+                    from maintenance import idle
+                    if idle(self.cloud.store):
+                        client.ready=False
+                        return dict(task=None,release=self.release)
                 if job and client.ready and not job['taken']:
                     job['taken'] = True
                     return dict(task={k:job[k] for k in ('id','operation','data')})

@@ -8,7 +8,7 @@ async function api(route, data = {}) {
     headers: { 'Content-Type': 'application/json', 'X-FlashHook-CSRF': csrf }, body: JSON.stringify(data) });
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 401) { clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { if(snapshot?.updates && route==='/api/cloud/snapshot'){location.reload();throw Error('Reloading after session ended.');} clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
     throw new Error(result.error || 'Coordinator request failed.');
   }
   return result;
@@ -252,6 +252,7 @@ function renderActivity(s) {
     const d=s.devices?.[n.id], stale=d?.age>=15;
     const card=add(root,'div','','deviceTile');
     add(card,'strong',n.label);
+    if(d?.revision)add(card,'small','Worker '+d.revision.slice(0,10),'muted');
     add(card,'small',stale?'Last report '+d.age+' s ago · stale':(d?.status || 'No telemetry')+(d?.age!=null?' · '+d.age+' s ago':''),'muted');
     for (const [key,title] of [['cpu','CPU'],['gpu','GPU'],['memory','RAM']]) {
       const value=stale?null:d?.load?.[key], line=add(card,'div','','usageRow');
@@ -286,7 +287,7 @@ async function refresh() {
   if (polling || $('workspace').hidden) return;
   polling = true;
   try {
-    snapshot = await api('/api/cloud/snapshot'); renderActivity(snapshot); $('demo').hidden = !snapshot.demo;
+    snapshot = await api('/api/cloud/snapshot'); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');
@@ -858,6 +859,26 @@ attempt(async () => {
 });
 setInterval(() => attempt(refresh), 2000);
 
+function showUpdates(u){
+  const notice=$('updateNotice');
+  if(!u){notice.hidden=true;return;}
+  const pending=u.pending;
+  const info=pending?(pending.action==='rollback'?'Rollback':'Update '+pending.commit.slice(0,10))+' queued · waiting for idle':
+    u.note || (u.offer?'Update available · '+u.offer.slice(0,10):'');
+  notice.hidden=!info;
+  notice.textContent=info+' · Manage';
+  $('maintEnable').hidden=u.auto || !!pending;
+  $('maintPause').hidden=!u.auto || !!pending;
+  $('maintCancel').hidden=!pending;
+  $('updatePolicy').textContent='Automatic updates '+(u.auto?'on':'off')+' · Checks every 15 min · '+
+    (u.checking?'Checking…':u.checked?'Last checked '+formatTime(u.checked):'Waiting for first check')+' '+info;
+}
+$('updateNotice').addEventListener('click',()=>{
+  $('settingsPanel').open=true;
+  $('maintPanel').open=true;
+  $('maintPanel').scrollIntoView({block:'start'});
+  maintain('status');
+});
 let offeredRelease='', maintenanceBusy=false;
 function clearMaintenance(){
   offeredRelease='';$('maintPass').value='';$('maintTools').hidden=true;
@@ -870,9 +891,13 @@ async function maintain(action){
     body.password=$('maintPass').value;$('maintPass').value='';
     if(!/^[0-9]{4}$/.test(body.password)){message.textContent='Enter your four-digit PIN and try again.';$('maintPass').focus();return;}
     if(action!=='check'){
-      const descriptions={restart:'Restart My AI Cloud and sign out all devices?',
-        install:'Back up and install '+offeredRelease+'? The coordinator will be offline during testing.',
-        rollback:'Switch to the previous code? Your current projects will be kept.',
+      const descriptions={
+        enable:'Trust the managed GitHub release branch to install tested updates automatically when idle? A switch signs everyone out.',
+        pause:'Pause automatic updates and cancel pending maintenance?',
+        cancel:'Cancel queued maintenance and pause automatic updates?',
+        restart:'Restart My AI Cloud and sign out all devices?',
+        install:'When idle, back up and install '+offeredRelease+'? The coordinator will be offline during testing.',
+        rollback:'Restore previous code when idle and pause automatic updates? Current projects will be kept.',
         reboot:'Restart the entire Windows PC now? Check for unsaved work and independent generation jobs first.'};
       if(!window.confirm(descriptions[action]))return;
       body.confirm=action.toUpperCase();
@@ -886,8 +911,14 @@ async function maintain(action){
       hideCode();
   clearMaintenance();
       if(!result.enabled){message.textContent='Managed launch is not enabled on this coordinator.';return;}
+      showUpdates(result);
+      offeredRelease=result.offer||'';
+      $('maintInstall').hidden=!offeredRelease||!!result.pending;
       $('maintTools').hidden=false;$('maintReboot').hidden=!result.reboot;$('maintRollback').hidden=!result.previous;
-      message.textContent='Installed '+result.current.slice(0,12)+' · '+(result.message||'Ready');
+      message.textContent='Installed '+result.current.slice(0,12)+(result.previous?' · Previous '+result.previous.slice(0,12):'')+' · '+(result.message||'Ready');
+    }else if(result.saved||result.queued){
+      showUpdates(result);
+      message.textContent=result.queued?'Queued. Active jobs will finish first.':'Update preference saved.';
     }else if(action==='check'){
       offeredRelease=result.commit;$('maintInstall').hidden=result.current===result.commit;
       message.textContent=result.current===result.commit?'Already current.':'Available revision '+result.commit;
@@ -899,6 +930,6 @@ async function maintain(action){
   finally{maintenanceBusy=false;}
 }
 $('maintPanel').addEventListener('toggle',()=>{if($('maintPanel').open)maintain('status');else clearMaintenance();});
-for(const [id,action] of Object.entries({Refresh:'status',Check:'check',Install:'install',Restart:'restart',Rollback:'rollback',Reboot:'reboot'})){
+for(const [id,action] of Object.entries({Refresh:'status',Enable:'enable',Pause:'pause',Cancel:'cancel',Check:'check',Install:'install',Restart:'restart',Rollback:'rollback',Reboot:'reboot'})){
   $('maint'+id).addEventListener('click',()=>maintain(action));
 }

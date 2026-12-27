@@ -62,7 +62,7 @@ def heartbeat(origin, secret, task_id, done):
             pass  # Monitoring must never retry inference or interfere with results.
 
 
-def share(folder, origin, code, stop, report):
+def share(folder, origin, code, stop, report, follow=None):
     file = folder/'pair.dpapi'
     if not file.exists():
         name = re.sub('[^a-zA-Z0-9_.-]','-',socket.gethostname())[:63]
@@ -83,7 +83,16 @@ def share(folder, origin, code, stop, report):
         try:
             if stop.is_set():
                 break
-            task = post(origin,'poll',secret,ready=ready,**sample())['task']
+            revision=os.environ.get('FLASHHOOK_WORKER_REVISION','')
+            reply=post(origin,'poll',secret,ready=ready,revision=revision,
+                       follow=bool(follow and follow.is_set() and revision),**sample())
+            task=reply['task']
+            if not task and reply.get('release') and follow and follow.is_set() and not stop.is_set():
+                target=reply['release']
+                if re.fullmatch('[a-f0-9]{40}',target):
+                    atomic(folder/'requested.txt',target.encode('ascii'))
+                    report('Switching to release checks…')
+                    return True
             if task:
                 result = None
                 if ready and not stop.is_set():
@@ -120,7 +129,7 @@ def main():
     folder.mkdir(exist_ok=True)
     file = folder/'pair.dpapi'
     app = tk.Tk()
-    app.title('My AI Cloud · Laptop worker')
+    app.title('My AI Cloud · Laptop worker 0.3.0')
     box = ttk.Frame(app,padding=22)
     box.pack(fill='both',expand=True)
     def label(value):
@@ -138,6 +147,22 @@ def main():
     ttk.Label(box,textvariable=status,wraplength=400).pack(anchor='w',pady=10)
     stop = threading.Event()
     events = queue.Queue()
+    follow=threading.Event()
+    enabled=folder/'follow-releases'
+    if os.environ.get('FLASHHOOK_WORKER_REVISION'):
+        def toggle():
+            if option.get():
+                atomic(enabled,b'yes')
+                follow.set()
+            else:
+                enabled.unlink(missing_ok=True)
+                follow.clear()
+        option=tk.BooleanVar(value=enabled.exists())
+        if option.get():follow.set()
+        ttk.Checkbutton(box,text='Auto-update from GitHub after the coordinator updates',
+                        variable=option,command=toggle).pack(anchor='w')
+        if os.environ.get('FLASHHOOK_NOTICE'):label(os.environ['FLASHHOOK_NOTICE'])
+    switching=False
     def reset():
         address.config(state='normal')
         pin.config(state='normal')
@@ -155,7 +180,9 @@ def main():
         pause.config(state='disabled')
     def run(origin,code):
         try:
-            share(folder,origin,code,stop,events.put)
+            if share(folder,origin,code,stop,events.put,follow):
+                events.put('switch-release')
+                return
             events.put('Paused')
         except Problem as e:
             events.put('Pairing refused. Check code or revoke old pairing. HTTP '+str(e.status))
@@ -186,8 +213,13 @@ def main():
             reset()
             status.set('Local pairing removed')
     def tick():
+        nonlocal switching
         while not events.empty():
             value = events.get()
+            if value=='switch-release':
+                switching=True
+                app.destroy()
+                return
             if value is None:
                 reset()
             else:
@@ -200,7 +232,11 @@ def main():
         control.pack(fill='x',pady=3)
     reset()
     tick()
+    if os.environ.get('FLASHHOOK_WORKER_REVISION'):
+        atomic(folder/'worker-ready',b'yes')
+        if file.exists() and os.environ.get('FLASHHOOK_RESUME')=='1':connect()
     app.mainloop()
+    if switching:raise SystemExit(73)
 
 
 if __name__ == '__main__':

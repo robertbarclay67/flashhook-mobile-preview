@@ -106,6 +106,39 @@ def idle(store):
     return True
 
 
+def available(home,current):
+    """Only a forward release on the fixed managed channel is eligible."""
+    target=latest()
+    if target==current:return None
+    cache=home/'channel.git'
+    if not cache.exists():git('init','--bare','-q',str(cache))
+    git('fetch','--no-tags','--filter=blob:none',REPO,REF,cwd=cache)
+    if git('rev-parse','FETCH_HEAD',cwd=cache)!=target:
+        raise Problem(409,'Channel moved during check. Check again.')
+    try:git('merge-base','--is-ancestor',current,target,cwd=cache)
+    except subprocess.CalledProcessError:
+        raise Problem(409,'Release channel is older or unrelated. Keeping this build.') from None
+    return target
+
+
+def quiet(server):
+    import sqlite3
+    from contextlib import closing
+    cloud=server.coordinator
+    if server.writers or getattr(cloud,'_busy',None) or getattr(cloud,'_polling',None) or getattr(cloud,'scheduler_error',None):
+        return False
+    if not idle(cloud.store):return False
+    root=cloud.store.path.resolve().parent/'workers'
+    for n in getattr(cloud,'config',{}).get('nodes',[]):
+        if n['transport']=='outbound':continue
+        if n['transport']!='local' or not (root/('worker-'+n['id']+'.sqlite3')).is_file():return False
+    for file in root.glob('worker-*.sqlite3'):
+        with closing(sqlite3.connect(file.as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
+            if db.execute("SELECT 1 FROM dispatches WHERE state NOT IN ('completed','succeeded','failed','cancelled') LIMIT 1").fetchone():return False
+            if db.execute('SELECT 1 FROM lease WHERE expires>?',(time.time(),)).fetchone():return False
+    return True
+
+
 class Control:
     def __init__(self,home,secret):
         self.home=home
@@ -115,6 +148,65 @@ class Control:
         self.lock=threading.Lock()
         self.action=None
         self.offer=None
+        self.file=home/'updates.json'
+        self.policy=read(self.file) if self.file.exists() else dict(auto=False,pending=None)
+        self.next_check=0
+        self.checked=None
+        self.note=''
+        self.current=read(home/'current.json')['commit'] if (home/'current.json').exists() else None
+        self.checking=False
+
+    def save(self,**changes):
+        policy=dict(self.policy,**changes)
+        write(self.file,policy)
+        self.policy=policy
+
+    def info(self):
+        return dict(auto=self.policy['auto'],pending=self.policy['pending'],offer=self.offer,
+                    note=self.note,checked=self.checked,checking=self.checking,installed=self.current)
+
+    def check(self):
+        with self.lock:
+            if self.checking:return
+            self.checking=True
+        try:
+            target=available(self.home,self.current)
+            with self.lock:
+                self.offer=target
+                self.checked=time.time()
+                self.note=''
+                if target and self.policy['auto'] and not self.policy['pending'] and not self.action:
+                    self.save(pending=dict(action='install',commit=target))
+        except Exception as err:
+            self.note=err.message if isinstance(err,Problem) else 'GitHub check failed. Will retry.'
+        finally:
+            self.next_check=time.monotonic()+900
+            self.checking=False
+
+    def dispatch(self,server,job):
+        with server.activity:
+            if server.draining or not quiet(server):return False
+            write(self.home/'request.json',job)
+            self.save(pending=None)
+            self.action=job['action']
+            server.draining=True
+        threading.Thread(target=server.shutdown,daemon=True).start()
+        return True
+
+    def tick(self,server):
+        with self.lock:
+            if self.action:return
+            pending=self.policy['pending']
+            if pending:
+                self.dispatch(server,pending)
+                return
+        if time.monotonic()>=self.next_check:self.check()
+
+    def watch(self,server):
+        while not server.coordinator.stop.wait(5):
+            try:self.tick(server)
+            except Exception:
+                self.note='Idle check failed. Update held.'
 
     def handle(self,server,data):
         if not self.lock.acquire(False):raise Problem(409,'Maintenance is already in progress.')
@@ -123,8 +215,8 @@ class Control:
             if self.action:raise Problem(409,'Maintenance already requested.')
             state=read(self.home/'current.json')
             if action=='status':
-                return dict(enabled=True,reboot=bool(state.get('allowReboot')),current=state['commit'],previous=state.get('previousCommit'),message=state.get('message',''))
-            if action not in (*ACTIONS,'check'):raise Problem(400,'Unknown maintenance action.')
+                return dict(enabled=True,reboot=bool(state.get('allowReboot')),current=state['commit'],previous=state.get('previousCommit'),message=state.get('message',''),**self.info())
+            if action not in (*ACTIONS,'check','enable','pause','cancel'):raise Problem(400,'Unknown maintenance action.')
             now=time.monotonic()
             self.errors=[t for t in self.errors if now-t<900]
             if len(self.errors)>=5:raise Problem(429,'Maintenance locked. Wait 15 minutes.')
@@ -134,22 +226,27 @@ class Control:
                 raise Problem(403,'Incorrect PIN. Please try again.')
             self.errors.clear()
             if action=='check':
-                self.offer=None
-                self.offer=latest()
-                return dict(commit=self.offer,current=state['commit'])
+                self.offer=available(self.home,state['commit'])
+                self.checked=time.time()
+                self.note=''
+                return dict(commit=self.offer or state['commit'],current=state['commit'])
             if data.get('confirm')!=action.upper():raise Problem(400,'Confirm the selected action.')
+            if action in ('pause','cancel','enable'):
+                if action=='enable' and self.policy['pending']:raise Problem(409,'A switch is queued.')
+                self.save(auto=action=='enable',pending=None)
+                self.next_check=0
+                return dict(saved=True,**self.info())
+            if self.policy['pending']:raise Problem(409,'Cancel queued maintenance first.')
             if action=='reboot' and not state.get('allowReboot'):raise Problem(403,'Windows reboot is disabled on this host.')
             if action=='rollback' and not state.get('previous'):raise Problem(409,'No previous managed version.')
             if action=='install' and (not self.offer or self.offer==state['commit'] or data.get('commit')!=self.offer):
                 raise Problem(409,'Check for a new revision first.')
-            with server.activity:
-                if server.writers or not idle(server.coordinator.store):
-                    raise Problem(409,'Finish active work and resolve reservations before maintenance.')
-                write(self.home/'request.json',dict(action=action,commit=self.offer if action=='install' else None))
-                self.action=action
-                server.draining=True
-            threading.Thread(target=server.shutdown,daemon=True).start()
-            return dict(accepted=True)
+            job=dict(action=action,commit=self.offer if action=='install' else None)
+            if action in ('install','rollback'):
+                self.save(pending=job,auto=False if action=='rollback' else self.policy['auto'])
+            if self.dispatch(server,job):return dict(accepted=True)
+            if action in ('install','rollback'):return dict(queued=True,**self.info())
+            raise Problem(409,'Finish active work and resolve reservations before maintenance.')
         finally:
             self.lock.release()
 
@@ -174,25 +271,37 @@ def backup(home,state):
     for name,key in [('state','state'),('config.json','config'),('package','package')]:
         mirror(Path(state[key]),folder/name)
     mirror(home/'current.json',folder/'current.json')
+    for name in ('access.dpapi','updates.json'):
+        if (home/name).is_file():mirror(home/name,folder/name)
     return folder
 
 
-def stage(home,target,current):
+def stage(home,target,current,worker=False):
     if not SHA.fullmatch(target) or not SHA.fullmatch(current) or target==current:raise ValueError('Invalid revision.')
     dest=home/'releases'/(target+'-'+secrets.token_hex(4))
     dest.mkdir(parents=True)
     git('init','-q',cwd=dest)
-    git('fetch','--no-tags',REPO,REF,cwd=dest)
+    git('fetch','--no-tags','--filter=blob:none',REPO,REF,cwd=dest)
     if git('rev-parse','FETCH_HEAD',cwd=dest)!=target:raise ValueError('Release branch changed.')
     git('merge-base','--is-ancestor',current,target,cwd=dest)
+    git('remote','add','origin',REPO,cwd=dest)
+    git('config','remote.origin.promisor','true',cwd=dest)
+    git('config','remote.origin.partialclonefilter','blob:none',cwd=dest)
     git('restore','--source='+target,'--worktree','--','my-ai-cloud-prototype',cwd=dest)
     package=dest/'my-ai-cloud-prototype'
     app=package/'my-ai-cloud'
     if not (app/'maintenance.py').is_file():raise ValueError('Unsupported release.')
-    for cmd in ([sys.executable,'-m','unittest','discover','-s','tests','-v'],['node','--check','web/app.js']):
+    if not (app/'worker_launcher.py').is_file():raise ValueError('Release lacks managed worker support.')
+    if worker:
+        commands=[[sys.executable,'-E','-s','-m','unittest','discover','-s','tests','-p','test_outbound.py','-v'],
+                  [sys.executable,'-E','-s','-c','import laptop, tkinter']]
+    else:
+        commands=[[sys.executable,'-m','unittest','discover','-s','tests','-v'],['node','--check','web/app.js']]
+    for cmd in commands:
         result=subprocess.run(cmd,cwd=app,timeout=300,capture_output=True,check=True)
-        if cmd[0]==sys.executable and (b'OK' not in result.stderr or b'skipped=' in result.stderr or b'Ran 0 tests' in result.stderr):
+        if 'unittest' in cmd and (b'OK' not in result.stderr or b'skipped=' in result.stderr or b'Ran 0 tests' in result.stderr):
             raise ValueError('Incomplete tests.')
+    if latest()!=target:raise ValueError('Release moved during tests.')
     return str(package)
 
 

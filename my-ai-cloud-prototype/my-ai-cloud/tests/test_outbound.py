@@ -174,3 +174,14 @@ class OutboundTests(unittest.TestCase):
         with patch('outbound.socket.gethostname',return_value='Damien'):
             spec=self.server.paired.display(dict(id='local',label='This PC · Qwen and Shapecast',transport='local'))
             self.assertEqual(spec['label'],'DAMIEN')
+
+    def test_update_requires_opt_in_and_idle(self):
+        self.pair()
+        self.server.paired.release='b'*40
+        self.assertNotIn('release',self.agent('poll',ready=True,revision='a'*40))
+        self.store.reserve_gpu('damien','boat','awaiting_selection')
+        self.assertNotIn('release',self.agent('poll',ready=True,revision='a'*40,follow=True))
+        self.store.release_gpu('boat')
+        result=self.agent('poll',ready=True,revision='a'*40,follow=True)
+        self.assertEqual(result,dict(task=None,release='b'*40))
+        self.assertFalse(self.server.paired.workers[self.nid].ready)

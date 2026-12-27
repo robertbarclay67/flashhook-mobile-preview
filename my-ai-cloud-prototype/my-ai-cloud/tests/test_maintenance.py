@@ -80,7 +80,7 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse(self.server.draining)
 
     def test_check_and_install(self):
-        with patch('maintenance.latest',return_value='b'*40):self.call('check')
+        with patch('maintenance.available',return_value='b'*40):self.call('check')
         with self.assertRaises(Problem):self.call('install',commit='c'*40)
         self.assertTrue(self.call('install',commit='b'*40)['accepted'])
         self.assertEqual(read(self.home/'request.json')['commit'],'b'*40)
@@ -105,3 +105,60 @@ class MaintenanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):switch(self.home,self.state,dict(action='install',commit='b'*40))
         self.assertEqual(read(self.home/'current.json'),self.state)
         with self.assertRaises(ValueError):stage(self.home,'../x','a'*40)
+
+    def test_automatic_persists_until_idle(self):
+        self.call('enable')
+        with patch('maintenance.available',return_value='b'*40):
+            self.control.tick(self.server)
+        self.assertEqual(self.call('status')['pending']['commit'],'b'*40)
+        self.control=Control(self.home,dict(salt='00'*32,verifier=derive(self.password,bytes(32)).hex()))
+        for state in ('awaiting_selection','generating_shape','uncertain','unknown','queued'):
+            self.store.change('fixture',lambda w:w['tasks']['asset'].update(state=state))
+            self.control.tick(self.server)
+            self.assertFalse(self.server.draining)
+        self.store.change('fixture',lambda w:w['tasks']['asset'].update(state='completed'))
+        self.store.reserve_gpu('gpu','fixture','running')
+        self.control.tick(self.server)
+        self.assertFalse(self.server.draining)
+        self.store.release_gpu('fixture')
+        self.control.tick(self.server)
+        self.assertTrue(self.server.draining)
+        self.assertEqual(read(self.home/'request.json')['commit'],'b'*40)
+
+    def test_queued_rollback_cancels_auto(self):
+        write(self.home/'current.json',dict(self.state,previous='old',previousCommit='c'*40))
+        self.call('enable')
+        self.server.writers=1
+        self.assertTrue(self.call('rollback')['queued'])
+        self.assertFalse(self.call('status')['auto'])
+        self.call('cancel')
+        self.assertIsNone(self.call('status')['pending'])
+        self.assertFalse(self.server.draining)
+
+    def test_notify_only_and_ledger_hold(self):
+        from worker import Worker
+        with patch('maintenance.available',return_value='c'*40):
+            self.control.tick(self.server)
+        self.assertIsNone(self.call('status')['pending'])
+        w=Worker(self.store.path.parent/'workers','gpu',['shapecast'])
+        with w.connect() as db:
+            db.execute("INSERT INTO dispatches VALUES ('one','ticket','uncertain',NULL,'hash',0)")
+        self.assertTrue(self.call('install',commit='c'*40)['queued'])
+        self.assertFalse(self.server.draining)
+
+    def test_start_failure_pauses_and_restores(self):
+        import managed
+        write(self.home/'current.json',dict(self.state,origin='https://demo.test.ts.net',port=47844))
+        attempts=[]
+        def launch(cmd,cwd):
+            attempts.append(cwd)
+            if len(attempts)==1:
+                (self.home/'ready').touch()
+                write(self.home/'request.json',dict(action='install',commit='b'*40))
+                return SimpleNamespace(returncode=73)
+            return SimpleNamespace(returncode=1 if len(attempts)==2 else 0)
+        with patch('managed.subprocess.run',side_effect=launch),patch('maintenance.stage',return_value='new'):
+            self.assertEqual(managed.run(self.home),0)
+        self.assertEqual(attempts[0],attempts[2])
+        self.assertFalse(read(self.home/'updates.json')['auto'])
+        self.assertEqual(read(self.home/'current.json')['commit'],self.state['commit'])
