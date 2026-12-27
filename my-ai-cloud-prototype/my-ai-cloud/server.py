@@ -1,5 +1,6 @@
 """My AI Cloud local web coordinator. Inherits the bridge's origin/auth boundary."""
 import argparse
+import telemetry
 import getpass
 import os
 from pathlib import Path
@@ -127,6 +128,11 @@ class CloudHandler(Handler):
                     result=self.server.control.handle(self.server,data)
             elif route == 'snapshot':
                 result = cloud.snapshot(owner)
+                devices = self.server.paired.telemetry() if self.server.paired else {}
+                for node in result['nodes']:
+                    if node['transport'] == 'local' and not result['demo']:
+                        devices[node['id']] = dict(load=telemetry.sample(), age=0, status='Coordinator')
+                result['devices'] = devices
             elif route == 'nodes':
                 result = cloud.directory()
             elif route == 'create':

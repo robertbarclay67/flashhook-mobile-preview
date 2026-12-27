@@ -20,6 +20,7 @@ class PullClient:
         self.digest = digest
         self.last = None
         self.load = {}
+        self.sampled = None
         self.ready = False
         self.pending = None
 
@@ -181,6 +182,15 @@ class Directory:
             self.attach(node,name,digest)
             return dict(id=node, token=secret)
 
+    def telemetry(self):
+        with self.lock:
+            now = time.monotonic()
+            return {node: dict(status=c.status(),
+                               age=int(now-c.sampled) if c.sampled is not None else None,
+                               load=c.load if c.sampled is not None and now-c.sampled < 15 else {},
+                               picked=c.pending['operation'] if c.pending and c.pending['taken'] else None)
+                    for node,c in self.workers.items()}
+
     def request(self, data, auth):
         if data.get('version') != VERSION:
             raise Problem(400, 'Unsupported worker version.')
@@ -192,10 +202,15 @@ class Directory:
                     not hmac.compare_digest(client.digest, hashlib.sha256(auth[7:].encode()).hexdigest())):
                 raise Problem(403, 'Worker pairing rejected.')
             job = client.pending
-            if data.get('action') == 'poll':
+            if data.get('action') in ('poll','telemetry'):
+                beat = data['action'] == 'telemetry'
+                if beat and (not job or not job['taken'] or job['id'] != data.get('task') or job['done'].is_set()):
+                    raise Problem(409, 'No matching active request.')
+                client.sampled = time.monotonic()
                 client.last = time.monotonic()
-                client.load = {k:data[k] for k in ('cpu','memory')
+                client.load = {k:data[k] for k in ('cpu','memory','gpu')
                                if type(data.get(k)) is int and 0 <= data[k] <= 100}
+                if beat: return dict(received=True)
                 client.ready = data.get('ready') is True
                 if job and client.ready and not job['taken']:
                     job['taken'] = True

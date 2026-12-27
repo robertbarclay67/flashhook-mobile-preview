@@ -95,6 +95,13 @@ test('frontend plans, reviews, runs both lanes, and joins a synthetic project', 
     assert.match(element('writingOutput').textContent, /evening tide/);
     assert.match(element('joinedText').textContent, /job_1/);
     assert.equal(element('workflowState').textContent, 'completed');
+    assert.equal(element('taskLog').children.length,3);
+    assert.match(element('taskLog').historyKey,/Result received/);
+    assert.match(element('taskLog').historyKey,/Job ID received/);
+    vm.runInContext("const pendingView=JSON.parse(JSON.stringify(snapshot));pendingView.workflows[0].tasks.asset.state='awaiting_selection';renderActivity(pendingView)",context);
+    assert.match(element('selectionNotice').textContent,/job_1/);
+    vm.runInContext('renderActivity(snapshot)',context);
+    assert.equal(element('selectionNotice').hidden,true);
     assert.equal(element('stageResult')['aria-current'], 'step');
     assert.equal(element('exportResult').disabled,false);
     element('exportResult').fire('click');

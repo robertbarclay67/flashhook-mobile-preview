@@ -73,7 +73,7 @@ def confirm_ui(origin):
             conn.request('GET','/')
             r=conn.getresponse()
             page=r.read(500000)
-            if r.status==200 and b'v0.2.8.2 preview' in page and b'id="nameDevice"' in page:
+            if r.status==200 and b'v0.2.9 preview' in page and b'id="nameDevice"' in page:
                 print('PRIVATE HTTPS VERIFIED',origin+'/')
                 return
     except Exception:
@@ -124,7 +124,7 @@ def main():
         stack.callback(cloud.close)
         server=CloudServer(port,secret.pop('pin'),cloud,private_origin=origin)
         stack.callback(server.server_close)
-        print('v0.2.8.2 RUNNING. Keep this SSH window open.')
+        print('v0.2.9 RUNNING. Keep this SSH window open.')
         threading.Thread(target=confirm_ui,args=(origin,),daemon=True).start()
         server.serve_forever(poll_interval=.25)
 

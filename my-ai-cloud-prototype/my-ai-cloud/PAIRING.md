@@ -1,4 +1,4 @@
-# My AI Cloud 0.2.8 preview
+# My AI Cloud 0.2.9 preview
 
 ## Coordinator on the existing Windows owner account
 
@@ -16,7 +16,7 @@ Enter a session PIN twice privately in the interactive window. This preview does
 
 Extract the entire archive. Use Python 3.11+ with Tk, Tailscale and Ollama running with qwen3:4b. Double-click Start-Qwen-Worker.cmd. Verify the private address against the phone. No administrator rights, SSH server, remote shell or inbound Ollama access are needed.
 
-On the phone unlock the private site. Open Settings & connections → Pair a Qwen laptop → Get pairing code. Enter the temporary code on the laptop and choose Pair and share Qwen. It expires after five minutes or six failed attempts. Only share with a trusted coordinator. The laptop sends its name, Qwen readiness, CPU and memory percentages and results. The coordinator can send planning and writing prompts. Pairing is saved with Windows user protection under %LOCALAPPDATA%\FlashHookQwen. Resume sharing manually after reopening. Pause allows current work to finish. Revoke in Settings before forgetting locally.
+On the phone unlock the private site. Open Settings & connections → Pair a Qwen laptop → Get pairing code. Enter the temporary code on the laptop and choose Pair and share Qwen. It expires after five minutes or six failed attempts. Only share with a trusted coordinator. The laptop sends its name, Qwen readiness, CPU, GPU and memory percentages and results. The coordinator can send planning and writing prompts. Pairing is saved with Windows user protection under %LOCALAPPDATA%\FlashHookQwen. Resume sharing manually after reopening. Pause allows current work to finish. Revoke in Settings before forgetting locally.
 
 ## Phone test
 

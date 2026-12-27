@@ -51,25 +51,15 @@ def process(worker, task):
                               protocol=PROTOCOL,operation=op))['result']
 
 
-def windows_load():
-    """Coarse host totals only. Unavailable metrics do not block inference."""
-    if os.name != 'nt':
-        return {}
-    import ctypes as c
-    k = c.windll.kernel32
-    totals = {}
-    mem = (c.c_ulonglong * 8)()
-    mem[0] = c.sizeof(mem)
-    if k.GlobalMemoryStatusEx(c.byref(mem)):
-        totals['memory'] = mem[0] >> 32
-    idle, kernel, user = (c.c_ulonglong() for _ in range(3))
-    if k.GetSystemTimes(c.byref(idle), c.byref(kernel), c.byref(user)):
-        now = (idle.value, kernel.value + user.value)
-        old = getattr(windows_load, 'previous', now)
-        windows_load.previous = now
-        if now[1] > old[1]:
-            totals['cpu'] = round(100 * (1 - (now[0]-old[0])/(now[1]-old[1])))
-    return totals
+from telemetry import sample
+
+
+def heartbeat(origin, secret, task_id, done):
+    while not done.wait(3):
+        try:
+            post(origin, 'telemetry', secret, task=task_id, **sample())
+        except Exception:
+            pass  # Monitoring must never retry inference or interfere with results.
 
 
 def share(folder, origin, code, stop, report):
@@ -93,15 +83,19 @@ def share(folder, origin, code, stop, report):
         try:
             if stop.is_set():
                 break
-            task = post(origin,'poll',secret,ready=ready,**windows_load())['task']
+            task = post(origin,'poll',secret,ready=ready,**sample())['task']
             if task:
                 result = None
                 if ready and not stop.is_set():
                     report('Running Qwen on this laptop…')
+                    done = threading.Event()
+                    threading.Thread(target=heartbeat, args=(origin, secret, task['id'], done), daemon=True).start()
                     try:
                         result = process(worker,task)
                     except Exception:
                         report('Local inference failed.')
+                    finally:
+                        done.set()
                 try:
                     post(origin,'finish',secret,task=task['id'],result=result)
                 except ValueError:
@@ -139,7 +133,7 @@ def main():
     label('One-time pairing code from Settings → AI Directory')
     pin = ttk.Entry(box,show='*')
     pin.pack(fill='x')
-    label('Share Qwen for planning and writing, device name, CPU and memory usage. Close the window to stop sharing. Pause lets current work finish.')
+    label('Share Qwen for planning and writing, device name, CPU, GPU and memory usage. Close the window to stop sharing. Pause lets current work finish.')
     status = tk.StringVar(value='Ready to pair')
     ttk.Label(box,textvariable=status,wraplength=400).pack(anchor='w',pady=10)
     stop = threading.Event()

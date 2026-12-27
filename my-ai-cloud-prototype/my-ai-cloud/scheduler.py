@@ -78,8 +78,11 @@ class Coordinator:
             row = dict(id=nid, label=spec['label'], transport=spec['transport'],
                        declaredCapabilities=spec['capabilities'], capabilities={}, available=False)
             with self._gate:
-                if nid in self._busy or any(r['nodeId'] == nid for r in self.store.reservations()):
-                    return dict(row, diagnostic='Busy or reserved')
+                slot = next((r for r in self.store.reservations() if r['nodeId'] == nid), None)
+                if slot:
+                    return dict(row, diagnostic='GPU reserved · '+slot['phase'].replace('_',' ')+' · See Live activity')
+                if nid in self._busy:
+                    return dict(row, diagnostic='Handling a request · Discovery paused')
             lock = self.node_locks[nid]
             if not lock.acquire(blocking=False):
                 return dict(row, diagnostic='Adapter in use')
@@ -163,9 +166,11 @@ class Coordinator:
     def _plan(self, wid):
         w = self.store.get(wid)
         try:
+            self.store.change(wid, lambda row: row.update(planningTiming=dict(started=time.time())))
             plan = validate_plan(self.call(w.get('planner',self.config['director']), 'plan', brief=w['brief'], constraints=w['constraints']))
             def finish(current):
                 if current['state'] == 'planning':
+                    current['planningTiming'].update(finished=time.time(), returnedBy=w.get('planner',self.config['director']))
                     current.update(plan=plan, state='awaiting_review')
                     for task in current['tasks'].values(): task['state'] = 'awaiting_review'
             self.store.change(wid, finish)
@@ -349,7 +354,7 @@ class Coordinator:
             result = self.call(w['tasks']['writing']['nodeId'], 'write', instruction=instruction)
             output = text(result.get('text'), 20000, 'Qwen result')
             def finish(current):
-                current['tasks']['writing'].update(state='completed', finished=time.time(), output=output)
+                current['tasks']['writing'].update(state='completed', finished=time.time(), returnedBy=w['tasks']['writing']['nodeId'], output=output)
                 self._join(current)
             self.store.change(wid, finish)
         except WorkerRefusal as e:
@@ -390,6 +395,7 @@ class Coordinator:
                     return False
                 w.pop('approved', None)
                 task = w['tasks']['asset']
+                if result.get('jobId'): task['acceptedBy'] = task['nodeId']
                 task.update(state='completed' if status in SUCCESS else status, jobId=result.get('jobId'),
                             diagnostic=str(result.get('diagnostic', ''))[:500])
                 if status in SUCCESS | {'failed', 'cancelled'}: task['finished'] = time.time()
@@ -406,6 +412,9 @@ class Coordinator:
             def update(w):
                 if w['state'] in ('cancelled', 'completed') or (task_id and w['tasks'][task_id]['state'] in TERMINAL): return False
                 w.update(state='needs_attention', diagnostic=diagnostic)
+                if task_id is None and w.get('planningTiming') and not w.get('plan'):
+                    w['planningTiming'].update(finished=time.time(), failed=True)
+                if task_id == 'writing': w['tasks'][task_id]['finished'] = time.time()
                 if task_id: w['tasks'][task_id].update(state=state, diagnostic=diagnostic)
                 if task_id == 'asset': w.pop('approved', None)
                 return True

@@ -108,11 +108,86 @@ function render() {
   $('joined').hidden = !w.result; $('exportResult').disabled = !resultText(w, snapshot.nodes, snapshot.demo);
   $('joinedText').textContent = w.result ? 'Both tasks completed for project ' + w.id + '. Asset job: ' + w.result.asset.jobId : '';
 }
+function renderActivity(s) {
+  const root = $('deviceGrid'), log = $('taskLog');
+  if (!root || !log) return;
+  const add = (parent, tag, text, cls='') => {
+    const el = document.createElement(tag);
+    el.className = cls; el.textContent = text; parent.append(el); return el;
+  };
+  const stamp = t => t ? new Date(t*1000).toLocaleString() : '—';
+  const node = id => s.nodes.find(n => n.id === id);
+  const notice = $('selectionNotice');
+  const waiting = s.workflows.filter(w=>w.tasks.asset.state==='awaiting_selection');
+  if (notice) {
+    notice.hidden=!waiting.length;
+    notice.textContent=waiting.map(w=>{
+      const a=w.tasks.asset;
+      return 'Reference selection needed · '+w.brief.slice(0,52)+' · Open Shapecast on '+(node(a.nodeId)?.label || a.nodeId)+' for job '+(a.jobId || 'ID unavailable')+'. This dashboard cannot select a reference. Do not submit again.';
+    }).join(' • ');
+  }
+  const rows = [];
+  for (const w of s.workflows) {
+    const plan = w.planningTiming || {};
+    const slot = s.reservations?.find(r=>r.workflowId===w.id);
+    function record(name, op, id, task, state, reserved=false) {
+      const d = s.devices?.[id];
+      const confirmed = task.returnedBy || task.acceptedBy;
+      const terminal = ['completed','cancelled','failed','interrupted','rejected','needs_attention'].includes(state);
+      const proof = task.returnedBy ? 'Result received' : task.acceptedBy || task.jobId ? 'Job ID received' :
+        !terminal && d?.picked===op && task.started ? 'Worker picked up' : 'Assigned';
+      const label = node(confirmed || id)?.label || id || 'Unknown device';
+      rows.push({id, title:name+' · '+label, task, brief:w.brief.slice(0,70),
+        detail:state.replaceAll('_',' ')+' · '+proof+(reserved?' · GPU reserved':''),
+        live:!terminal && !task.finished, time:task.finished || task.started || w.created});
+    }
+    if (w.plan || plan.started || w.state==='planning')
+      record('Qwen planning','plan',w.planner,plan,w.plan?'completed':plan.failed?'failed':w.state);
+    const a=w.tasks.asset, t=w.tasks.writing;
+    if (a.started || a.jobId || slot || a.state==='queued')
+      record('Shapecast','asset',a.nodeId,a,a.state,!!slot);
+    if (t.started || t.queuedAt) record('Qwen writing','write',t.nodeId,t,t.state);
+  }
+  root.replaceChildren();
+  for (const n of s.nodes) {
+    const d=s.devices?.[n.id], stale=d?.age>=15;
+    const card=add(root,'div','','deviceTile');
+    add(card,'strong',n.label);
+    add(card,'small',stale?'Last report '+d.age+' s ago · stale':(d?.status || 'No telemetry')+(d?.age!=null?' · '+d.age+' s ago':''),'muted');
+    for (const [key,title] of [['cpu','CPU'],['gpu','GPU'],['memory','RAM']]) {
+      const value=stale?null:d?.load?.[key], line=add(card,'div','','usageRow');
+      add(line,'span',title);
+      if (Number.isInteger(value)) {
+        const bar=add(line,'progress',''); bar.max=100; bar.value=value;
+        bar.setAttribute('aria-label',n.label+' '+title); add(line,'span',value+'%');
+      } else add(line,'small','Unavailable','muted');
+    }
+    const active=rows.filter(r=>r.id===n.id && r.live);
+    if (!active.length) add(card,'small','No active project tasks','muted');
+    for (const r of active) {
+      add(card,'div',r.title.split(' · ')[0]+' · '+r.detail,'liveTask');
+      add(card,'small',r.brief+' · Start '+stamp(r.task.started));
+    }
+  }
+  $('activityStamp').textContent='Updated '+new Date().toLocaleTimeString();
+  const history=rows.sort((a,b)=>b.time-a.time);
+  const key=JSON.stringify(history.map(r=>[r.title,r.brief,r.detail,r.task.started,r.task.finished]));
+  if (key===log.historyKey) return;
+  log.historyKey=key; log.replaceChildren();
+  for (const r of history) {
+    const entry=add(log,'div','','logEntry');
+    add(entry,'strong',r.title); add(entry,'div',r.brief,'muted');
+    add(entry,'div',r.detail);
+    add(entry,'small','Start '+stamp(r.task.started)+' · Finish '+stamp(r.task.finished));
+  }
+  if (!history.length) add(log,'p','No task history yet.');
+}
+
 async function refresh() {
   if (polling || $('workspace').hidden) return;
   polling = true;
   try {
-    snapshot = await api('/api/cloud/snapshot'); $('demo').hidden = !snapshot.demo;
+    snapshot = await api('/api/cloud/snapshot'); renderActivity(snapshot); $('demo').hidden = !snapshot.demo;
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');
@@ -136,6 +211,9 @@ async function refresh() {
     if (!creating && !selected && snapshot.workflows.length) { selected = snapshot.workflows[0].id; $('payload').value = JSON.stringify(snapshot.workflows[0].requestSettings || {}, null, 2); }
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
+  } catch (error) {
+    if ($('activityStamp')) $('activityStamp').textContent='Disconnected · readings paused';
+    throw error;
   } finally { polling = false; }
 }
 // Model attachment is independent of generation and writing; no provider call.

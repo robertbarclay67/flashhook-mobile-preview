@@ -105,6 +105,13 @@ class OutboundTests(unittest.TestCase):
             job=fixtures.wait_for(lambda:self.agent('poll',ready=True)['task'],bool)
             self.assertEqual(job['operation'],op)
             self.assertIsNone(self.agent('poll',ready=True)['task'])
+            self.agent('telemetry',409,task='wrong')
+            self.agent('telemetry',task=job['id'],cpu=42,memory=101,gpu=0)
+            info=self.ui('snapshot')['devices'][self.nid]
+            self.assertEqual(info['load'],dict(cpu=42,gpu=0))
+            self.assertEqual(info['picked'],op)
+            self.server.paired.workers[self.nid].sampled-=20
+            self.assertEqual(self.ui('snapshot')['devices'][self.nid]['load'],{})
             result=process(worker,job)
             self.agent('finish',task=job['id'],result=result)
             self.agent('finish',409,task=job['id'],result=result)
@@ -124,9 +131,19 @@ class OutboundTests(unittest.TestCase):
         self.ui('reconcile',workflowId=wid)
         w=fixtures.wait_for(read,lambda w:w['state']=='completed')
         self.assertEqual(w['planner'],self.nid)
+        for record in (w['planningTiming'],w['tasks']['writing']):
+            self.assertEqual(record['returnedBy'],self.nid)
+            self.assertGreaterEqual(record['finished'],record['started'])
+        self.assertEqual(w['tasks']['asset']['acceptedBy'],'damien')
+
         self.assertEqual(self.engine.posts,1)
         self.assertTrue(self.engine.write_seen.is_set() and self.engine.submit_seen.is_set())
         self.assertNotIn(self.token,str(self.ui('snapshot')))
+
+    def test_gpu_engines(self):
+        from telemetry import busiest
+        self.assertEqual(busiest([('pid_1_luid_a',30),('pid_2_luid_a',25),('pid_1_luid_b',40)]),55)
+        self.assertIsNone(busiest([]))
 
     def test_friendly_names(self):
         self.pair()

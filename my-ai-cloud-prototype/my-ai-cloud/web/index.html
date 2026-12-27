@@ -18,7 +18,7 @@
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.2.8.2 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.2.9 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -66,6 +66,16 @@
       </details>
       <button id="lock" class="secondary lock">Lock workspace</button>
     </div>
+    <div class="warning" id="selectionNotice" role="status" hidden></div>
+    <details class="card activity" open>
+      <summary>Live activity · <span id="activityStamp">Connecting…</span></summary>
+      <div id="deviceGrid"></div>
+      <small class="muted">Whole device usage · GPU shows the busiest Windows engine.</small>
+      <details><summary>Task history</summary>
+        <p class="muted">Coordinator start and finish in your local time, including queue and polling delays. A dash means no time recorded.</p>
+        <div id="taskLog"></div>
+      </details>
+    </details>
     <div class="workspace-grid">
       <aside class="card sidebar">
         <div class="titleRow"><h2>Projects</h2><button id="newProject" class="new-project" type="button">+ New</button></div>

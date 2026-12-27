@@ -98,3 +98,14 @@ footer{padding:12px 0 18px}
 #workerPanel,#nameDevice,.settings-body,.node{min-width:0;max-width:100%;overflow-wrap:anywhere}
 #workerPanel button{margin-top:8px}
 .environment{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.activity{margin-bottom:18px;overflow-wrap:anywhere}
+.activity summary{cursor:pointer;font-weight:650;color:var(--blue)}
+#activityStamp{font-size:13px;color:var(--muted);font-weight:400}
+#deviceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin:12px 0 6px}
+.deviceTile,.logEntry{padding:12px;background:var(--sub);border-radius:10px;border:1px solid var(--line)}
+.activity small{display:block;margin-bottom:6px}
+.usageRow{display:grid;grid-template-columns:42px 1fr 46px;align-items:center;gap:10px;font-size:13px;font-variant-numeric:tabular-nums}
+.usageRow progress{width:100%;height:9px;accent-color:var(--blue)}
+.usageRow span:last-child{text-align:right}
+.liveTask{color:var(--green);margin-top:9px;border-top:1px solid var(--line);padding-top:8px}
+#taskLog{max-height:52vh;overflow:auto;display:grid;gap:8px}
