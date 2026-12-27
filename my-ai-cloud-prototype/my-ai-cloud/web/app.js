@@ -51,6 +51,68 @@ function showStage(w) {
   }
   $('stageHint').textContent = hint;
 }
+let recoveryView=null;
+function updateRecovery(w) {
+  const asset=w?.tasks.asset, retry=!!w?.retrySource;
+  const key=asset?.state==='failed' && asset.jobId && w.tasks.writing.state==='completed' && !snapshot.demo
+    ? w.id+'|'+asset.jobId : '';
+  if(key!==(recoveryView?.key||'')){
+    recoveryView=key?{key,wid:w.id,job:asset.jobId}:null;
+    $('retryPanel').hidden=!key;
+    $('retryControls').hidden=true;
+    $('retryImage').width=0;
+    $('inspectFailure').disabled=false;
+    $('retryStatus').textContent='Check whether the failed job has a reusable selected reference.';
+  }
+  $('retryHistory').textContent=(w?.assetAttempts||[]).map(a=>'Previous job '+a.jobId+' · out of VRAM'+
+    (a.peakMiB?' · peak '+gib(a.peakMiB):'')).join(' • ');
+  $('retryHistory').hidden=!w?.assetAttempts?.length;
+  $('prepareSettings').hidden=retry;
+  $('cancel').textContent=retry?'Cancel image retry':'Cancel before dispatch';
+  $('queueHint').textContent=retry?'Reuses the verified reference and completed writing. A new Shapecast job requires fresh approval.':
+    'The prompt includes your locked constraints. Review is available after a GPU slot is reserved.';
+  $('approvalLabel').textContent=retry?'I approve one new Shapecast job from this saved image. Keep my completed writing.':
+    'I approve this exact Shapecast request and the Qwen writing task alongside it.';
+  $('start').textContent=retry?'Approve image retry':'Approve and run both tasks';
+  $('memoryRecord').textContent=asset?.peakMiB!=null?'GPU memory at start '+gib(asset.startUsedMiB)+' · sampled peak '+gib(asset.peakMiB)+' across this device':'';
+}
+function gib(value){return (value/1024).toFixed(2)+' GiB';}
+$('inspectFailure').addEventListener('click',async()=>{
+  const view=recoveryView;
+  if(!view)return;
+  $('inspectFailure').disabled=true;
+  $('retryControls').hidden=true;
+  $('retryStatus').textContent='Checking the failed job, selected image and installed API…';
+  try{
+    const r=await api('/api/cloud/recover-image',{action:'inspect',workflowId:view.wid});
+    if(view!==recoveryView || view.job!==r.failedJob)return;
+    const bytes=Uint8Array.from(atob(r.image),c=>c.charCodeAt(0));
+    const bitmap=await createImageBitmap(new Blob([bytes]));
+    try{if(view!==recoveryView)return;drawReference($('retryImage'),bitmap,1200);}
+    finally{bitmap.close();}
+    view.ticket=r.ticket;
+    $('retryStatus').textContent='Confirmed out of VRAM · Selected reference '+r.reference.file+' · Verify the image below.';
+    $('retryControls').hidden=false;
+    $('queueRetry').disabled=false;
+  }catch(e){if(view===recoveryView)$('retryStatus').textContent=e.message;}
+  finally{if(view===recoveryView)$('inspectFailure').disabled=false;}
+});
+$('queueRetry').addEventListener('click',async()=>{
+  const view=recoveryView;
+  if(!view?.ticket||view.sending)return;
+  view.sending=true;
+  $('queueRetry').disabled=true;
+  $('inspectFailure').disabled=true;
+  try{
+    await api('/api/cloud/recover-image',{workflowId:view.wid,action:'queue',mode:$('retryMode').value,ticket:view.ticket});
+    if(view===recoveryView){$('payload').value='{}';dirty=false;$('approval').checked=false;}
+    await refresh();
+    say('Image retry queued for review. No generation submitted.');
+  }catch(e){
+    if(view===recoveryView){view.sending=false;$('inspectFailure').disabled=false;$('retryStatus').textContent=e.message;}
+  }
+});
+
 let choiceView=null;
 function updateChoices(w) {
   const a=w?.tasks.asset, decision=w?.referenceDecision;
@@ -164,6 +226,7 @@ function render() {
   }
   updateModel(w);
   updateChoices(w);
+  updateRecovery(w);
   if (!w) return;
   $('projectTitle').textContent = w.brief.slice(0, 140);
   $('workflowState').textContent = w.state.replaceAll('_', ' ');
@@ -200,7 +263,7 @@ function render() {
   if (review) {
     if (reviewing !== review.id) { reviewing = review.id; dirty = false; $('approval').checked = false; }
     $('reviewPayload').textContent = JSON.stringify(review.payload, null, 2);
-    $('reviewDestination').textContent = 'Worker ' + (snapshot.nodes.find(n=>n.id===w.tasks.asset.nodeId)?.label || w.tasks.asset.nodeId) + ' · POST /v1/jobs · schema ' + review.schemaHash.slice(0, 12) + ' · expires ' + formatTime(review.expires);
+    $('reviewDestination').textContent = 'Worker ' + (snapshot.nodes.find(n=>n.id===w.tasks.asset.nodeId)?.label || w.tasks.asset.nodeId) + (w.retrySource?' · POST /v1/jobs/from-image · schema ':' · POST /v1/jobs · schema ') + review.schemaHash.slice(0, 12) + ' · expires ' + formatTime(review.expires);
   }
   $('start').disabled = !review || dirty || !$('approval').checked || review.expires <= Date.now() / 1000;
   showStage(w);
@@ -243,7 +306,8 @@ function renderActivity(s) {
     if (w.plan || plan.started || w.state==='planning')
       record('Qwen planning','plan',w.planner,plan,w.plan?'completed':plan.failed?'failed':w.state);
     const a=w.tasks.asset, t=w.tasks.writing;
-    if (a.started || a.jobId || slot || a.state==='queued')
+    for(const old of w.assetAttempts||[])record('Shapecast · previous attempt','asset',old.nodeId,old,old.state);
+    if (a.started || a.jobId || slot || a.state==='queued' || a.state==='waiting_for_worker')
       record('Shapecast','asset',a.nodeId,a,a.state,!!slot);
     if (t.started || t.queuedAt) record('Qwen writing','write',t.nodeId,t,t.state);
   }
@@ -261,6 +325,13 @@ function renderActivity(s) {
         const bar=add(line,'progress',''); bar.max=100; bar.value=value;
         bar.setAttribute('aria-label',n.label+' '+title); add(line,'span',value+'%');
       } else add(line,'small','Unavailable','muted');
+    }
+    if(d?.vram){
+      const m=d.vram;
+      if(m.totalMiB && Date.now()/1000-m.at<20){
+        add(card,'div','VRAM · '+gib(m.freeMiB)+' free of '+gib(m.totalMiB));
+        add(card,'small',gib(m.usedMiB)+' used · '+m.source+(m.ollamaMiB?' · Ollama '+gib(m.ollamaMiB):''),'muted');
+      }else add(card,'small','VRAM reading unavailable · GPU scheduling paused','muted');
     }
     const active=rows.filter(r=>r.id===n.id && r.live);
     if (!active.length) add(card,'small','No active project tasks','muted');
@@ -320,6 +391,7 @@ async function refresh() {
 let modelKey = null, modelSequence = 0, modelViewer = null, modelReady = false;
 function clearModel() {
   updateChoices(null);
+  updateRecovery(null);
   hideCode();
   clearMaintenance();
   modelSequence++; modelKey = null; modelReady = false;
@@ -848,7 +920,7 @@ $('approval').addEventListener('change', render);
 $('start').addEventListener('click', () => attempt(async () => {
   const w = snapshot.workflows.find(item => item.id === selected); if (!w?.review || w.review.otherSession || w.review.expires <= Date.now() / 1000 || dirty || !$('approval').checked) return;
   $('start').disabled = true; await api('/api/cloud/start', { workflowId: selected, reviewId: w.review.id, approved: true });
-  $('approval').checked = false; await refresh(); say('Both tasks approved and queued. Watch each lane for dispatch, progress or a required action.');
+  $('approval').checked = false; await refresh(); say(w.retrySource?'Image retry approved. Writing preserved.':'Both tasks approved and queued. Watch each lane for dispatch, progress or a required action.');
 }));
 $('reconcile').addEventListener('click', () => attempt(async () => { await api('/api/cloud/reconcile', { workflowId: selected }); $('lastCheck').textContent='Checking existing job…'; say('Checking the existing job. No generation is being resubmitted.'); }));
 $('cancel').addEventListener('click', () => attempt(async () => { await api('/api/cloud/cancel', { workflowId: selected }); await refresh(); }));

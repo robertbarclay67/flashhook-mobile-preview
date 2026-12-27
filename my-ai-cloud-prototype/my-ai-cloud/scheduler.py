@@ -5,7 +5,7 @@ import secrets
 import threading
 import time
 
-from common import Problem, WorkerRefusal, text, validate_plan
+from common import LocalTransport, Problem, WorkerRefusal, text, validate_plan
 
 TERMINAL = {'completed', 'failed', 'cancelled'}
 SUCCESS = {'completed', 'succeeded'}
@@ -40,7 +40,7 @@ class Coordinator:
                 if w.get('dispatchId') and asset['state'] not in TERMINAL:
                     asset.update(state='reconciling', diagnostic='Recovering the existing worker record; never resubmitting.')
                     w['state'] = 'needs_attention'
-                elif w['state'] not in TERMINAL and w.get('plan'):
+                elif not w.get('dispatchId') and w['state'] not in TERMINAL and w.get('plan'):
                     if pending or review:
                         w['prepareRequest'] = {'id': secrets.token_hex(16), 'payload': w.get('requestSettings', pending.get('payload', {}) if pending else {}),
                             'owner': None, 'queuedAt': pending['queuedAt'] if pending else w.get('queueOrigin', w['created']),
@@ -58,6 +58,12 @@ class Coordinator:
             if w.get('dispatchId') and w['tasks']['asset']['state'] not in TERMINAL:
                 if not store.reserve_gpu(w['tasks']['asset']['nodeId'], w['id'], 'reconciling'):
                     self.scheduler_error = 'Conflicting persisted GPU ownership. Resolve the state before dispatch.'
+        self.resources={}
+        for spec in config['nodes']:
+            worker=getattr(clients.get(spec['id']),'worker',None)
+            if spec.get('transport')=='local' and 'shapecast' in spec['capabilities'] and isinstance(getattr(worker,'transport',None),LocalTransport):
+                from vram import Monitor
+                self.resources[spec['id']]=worker.resources=Monitor(self,spec['id'])
         self.monitor = threading.Thread(target=self._monitor, daemon=True)
         self.monitor.start(); self.wake.set()
 
@@ -184,6 +190,7 @@ class Coordinator:
             def enqueue(w):
                 if w.get('dispatchId') or w['state'] not in ('awaiting_review', 'awaiting_approval', 'queued_for_capacity'):
                     raise Problem(409, 'This workflow cannot be prepared in its current state.')
+                if w.get('retrySource') and payload:raise Problem(400,'Image retry uses the reviewed profile.')
                 old_request = w.get('prepareRequest', {})
                 queued_at = (old_request['queuedAt'] if old_request.get('requiresSession') and old_request.get('payload') == payload else time.time())
                 w.pop('review', None); w.pop('approved', None)
@@ -212,9 +219,19 @@ class Coordinator:
             if not capacity['available']:
                 self._wait(wid, request_id, 'Worker is busy or has an unresolved job. No request has been submitted.')
                 return
+            if node in self.resources:
+                info=self.resources[node].check(w['tasks']['asset'].get('profile','standard'))
+                if not info['allowed']:
+                    self._wait(wid,request_id,info['reason'])
+                    return
             payload = copy.deepcopy(request['payload'])
-            payload['prompt'] = w['plan']['assetPrompt'] + ('\nLocked constraints: ' + w['constraints'] if w['constraints'] else '')
-            review = self.call(node, 'prepare', payload=payload)
+            if w.get('retrySource'):
+                from image_retry import payload as image_payload
+                payload=image_payload(w['retrySource'],w['retryMode'])
+                review=self.call(node,'prepare',payload=payload,fromImage=True)
+            else:
+                payload['prompt'] = w['plan']['assetPrompt'] + ('\nLocked constraints: ' + w['constraints'] if w['constraints'] else '')
+                review = self.call(node, 'prepare', payload=payload)
             if not isinstance(review, dict) or review.get('payload') != payload or not isinstance(review.get('ticket'), dict):
                 raise Problem(502, 'Worker did not return the exact reviewed payload.')
             expiry = min(time.time() + 290, review['ticket']['expires'])
@@ -280,9 +297,9 @@ class Coordinator:
                 if not self.store.owns_gpu(w['tasks']['asset']['nodeId'], wid):
                     raise Problem(409, 'GPU reservation was lost. Prepare a fresh review.')
                 writer = w['tasks']['writing']['nodeId']
-                if writer.startswith('pull-') and writer not in self.clients:
+                if not w.get('retrySource') and writer.startswith('pull-') and writer not in self.clients:
                     raise Problem(409,'Paired worker is missing.')
-                if hasattr(self.clients.get(writer), 'hub'):
+                if not w.get('retrySource') and hasattr(self.clients.get(writer), 'hub'):
                     if not self.clients[writer].call('health')['capabilities']['qwen']['ready']:
                         raise Problem(409,'Reconnect the paired Qwen worker before approval.')
                 w['approved'] = review; w.pop('review')
@@ -315,7 +332,7 @@ class Coordinator:
         try:
             approval = w['approved']
             result = self.call(w['tasks']['asset']['nodeId'], 'submit', dispatchId=w['dispatchId'],
-                ticket=approval['ticket'], payload=approval['payload'], approved=True)
+                ticket=approval['ticket'], payload=approval['payload'], approved=True, **({'fromImage':True} if w.get('retrySource') else {}))
             self._asset_result(wid, result)
         except WorkerRefusal as e:
             # Only worker/2, authenticated, explicit notSubmitted refusals select
@@ -325,7 +342,7 @@ class Coordinator:
                     current.pop('dispatchId', None)
                     if e.code == 'busy' and current.get('approved', {}).get('expires', 0) > time.time():
                         current['tasks']['asset'].update(state='busy', nextCheck=time.time() + self.retry_delay,
-                            diagnostic='Worker confirmed busy before submission. Approved work is still queued.')
+                            diagnostic=e.message if e.message.startswith(('Waiting for ','Ollama is using')) else 'Worker confirmed busy before submission. Approved work is still queued.')
                         current['state'] = 'queued'
                     else:
                         self._review_again(current, 'Worker rejected the request before submission. Prepare a new review.')
@@ -396,6 +413,11 @@ class Coordinator:
                 w.pop('approved', None)
                 task = w['tasks']['asset']
                 task['checkedAt'] = time.time()
+                if result.get('errorCode')=='out_of_vram':task['errorCode']='out_of_vram'
+                if result.get('memory') and task['nodeId'] in self.resources:
+                    m=result['memory']
+                    task.update(totalMiB=m['totalMiB'],startFreeMiB=m['freeMiB'],startUsedMiB=m['usedMiB'],
+                                peakMiB=m['usedMiB'],profile=task.get('profile','standard'))
                 if result.get('jobId'): task['acceptedBy'] = task['nodeId']
                 task.update(state='completed' if status in SUCCESS else status, jobId=result.get('jobId'),
                             diagnostic=str(result.get('diagnostic', ''))[:500])
@@ -456,6 +478,18 @@ class Coordinator:
             def cancel(w):
                 if w.get('dispatchId'): raise Problem(409, 'A potentially submitted job cannot be cancelled here. Inspect it in Shapecast.')
                 w.pop('review', None); w.pop('approved', None); w.pop('prepareRequest', None)
+                if w.get('retrySource') and w.get('assetAttempts'):
+                    old=w['assetAttempts'].pop()
+                    w['dispatchId']=old.pop('dispatchId')
+                    w['requestSettings']=old.pop('settings',{})
+                    if 'referenceDecision' in old:w['referenceDecision']=old.pop('referenceDecision')
+                    if not w['assetAttempts']:
+                        w.pop('retrySource',None)
+                        w.pop('retryMode',None)
+                    w['tasks']['asset']=old
+                    w['state']='needs_attention'
+                    w['diagnostic']='Image retry cancelled before submission. Previous job and writing retained.'
+                    return
                 w['state'] = 'cancelled'; w['tasks']['asset']['state'] = 'cancelled'
                 if w['tasks']['writing']['state'] != 'running': w['tasks']['writing']['state'] = 'cancelled'
             self.store.change(wid, cancel); self.store.release_gpu(wid)
@@ -512,9 +546,13 @@ class Coordinator:
             for w in sorted(rows, key=lambda w: (w['tasks']['writing'].get('queuedAt', w['created']), w['id'])):
                 task = w['tasks']['writing']
                 if w['state'] != 'cancelled' and task['state'] == 'queued' and task.get('nextCheck', 0) <= now:
+                    if task['nodeId'] in self.resources and any(r['nodeId']==task['nodeId'] for r in self.store.reservations()):continue
                     self._launch(task['nodeId'], self._write, w['id'])
             for w in sorted(rows, key=lambda w: (w['created'], w['id'])):
-                if w['state'] == 'planning': self._launch(w.get('planner',self.config['director']), self._plan, w['id'])
+                if w['state'] == 'planning':
+                    planner=w.get('planner',self.config['director'])
+                    if planner in self.resources and any(r['nodeId']==planner for r in self.store.reservations()):continue
+                    self._launch(planner, self._plan, w['id'])
             # Polling has its own bounded executor and never shares the engine
             # queue. Rotate by last-poll time so more nodes do not starve one.
             for w in sorted(rows, key=lambda w: self._last_poll.get(w['id'], 0)):

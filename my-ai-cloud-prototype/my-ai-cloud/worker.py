@@ -30,6 +30,7 @@ class Worker:
         self.node_id = node_id
         self.capabilities = set(capabilities)
         self.transport = transport or LocalTransport()
+        self.resources = None
         self.token_loader = token_loader or self.installed_token
         with self.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS dispatches (id TEXT PRIMARY KEY, ticket TEXT UNIQUE NOT NULL, state TEXT NOT NULL, job TEXT, hash TEXT, updated REAL NOT NULL)')
@@ -148,14 +149,19 @@ class Worker:
             return {'text': ollama(self.transport, 'Complete this project writing task. Return the usable text; do not claim a 3D asset is finished.\n' + instruction)}
         manager = self.manager()
         if op == 'prepare':
-            schema, digest, _ = manager.schema()
+            schema, digest, doc = manager.schema()
             if manager.token in canonical(schema):
                 raise Problem(502, 'Installed schema contains credential material and cannot be displayed.')
             payload = req.get('payload')
             if payload is None:
                 return {'schema': schema, 'schemaHash': digest}
             try:
-                validate(schema, payload)
+                if req.get('fromImage') is True:
+                    import image_retry
+                    image_retry.checked(self,manager,doc,payload)
+                    digest=fingerprint(['from-image',digest])
+                else:
+                    validate(schema, payload)
             except Invalid:
                 raise Problem(400, 'Request does not satisfy the installed Shapecast schema. Check the required fields and values.') from None
             if manager.token in canonical(payload):
@@ -177,13 +183,23 @@ class Worker:
                 raise WorkerRefusal('Approval payload, worker identity or credentials changed. Review again.', 'review_required')
             if type(ticket['expires']) is not int or ticket['expires'] < time.time():
                 raise WorkerRefusal('Worker approval expired. Review again.', 'review_required')
-            schema, digest, _ = manager.schema()
+            schema, digest, doc = manager.schema()
+            image=req.get('fromImage') is True
+            if image:digest=fingerprint(['from-image',digest])
             if digest != ticket['schemaHash']:
                 raise WorkerRefusal('Installed schema changed. Review again.', 'review_required')
             try:
-                validate(schema, payload)
+                if image:
+                    import image_retry
+                    raw=image_retry.checked(self,manager,doc,payload)
+                else:
+                    validate(schema, payload)
             except Invalid:
                 raise WorkerRefusal('Payload no longer satisfies the installed schema.', 'review_required') from None
+            if self.resources:
+                profile='image-geometry' if image and payload['fields']['geometry_only'] else 'image-standard' if image else 'standard'
+                info=self.resources.check(profile,True)
+                if not info['allowed']:raise WorkerRefusal(info['reason'],'busy')
             with self.connect() as db:
                 db.execute('BEGIN IMMEDIATE')
                 if ticket['expires'] < time.time():
@@ -199,14 +215,14 @@ class Worker:
                            (dispatch_id, ticket['nonce'], 'uncertain', None, fingerprint(payload), time.time()))
             # Persist uncertainty first: a process/network failure must never retry this POST.
             try:
-                reply = manager.call('shapecast', '/v1/jobs', payload, timeout=30)
+                reply = image_retry.submit(manager.token,payload,raw) if image else manager.call('shapecast', '/v1/jobs', payload, timeout=30)
                 job_id = reply.get('job_id', reply.get('id'))
                 import re
                 if not isinstance(job_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', job_id) or manager.token in job_id:
                     raise Problem(502, 'Shapecast accepted the request without a supported job ID. Inspect it directly.')
                 with self.connect() as db:
                     db.execute("UPDATE dispatches SET state='submitted', job=?, updated=? WHERE id=?", (job_id, time.time(), dispatch_id))
-                return {'state': 'submitted', 'jobId': job_id}
+                return {'state':'submitted','jobId':job_id,**(dict(memory=info) if self.resources else {})}
             except Exception:
                 # Return only local diagnostic text; no upstream response or credentials.
                 return {'state': 'uncertain', 'jobId': None, 'diagnostic': 'Submission could not be confirmed. Inspect Shapecast; no retry was made.'}
@@ -226,7 +242,7 @@ class Worker:
             with self.connect() as db:
                 db.execute("UPDATE dispatches SET state=?, updated=? WHERE id=? AND state NOT IN ('completed','succeeded','failed','cancelled')", (result['status'], time.time(), dispatch_id))
                 current = db.execute('SELECT state FROM dispatches WHERE id=?', (dispatch_id,)).fetchone()['state']
-            return {'state': current, 'jobId': record['job'], 'diagnostic': result['diagnostic']}
+            return {'state': current, 'jobId': record['job'], 'diagnostic': result['diagnostic'], 'errorCode':result.get('errorCode')}
         raise Problem(400, 'Unsupported operation.')
 
 

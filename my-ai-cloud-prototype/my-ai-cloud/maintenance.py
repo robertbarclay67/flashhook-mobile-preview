@@ -101,7 +101,12 @@ def idle(store):
         if db.execute('SELECT 1 FROM gpu_reservations LIMIT 1').fetchone():return False
         for row in db.execute('SELECT data FROM workflows'):
             w=json.loads(row[0])
-            if w.get('state') not in ('completed','failed','cancelled','awaiting_review'):return False
+            if w.get('state')=='needs_attention':
+                asset=w['tasks'].get('asset',{})
+                if not (w.get('dispatchId') and asset.get('jobId') and asset.get('state')=='failed'
+                        and asset.get('finished') and w['tasks'].get('writing',{}).get('state')=='completed'
+                        and not w.get('review') and not w.get('approved')):return False
+            elif w.get('state') not in ('completed','failed','cancelled','awaiting_review'):return False
             if w.get('prepareRequest') or any(t.get('state') not in ('completed','failed','cancelled','awaiting_review','waiting_for_plan') for t in w['tasks'].values()):return False
     return True
 

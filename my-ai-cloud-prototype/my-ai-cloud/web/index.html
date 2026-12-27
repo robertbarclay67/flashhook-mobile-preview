@@ -18,7 +18,7 @@
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.3.0 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.3.1 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -118,10 +118,22 @@
             </ol>
             <p id="stageHint" class="stage-hint"></p>
           </section>
+          <section class="card" id="retryPanel" hidden>
+            <h2>Recover the 3D asset</h2>
+            <p id="retryStatus" role="status"></p>
+            <button id="inspectFailure" class="secondary">Check saved reference</button>
+            <div id="retryControls" hidden>
+              <canvas id="retryImage" aria-label="Previously selected Shapecast reference"></canvas>
+              <label for="retryMode">New mesh from this image</label>
+              <select id="retryMode"><option value="geometry">Geometry only · skip textures</option><option value="standard">Standard detail with textures</option></select>
+              <p class="muted">15,000 target triangles · no rig. Both modes rebuild the mesh and may still exceed GPU memory. Your writing stays unchanged.</p>
+              <button id="queueRetry">Queue image retry for review</button>
+            </div>
+          </section>
           <section class="card" id="preparePanel" hidden>
             <h2>Queue the asset request</h2>
-            <p class="muted">The prompt includes your locked constraints. Review is available after a GPU slot is reserved.</p>
-            <details class="advanced"><summary>Advanced request settings</summary>
+            <p id="queueHint" class="muted">The prompt includes your locked constraints. Review is available after a GPU slot is reserved.</p>
+            <details id="prepareSettings" class="advanced"><summary>Advanced request settings</summary>
               <p class="muted">Leave the JSON as {} for provider defaults. Use only settings supported by the installed schema.</p>
               <button id="getSchema" class="secondary">Read live schema</button>
               <details><summary>Installed request schema</summary><pre id="schema">Not checked in this view.</pre></details>
@@ -132,7 +144,7 @@
           <section class="card review-card" id="reviewPanel" hidden>
             <h2>Review the exact request</h2><p class="muted">GPU slot reserved. Check what will be sent to Shapecast before proceeding.</p>
             <p id="reviewDestination" class="mono"></p><pre id="reviewPayload"></pre>
-            <label class="check"><input id="approval" type="checkbox"><span>I approve this exact Shapecast request and the Qwen writing task alongside it.</span></label>
+            <label class="check"><input id="approval" type="checkbox"><span id="approvalLabel">I approve this exact Shapecast request and the Qwen writing task alongside it.</span></label>
             <button id="start" disabled>Approve and run both tasks</button>
             <p class="muted">Approval expires in five minutes and is bound to this session. A restart requires fresh approval. Uncertain submissions are never retried automatically.</p>
           </section>
@@ -142,6 +154,8 @@
               <article class="task asset-task">
                 <div class="titleRow"><h3>3D asset</h3><span id="assetState" class="badge"></span></div>
                 <p id="assetDestination" class="muted"></p><p id="assetQueue" class="queue-status"></p><p id="assetDiagnostic"></p><p id="assetJob" class="mono"></p><p id="assetTiming" class="muted"></p>
+                <p id="memoryRecord" class="muted"></p>
+                <p id="retryHistory" class="mono" hidden></p>
                 <button id="reconcile" class="secondary">Check existing job record</button>
                 <p id="lastCheck" class="muted" role="status"></p>
                 <section id="choicePanel" hidden>

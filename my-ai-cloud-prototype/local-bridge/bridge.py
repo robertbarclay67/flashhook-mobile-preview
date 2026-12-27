@@ -260,14 +260,16 @@ class Manager:
         state = result.get('status')
         allowed = {'pending', 'queued', 'running', 'processing', 'completed', 'succeeded', 'failed', 'cancelled',
                    'generating_shape', 'generating_texture', 'generating_textures', 'texturing', 'rigging', 'exporting', 'awaiting_views', 'awaiting_rig', 'generating_image', 'awaiting_selection'}
-        diagnostic = ('Building the 3D mesh from the selected reference.'
+        oom = state=='failed' and result.get('error_code')=='out_of_vram'
+        diagnostic = ('GPU ran out of VRAM. Review the selected image before a new attempt.' if oom else
+                      'Building the 3D mesh from the selected reference.'
                       if state == 'generating_shape' else
                       'Reference image ready. Select a reference to begin the 3D mesh.'
                       if state == 'awaiting_selection' else
                       'Creating the reference image; the 3D mesh is not complete.'
                       if state == 'generating_image' else
                       'Only recognized status is shown. Open Shapecast for outputs and detailed errors.')
-        return {'jobId': job_id, 'status': state if isinstance(state, str) and state in allowed else 'unknown',
+        return {'jobId': job_id, 'errorCode':'out_of_vram' if oom else None, 'status': state if isinstance(state, str) and state in allowed else 'unknown',
                 'diagnostic': diagnostic}
 
 

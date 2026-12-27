@@ -119,3 +119,6 @@ footer{padding:12px 0 18px}
 #choicePanel{border-top:1px solid var(--blue);padding-top:14px;margin-top:14px}
 #approveChoice{width:100%;white-space:normal}
 #updateNotice{margin-bottom:14px;color:var(--green);border-color:var(--green);white-space:normal;max-width:100%}
+#retryImage{display:block;max-width:100%;width:420px;height:auto;margin:16px auto;border-radius:12px}
+#retryStatus,#retryHistory{overflow-wrap:anywhere}
+#retryControls select,#queueRetry{width:100%;white-space:normal}

@@ -73,7 +73,7 @@ def confirm_ui(origin):
             conn.request('GET','/')
             r=conn.getresponse()
             page=r.read(500000)
-            if r.status==200 and b'v0.3.0 preview' in page and b'id="nameDevice"' in page:
+            if r.status==200 and b'v0.3.1 preview' in page and b'id="nameDevice"' in page:
                 print('PRIVATE HTTPS VERIFIED',origin+'/')
                 return
     except Exception:

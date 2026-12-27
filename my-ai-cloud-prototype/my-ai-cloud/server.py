@@ -122,6 +122,11 @@ class CloudHandler(Handler):
                 if not self.server.paired:
                     raise Problem(403,'Pairing requires private HTTPS mode.')
                 result = self.server.paired.manage(data)
+            elif route == 'recover-image':
+                from image_retry import recovery
+                if not self.server.preview_slot.acquire(False):raise Problem(409,'Another preview is loading.')
+                try:result=recovery(cloud,data,session,owner)
+                finally:self.server.preview_slot.release()
             elif route == 'references':
                 result = self.server.references.handle(session,data)
             elif route == 'maintenance':
@@ -136,6 +141,8 @@ class CloudHandler(Handler):
                 for node in result['nodes']:
                     if node['transport'] == 'local' and not result['demo']:
                         devices[node['id']] = dict(load=telemetry.sample(), age=0, status='Coordinator')
+                for nid,monitor in cloud.resources.items():
+                    devices[nid]['vram']=monitor.current
                 result['devices'] = devices
                 if self.server.control:result['updates']=self.server.control.info()
             elif route == 'nodes':
