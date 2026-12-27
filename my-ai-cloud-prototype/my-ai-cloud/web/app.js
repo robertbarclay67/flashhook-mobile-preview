@@ -201,7 +201,7 @@ $('approveChoice').addEventListener('click',async()=>{
   }catch(e){
     if(v===choiceView){
       $('choiceStatus').textContent=e.message+' Check existing job record before taking another action.';
-      if(e.message.includes('expired') || e.message.includes('Images changed')){
+      if(e.message.includes('Priority hold') || e.message.includes('expired') || e.message.includes('Images changed')){
         $('choices').replaceChildren(); $('approveChoice').hidden=true;
         $('loadChoices').hidden=false; $('loadChoices').disabled=false;
         choiceView={key:v.key,workflowId:v.workflowId,job:v.job};
@@ -270,6 +270,27 @@ function render() {
   $('joined').hidden = !w.result; $('exportResult').disabled = !resultText(w, snapshot.nodes, snapshot.demo);
   $('joinedText').textContent = w.result ? 'Both tasks completed for project ' + w.id + '. Asset job: ' + w.result.asset.jobId : '';
 }
+let prioritySaving=false;
+function showPriority(s){
+  const host=s.nodes.find(n=>s.priority?.[n.id]);
+  $('priorityPanel').hidden=!host;
+  if(!host)return;
+  $('priorityTitle').textContent='Shapecast priority · '+host.label;
+  if(!prioritySaving)$('priorityEnabled').checked=s.priority[host.id].enabled;
+}
+$('priorityEnabled').addEventListener('change',async()=>{
+  const host=snapshot?.nodes.find(n=>snapshot.priority?.[n.id]);
+  if(!host||prioritySaving)return;
+  const input=$('priorityEnabled');
+  prioritySaving=true;input.disabled=true;
+  try{
+    const r=await api('/api/cloud/priority',{node:host.id,enabled:input.checked});
+    snapshot.priority[host.id].enabled=r.enabled;
+    $('priorityResult').textContent=r.enabled?'Saved · Priority activates when a Shapecast request queues.':'Saved · Normal GPU reservation checks still apply.';
+    await refresh();
+  }catch(e){$('priorityResult').textContent=e.message;}
+  finally{prioritySaving=false;input.disabled=false;showPriority(snapshot);}
+});
 function renderActivity(s) {
   const root = $('deviceGrid'), log = $('taskLog');
   if (!root || !log) return;
@@ -316,6 +337,11 @@ function renderActivity(s) {
     const d=s.devices?.[n.id], stale=d?.age>=15;
     const card=add(root,'div','','deviceTile');
     add(card,'strong',n.label);
+    const p=s.priority?.[n.id];
+    if(p?.enabled){
+      add(card,'div',p.draining?'Letting current work finish':p.active?'Shapecast priority active':'Shapecast priority · standby','liveTask');
+      if(p.waiting)add(card,'small',p.waiting+' local Qwen task(s) waiting · automatic resume');
+    }
     if(d?.revision)add(card,'small','Worker '+d.revision.slice(0,10),'muted');
     add(card,'small',stale?'Last report '+d.age+' s ago · stale':(d?.status || 'No telemetry')+(d?.age!=null?' · '+d.age+' s ago':''),'muted');
     for (const [key,title] of [['cpu','CPU'],['gpu','GPU'],['memory','RAM']]) {
@@ -358,7 +384,7 @@ async function refresh() {
   if (polling || $('workspace').hidden) return;
   polling = true;
   try {
-    snapshot = await api('/api/cloud/snapshot'); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
+    snapshot = await api('/api/cloud/snapshot'); showPriority(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');

@@ -129,7 +129,7 @@ def main():
     folder.mkdir(exist_ok=True)
     file = folder/'pair.dpapi'
     app = tk.Tk()
-    app.title('My AI Cloud · Laptop worker 0.3.1')
+    app.title('My AI Cloud · Laptop worker 0.3.2')
     box = ttk.Frame(app,padding=22)
     box.pack(fill='both',expand=True)
     def label(value):

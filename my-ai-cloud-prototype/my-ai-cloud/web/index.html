@@ -18,7 +18,7 @@
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.3.1 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.3.2 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -27,6 +27,12 @@
       <details id="settingsPanel" class="settings card">
         <summary>⚙ Settings &amp; connections</summary>
         <div class="settings-body">
+          <section id="priorityPanel" hidden>
+            <h3 id="priorityTitle">Shapecast priority</h3>
+            <label class="check"><input id="priorityEnabled" type="checkbox"><span>Reserve this host’s AI capacity on demand</span></label>
+            <p class="muted">Let current work finish. Hold new local Qwen tasks while Shapecast waits or runs. Paired devices keep working. New print builds must wait. Other Windows apps stay open.</p>
+            <p id="priorityResult" role="status"></p>
+          </section>
           <details class="advanced" id="maintPanel">
             <summary>Updates &amp; remote maintenance</summary>
             <p id="updatePolicy" class="muted"></p>

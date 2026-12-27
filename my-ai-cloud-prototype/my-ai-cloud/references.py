@@ -126,6 +126,14 @@ class References:
         require(signature==review['signature'] and ids==[i[0] for i in review['images']]
                 and picture(token,fid)[1]==digest, 'Images changed. Review the new references.')
         require(manager.call('shapecast',path).get('status')=='awaiting_selection','Job advanced. Refresh status.')
+        if asset['nodeId'] in getattr(self.cloud,'priority',set()):
+            monitor=self.cloud.resources.get(asset['nodeId'])
+            if monitor:
+                # Shapecast may already own most VRAM. Do not impose a cold-start
+                # threshold after reference creation. Check the competing engine.
+                info=monitor.read(True)
+                require(info.get('totalMiB') and not info.get('ollamaMiB'),
+                        'Priority hold. Check GPU readings and local Ollama usage. No selection sent.')
         def reserve(current):
             a=current['tasks']['asset']
             require(current.get('dispatchId')==dispatch and a.get('jobId')==job and

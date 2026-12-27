@@ -122,6 +122,8 @@ class CloudHandler(Handler):
                 if not self.server.paired:
                     raise Problem(403,'Pairing requires private HTTPS mode.')
                 result = self.server.paired.manage(data)
+            elif route == 'priority':
+                result=cloud.set_priority(data.get('node'),data.get('enabled'))
             elif route == 'recover-image':
                 from image_retry import recovery
                 if not self.server.preview_slot.acquire(False):raise Problem(409,'Another preview is loading.')
@@ -228,7 +230,11 @@ class CloudHandler(Handler):
             # A phone can request a download before the preceding response finishes cleanup.
             if not self.server.print_slot.acquire(timeout=0.25):
                 raise Problem(429, 'Print preparation is busy. Try again later.')
+            heavy=False
             try:
+                if action in ('generate','preview','assembly-build','assembly-inspect','assembly-preview','assembly-download','coupon'):
+                    self.server.coordinator.begin_print()
+                    heavy=True
                 projects.previews.job(wid)
                 if action=='attach':
                     modes=self.headers.get_all('X-FlashHook-Print-Mode',[])
@@ -291,6 +297,7 @@ class CloudHandler(Handler):
                 if len(result)>MAX_FILE:raise Problem(413,'Candidate exceeds the 32 MiB download limit.')
                 return self.send(200,result,mime)
             finally:
+                if heavy:self.server.coordinator.end_print()
                 self.server.print_slot.release()
         except Problem as e:
             self.close_connection=True

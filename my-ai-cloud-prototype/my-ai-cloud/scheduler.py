@@ -59,6 +59,11 @@ class Coordinator:
                 if not store.reserve_gpu(w['tasks']['asset']['nodeId'], w['id'], 'reconciling'):
                     self.scheduler_error = 'Conflicting persisted GPU ownership. Resolve the state before dispatch.'
         self.resources={}
+        self.print_active=False
+        self.text_running={}
+        with store.connection() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS gpu_priority (node TEXT PRIMARY KEY, enabled INTEGER NOT NULL)')
+            self.priority={r[0] for r in db.execute('SELECT node FROM gpu_priority WHERE enabled=1')}
         for spec in config['nodes']:
             worker=getattr(clients.get(spec['id']),'worker',None)
             if spec.get('transport')=='local' and 'shapecast' in spec['capabilities'] and isinstance(getattr(worker,'transport',None),LocalTransport):
@@ -159,12 +164,14 @@ class Coordinator:
         if self.stop.is_set() or node in self._busy or len(self._busy) >= 8:
             return False
         self._busy.add(node)
+        if function in (self._plan,self._write):self.text_running[node]=args[0]
         def run():
             try:
                 function(*args)
             finally:
                 with self._gate:
                     self._busy.discard(node)
+                    self.text_running.pop(node,None)
                 self.wake.set()
         self.pool.submit(run)
         return True
@@ -496,8 +503,54 @@ class Coordinator:
         self.wake.set()
         return {'cancelled': True}
 
+    def set_priority(self,node,enabled):
+        if node not in self.resources or type(enabled) is not bool:
+            raise Problem(400,'Select the local Shapecast device and a valid preference.')
+        with self._gate:
+            with self.store.connection() as db:
+                db.execute('INSERT OR REPLACE INTO gpu_priority VALUES (?,?)',(node,int(enabled)))
+            if enabled:self.priority.add(node)
+            else:self.priority.discard(node)
+        self.wake.set()
+        return dict(enabled=enabled)
+
+    def holds(self,rows,reservations):
+        # Capacity waits release a validation slot between checks. Keep the
+        # local text lane quiet for that whole interval, even across projects.
+        held={r['nodeId'] for r in reservations if r['nodeId'] in self.resources}
+        for row in rows:
+            node=row['tasks']['asset']['nodeId']
+            if node in self.priority and row.get('prepareRequest',{}).get('owner') and row['state'] in ('queued_for_capacity','preparing'):
+                held.add(node)
+        return held
+
+    def priority_info(self,rows,reservations):
+        held=self.holds(rows,reservations)
+        result={}
+        for node in self.resources:
+            active=node in held and node in self.priority
+            paused=sum(int(w['state']=='planning' and w.get('planner',self.config['director'])==node and w['id'] not in self.text_running.values())
+                       +int(w['tasks']['writing']['nodeId']==node and w['tasks']['writing']['state']=='queued')
+                       for w in rows) if node in held else 0
+            result[node]=dict(enabled=node in self.priority,active=active,waiting=paused,
+                              draining=active and (node in self.text_running or self.print_active))
+        return result
+
+    def begin_print(self):
+        with self._gate:
+            if self.priority and self.priority.intersection(self.holds(self.store.list(),self.store.reservations())):
+                raise Problem(409,'Shapecast priority is active. Retry print preparation after it finishes.')
+            self.print_active=True
+
+    def end_print(self):
+        with self._gate:self.print_active=False
+        self.wake.set()
+
     def snapshot(self, owner):
-        rows = self.store.list()
+        with self._gate:
+            rows = self.store.list()
+            reservations=self.store.reservations()
+            priority=self.priority_info(rows,reservations)
         queues = {}
         for w in sorted(rows, key=lambda w: (w.get('prepareRequest', {}).get('queuedAt', w['created']), w['id'])):
             if w.get('prepareRequest'):
@@ -512,7 +565,7 @@ class Coordinator:
             if review:
                 w['review'] = {k: review[k] for k in ('id', 'payload', 'schemaHash', 'expires')} if review['owner'] == owner else {'otherSession': True}
         return {'workflows': rows, 'nodes': [{k:n[k] for k in ('id','label','capabilities','transport','original') if k in n} for n in self.config['nodes']], 'director': self.config['director'],
-                'reservations': self.store.reservations(), 'prototype': '0.2', 'demo': getattr(self, 'demo', False),
+                'reservations':reservations,'priority':priority,'prototype': '0.2', 'demo': getattr(self, 'demo', False),
                 'schedulerError': self.scheduler_error,
                 'diagnostic': 'FIFO admission is integrated. Status has separate capacity. No automatic retry of uncertain generation.'}
 
@@ -535,6 +588,7 @@ class Coordinator:
                 if not pending or pending.get('owner') is None or w['state'] != 'queued_for_capacity' or node in seen: continue
                 seen.add(node)
                 if pending.get('nextCheck', 0) > now or node in self._busy or len(self._busy) >= 8: continue
+                if node in self.priority and self.print_active:continue
                 if self.store.reserve_gpu(node, w['id'], 'validating'):
                     self.store.change(w['id'], lambda current: current.update(state='preparing'))
                     self._launch(node, self._prepare, w['id'], pending['id'])
@@ -542,16 +596,18 @@ class Coordinator:
             for w in sorted(rows, key=lambda w: (w['tasks']['asset'].get('queuedAt', w['created']), w['id'])):
                 task = w['tasks']['asset']
                 if w.get('approved') and task['state'] in ('queued', 'busy') and task.get('nextCheck', 0) <= now:
+                    if task['nodeId'] in self.priority and self.print_active:continue
                     if self.store.owns_gpu(task['nodeId'], w['id']): self._launch(task['nodeId'], self._asset, w['id'])
+            held=self.holds(rows,self.store.reservations()) if self.resources else set()
             for w in sorted(rows, key=lambda w: (w['tasks']['writing'].get('queuedAt', w['created']), w['id'])):
                 task = w['tasks']['writing']
                 if w['state'] != 'cancelled' and task['state'] == 'queued' and task.get('nextCheck', 0) <= now:
-                    if task['nodeId'] in self.resources and any(r['nodeId']==task['nodeId'] for r in self.store.reservations()):continue
+                    if task['nodeId'] in held:continue
                     self._launch(task['nodeId'], self._write, w['id'])
             for w in sorted(rows, key=lambda w: (w['created'], w['id'])):
                 if w['state'] == 'planning':
                     planner=w.get('planner',self.config['director'])
-                    if planner in self.resources and any(r['nodeId']==planner for r in self.store.reservations()):continue
+                    if planner in held:continue
                     self._launch(planner, self._plan, w['id'])
             # Polling has its own bounded executor and never shares the engine
             # queue. Rotate by last-poll time so more nodes do not starve one.
