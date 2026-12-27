@@ -18,7 +18,7 @@
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.2.7.1</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.2.8 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -27,7 +27,7 @@
         <summary>⚙ Settings &amp; connections</summary>
         <div class="settings-body">
           <details class="advanced" id="maintPanel">
-            <summary>Remote maintenance · v0.2.7.1</summary>
+            <summary>Remote maintenance</summary>
             <p id="maintStatus" role="status"></p>
             <button id="maintRefresh" type="button" class="secondary">Refresh status</button>
             <div id="maintTools" hidden>
@@ -45,7 +45,15 @@
           </details>
           <div class="titleRow"><div><h2>AI Directory</h2><p class="muted">Read-only checks for the installed engines. No generation is submitted.</p></div><button id="checkNodes" class="secondary">Discover approved apps</button></div>
           <div id="nodeList" class="nodes"><p class="muted">Check workers to see current availability and diagnostics.</p></div>
-          <p class="muted">Workers are enrolled in the coordinator configuration. This interface cannot add hosts, change credentials or enable cloud fallback.</p>
+          <section id="workerPanel">
+            <h3>Pair a Qwen laptop</h3>
+            <p class="muted">Run the laptop worker and enter this private address and a one-time code. The laptop receives planning and writing prompts for projects routed to it.</p>
+            <p id="pairOrigin"></p>
+            <button id="issueCode" type="button">Get pairing code</button>
+            <button id="cancelCode" type="button" class="secondary" hidden>Cancel code</button>
+            <p id="workerCode" role="status"></p>
+            <div class="nodes" id="pullList"></div>
+          </section>
         </div>
       </details>
       <button id="lock" class="secondary lock">Lock workspace</button>

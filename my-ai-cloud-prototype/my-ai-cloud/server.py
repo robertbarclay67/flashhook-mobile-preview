@@ -10,6 +10,7 @@ import sys
 
 from common import Manager, Problem
 from bridge import BridgeServer, Handler
+from outbound import Directory
 from coordinator import Coordinator, Store
 from nodes import load_config, NodeClient
 from previews import Previews, MAX_PREVIEW
@@ -57,6 +58,7 @@ class CloudServer(BridgeServer):
         self.assemblies = Assemblies(self.previews)
         self.print_slot = threading.BoundedSemaphore(1)
         super().__init__(port, passphrase, Manager(), private_origin=private_origin)
+        self.paired = Directory(coordinator) if self.secure_browser and not getattr(coordinator,'demo',False) else None
         self.RequestHandlerClass = CloudHandler
 
 
@@ -74,6 +76,17 @@ class CloudHandler(Handler):
                 with self.server.activity:self.server.writers-=1
 
     def dispatch(self, mutation):
+        if self.path == '/api/worker':
+            try:
+                self.boundary(True)
+                if not mutation or not self.server.paired or self.headers.get('Cookie') or self.headers.get('Sec-Fetch-Mode'):
+                    raise Problem(403,'Private worker connection required.')
+                data = self.body()
+                return self.send(200, self.server.paired.request(data,self.headers.get('Authorization','')))
+            except Problem as e:
+                return self.send(e.status, {'error':e.message})
+            except Exception:
+                return self.send(400, {'error':'Worker request failed.'})
         if self.path.startswith('/api/print/'):
             return self.print_export(mutation)
         if self.path.startswith('/api/preview/'):
@@ -102,7 +115,11 @@ class CloudHandler(Handler):
             owner = session.setdefault('cloudOwner', secrets.token_hex(24))
             cloud = self.server.coordinator
             route = self.path.removeprefix('/api/cloud/')
-            if route == 'maintenance':
+            if route == 'pairing':
+                if not self.server.paired:
+                    raise Problem(403,'Pairing requires private HTTPS mode.')
+                result = self.server.paired.manage(data)
+            elif route == 'maintenance':
                 if not self.server.control or not self.server.secure_browser or getattr(cloud,'demo',False):
                     if data.get('action')!='status':raise Problem(403,'Managed launch required.')
                     result={'enabled':False}

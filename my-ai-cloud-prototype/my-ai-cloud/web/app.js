@@ -113,12 +113,15 @@ async function refresh() {
   polling = true;
   try {
     snapshot = await api('/api/cloud/snapshot'); $('demo').hidden = !snapshot.demo;
-    if (!populated) {
+    const directoryKey = JSON.stringify(snapshot.nodes);
+    if (populated !== directoryKey) {
       for (const [id, capability] of [['assetNode', 'shapecast'], ['textNode', 'qwen']]) {
+        const previous = $(id).value;
         $(id).replaceChildren();
         for (const n of snapshot.nodes.filter(node => node.capabilities.includes(capability))) { const option = document.createElement('option'); option.value = n.id; option.textContent = n.label; $(id).append(option); }
+        if (populated) $(id).value = previous;
       }
-      populated = true;
+      populated = directoryKey;
     }
     if (!creating && !selected && snapshot.workflows.length) { selected = snapshot.workflows[0].id; $('payload').value = JSON.stringify(snapshot.workflows[0].requestSettings || {}, null, 2); }
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
@@ -128,6 +131,7 @@ async function refresh() {
 // Model attachment is independent of generation and writing; no provider call.
 let modelKey = null, modelSequence = 0, modelViewer = null, modelReady = false;
 function clearModel() {
+  hideCode();
   clearMaintenance();
   modelSequence++; modelKey = null; modelReady = false;
   modelViewer?.dispose(); modelViewer = null;
@@ -509,6 +513,40 @@ $('newProject').addEventListener('click', () => {
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
 });
 $('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearModel(); await api('/api/lock'); location.reload(); }));
+const pairApi = (action,id) => api('/api/cloud/pairing',{action,id});
+$('workerPanel').hidden = location.protocol !== 'https:';
+$('pairOrigin').textContent = location.origin;
+function hideCode(){
+  $('workerCode').textContent='';
+  $('cancelCode').hidden=true;
+}
+let pairingTimer;
+async function showWorkers(){
+  if ($('workerPanel').hidden || !$('settingsPanel').open || $('workspace').hidden) return;
+  const {workers,active}=await pairApi('list');
+  if (!active) hideCode();
+  $('pullList').replaceChildren();
+  for (const w of workers) {
+    const row=document.createElement('div'); row.className='node';
+    const name=document.createElement('strong'); name.textContent=w.label+' · '+w.status;
+    if (w.load?.cpu != null) name.textContent+=' · CPU '+w.load.cpu+'%';
+    if (w.load?.memory != null) name.textContent+=' · RAM '+w.load.memory+'%';
+    const revoke=button('Revoke',()=>attempt(async()=>{
+      if (!confirm('Stop sharing with '+w.label+'? In-flight work may fail.')) return;
+      await pairApi('revoke',w.id); await showWorkers(); await refresh();
+    }));
+    row.append(name,revoke); $('pullList').append(row);
+  }
+}
+$('issueCode').addEventListener('click',()=>attempt(async()=>{
+  const {code}=await pairApi('issue');
+  $('workerCode').textContent=code.slice(0,4)+'-'+code.slice(4,8)+'-'+code.slice(8)+' · expires in 5 minutes';
+  $('cancelCode').hidden=false;
+  clearTimeout(pairingTimer); pairingTimer=setTimeout(hideCode,300000);
+}));
+$('cancelCode').addEventListener('click',()=>attempt(async()=>{await pairApi('cancel'); hideCode();}));
+$('settingsPanel').addEventListener('toggle',()=>attempt(showWorkers));
+setInterval(()=>{if (!document.hidden) attempt(showWorkers);},5000);
 $('findPair').addEventListener('click', () => attempt(async () => {
   $('findPair').disabled = true;
   $('splitMode').checked = true;
@@ -520,6 +558,7 @@ $('findPair').addEventListener('click', () => attempt(async () => {
       $('pairStatus').textContent = 'No available pair. See Settings → AI Directory for diagnostics.';
       return;
     }
+    await refresh();
     $('assetNode').value = split.assetNode;
     $('textNode').value = split.textNode;
     $('pairStatus').textContent = 'Review the selected pair. Both workers will be checked again before planning.';
@@ -631,7 +670,8 @@ async function maintain(action){
   try{
     const result=await api('/api/cloud/maintenance',body);
     if(action==='status'){
-      clearMaintenance();
+      hideCode();
+  clearMaintenance();
       if(!result.enabled){message.textContent='Managed launch is not enabled on this coordinator.';return;}
       $('maintTools').hidden=false;$('maintReboot').hidden=!result.reboot;$('maintRollback').hidden=!result.previous;
       message.textContent='Installed '+result.current.slice(0,12)+' · '+(result.message||'Ready');
@@ -639,7 +679,8 @@ async function maintain(action){
       offeredRelease=result.commit;$('maintInstall').hidden=result.current===result.commit;
       message.textContent=result.current===result.commit?'Already current.':'Available revision '+result.commit;
     }else{
-      clearMaintenance();message.textContent='Request accepted. Reopen this page after restart and check maintenance status.';
+      hideCode();
+  clearMaintenance();message.textContent='Request accepted. Reopen this page after restart and check maintenance status.';
     }
   }catch(e){message.textContent=e.message+' Check status before retrying.';}
   finally{maintenanceBusy=false;}

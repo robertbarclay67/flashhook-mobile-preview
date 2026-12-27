@@ -14,7 +14,7 @@ SUCCESS = {'completed', 'succeeded'}
 class Coordinator:
     QUEUE_VERSION = 1
     def __init__(self, config, clients, store, poll_interval=10):
-        self.config, self.clients, self.store = config, clients, store
+        self.config, self.clients, self.store = dict(config), dict(clients), store
         self.pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix='cloud-engine')
         self.controls = ThreadPoolExecutor(max_workers=4, thread_name_prefix='cloud-status')
         self.node_locks = {n['id']: threading.Lock() for n in config['nodes']}
@@ -47,6 +47,8 @@ class Coordinator:
                             'nextCheck': 0, 'requiresSession': True}
                     asset.update(state='awaiting_review', diagnostic='Pending work was retained. A fresh session approval is required after restart.')
                     w['state'] = 'awaiting_review'
+                elif w['state'] == 'planning' and w.get('planner','').startswith('pull-'):
+                    w.update(state='needs_attention', diagnostic='Laptop planning was interrupted. Reconnect and create a new plan.')
                 elif w['state'] == 'planning':
                     # Planning is read-only and can be resumed; no generation
                     # capability is recreated by this operation.
@@ -111,6 +113,8 @@ class Coordinator:
         return dict(nodes=rows, split=dict(assetNode=pairs[0][0], textNode=pairs[0][1]) if pairs else None)
 
     def create(self, brief, constraints, asset_node, text_node, split=False):
+        if any(n['id']==text_node and n['transport']=='outbound' for n in self.config['nodes']):
+            split = True
         if split:
             if asset_node == text_node:
                 raise Problem(409, 'Split mode needs two enrolled hosts.')
@@ -267,6 +271,12 @@ class Coordinator:
                     raise Problem(409, 'Review expired or belongs to another session. Prepare a fresh review.')
                 if not self.store.owns_gpu(w['tasks']['asset']['nodeId'], wid):
                     raise Problem(409, 'GPU reservation was lost. Prepare a fresh review.')
+                writer = w['tasks']['writing']['nodeId']
+                if writer.startswith('pull-') and writer not in self.clients:
+                    raise Problem(409,'Paired worker is missing.')
+                if hasattr(self.clients.get(writer), 'hub'):
+                    if not self.clients[writer].call('health')['capabilities']['qwen']['ready']:
+                        raise Problem(409,'Reconnect the paired Qwen worker before approval.')
                 w['approved'] = review; w.pop('review')
                 w['runRequested'] = True; w['state'] = 'queued'
                 w['tasks']['asset'].update(state='queued', queuedAt=time.time(), nextCheck=0,
