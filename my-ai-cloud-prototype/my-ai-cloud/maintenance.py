@@ -1,4 +1,5 @@
 """Managed local coordinator. No shell commands or filesystem paths from HTTP."""
+from maintenance_log import record, recent
 import ctypes
 import getpass
 import hashlib
@@ -165,10 +166,13 @@ class Control:
         policy=dict(self.policy,**changes)
         write(self.file,policy)
         self.policy=policy
+        if changes.get('pending'):
+            job=changes['pending']
+            record(self.home,'rollback_wait' if job['action']=='rollback' else 'queued',job.get('commit'))
 
     def info(self):
         return dict(auto=self.policy['auto'],pending=self.policy['pending'],offer=self.offer,
-                    note=self.note,checked=self.checked,checking=self.checking,installed=self.current)
+                    note=self.note,checked=self.checked,checking=self.checking,installed=self.current,events=recent(self.home))
 
     def check(self):
         with self.lock:
@@ -179,10 +183,12 @@ class Control:
             with self.lock:
                 self.offer=target
                 self.checked=time.time()
+                if self.note:record(self.home,'check_ok')
                 self.note=''
                 if target and self.policy['auto'] and not self.policy['pending'] and not self.action:
                     self.save(pending=dict(action='install',commit=target))
         except Exception as err:
+            if not self.note:record(self.home,"check_failed")
             self.note=err.message if isinstance(err,Problem) else 'GitHub check failed. Will retry.'
         finally:
             self.next_check=time.monotonic()+900
@@ -194,6 +200,7 @@ class Control:
             write(self.home/'request.json',job)
             self.save(pending=None)
             self.action=job['action']
+            record(self.home,self.action,job.get('commit'))
             server.draining=True
         threading.Thread(target=server.shutdown,daemon=True).start()
         return True
@@ -239,6 +246,7 @@ class Control:
             if action in ('pause','cancel','enable'):
                 if action=='enable' and self.policy['pending']:raise Problem(409,'A switch is queued.')
                 self.save(auto=action=='enable',pending=None)
+                record(self.home,action)
                 self.next_check=0
                 return dict(saved=True,**self.info())
             if self.policy['pending']:raise Problem(409,'Cancel queued maintenance first.')
@@ -302,6 +310,7 @@ def stage(home,target,current,worker=False):
                   [sys.executable,'-E','-s','-c','import laptop, tkinter']]
     else:
         commands=[[sys.executable,'-m','unittest','discover','-s','tests','-v'],['node','--check','web/app.js']]
+    if not worker:record(home,'test',target)
     for cmd in commands:
         result=subprocess.run(cmd,cwd=app,timeout=300,capture_output=True,check=True)
         if 'unittest' in cmd and (b'OK' not in result.stderr or b'skipped=' in result.stderr or b'Ran 0 tests' in result.stderr):
@@ -314,13 +323,17 @@ def switch(home,state,request):
     action=request['action']
     if action=='install':
         target=request['commit']
+        record(home,'download',target)
         package=stage(home,target,state['commit'])
     elif action=='rollback':
         target=state['previousCommit']
         package=state['previous']
     else:raise ValueError('Invalid action.')
+    record(home,'backup',state['commit'])
     folder=backup(home,state)
+    record(home,'verified',state['commit'])
     new=dict(state,commit=target,package=package,previous=state['package'],previousCommit=state['commit'],
              message='Code switched. Verified backup '+folder.name)
     write(home/'current.json',new)
+    record(home,'switch',target)
     return new

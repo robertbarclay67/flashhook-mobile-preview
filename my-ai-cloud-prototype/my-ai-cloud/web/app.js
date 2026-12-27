@@ -384,7 +384,7 @@ async function refresh() {
   if (polling || $('workspace').hidden) return;
   polling = true;
   try {
-    snapshot = await api('/api/cloud/snapshot'); showPriority(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
+    snapshot = await api('/api/cloud/snapshot'); showPriority(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); renderOps(snapshot); $('demo').hidden = !snapshot.demo;
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');
@@ -409,6 +409,7 @@ async function refresh() {
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
   } catch (error) {
+    $('opsState').textContent='Disconnected · last snapshot';
     if ($('activityStamp')) $('activityStamp').textContent='Disconnected · readings paused';
     throw error;
   } finally { polling = false; }
@@ -1031,3 +1032,67 @@ $('maintPanel').addEventListener('toggle',()=>{if($('maintPanel').open)maintain(
 for(const [id,action] of Object.entries({Refresh:'status',Enable:'enable',Pause:'pause',Cancel:'cancel',Check:'check',Install:'install',Restart:'restart',Rollback:'rollback',Reboot:'reboot'})){
   $('maint'+id).addEventListener('click',()=>maintain(action));
 }
+
+function opsReport(s, at) {
+  const u=s.updates, pending=u?.pending, tasks=s.workflows||[];
+  return {
+    capturedAt:new Date(at).toISOString(), demo:!!s.demo,
+    revision:u?.installed?.slice(0,12)||null, automatic:u?.auto??null,
+    queued:pending?.action||null, checking:!!u?.checking, lastCheck:u?.checked||null,
+    available:u?.offer?.slice(0,12)||null, checkIssue:!!u?.note,
+    reserved:s.reservations?.length??0, attention:tasks.filter(w=>w.state==='needs_attention').length,
+    reviews:tasks.filter(w=>w.review||w.state==='awaiting_review').length,
+    devices:s.nodes.map(n=>{
+      const d=s.devices?.[n.id], p=s.priority?.[n.id], m=d?.vram;
+      const current=d && d.age<15, fresh=current && m?.totalMiB && Math.abs(at/1000-m.at)<20;
+      return {role:n.transport==='local'?'Coordinator':'Worker', revision:d?.revision?.slice(0,12)||null,
+        priority:p?(p.enabled?(p.draining?'Draining':p.active?'Active':'Standby'):'Off'):null,
+        cpu:current?d.load?.cpu??null:null, gpu:current?d.load?.gpu??null:null, ram:current?d.load?.memory??null:null,
+        freeMiB:fresh?m.freeMiB:null,totalMiB:fresh?m.totalMiB:null};
+    }),
+    events:u?.events?.map(e=>({event:e.event,at:e.at,revision:e.revision}))??null
+  };
+}
+let lastOps=null;
+function renderOps(s) {
+  const u=s.updates, r=lastOps=opsReport(s,Date.now());
+  $('opsExport').disabled=false;
+  $('opsManage').disabled=!u;
+  $('opsState').textContent=s.demo?'Demo':!u?'Unmanaged':r.queued?'Queued':r.checkIssue?'Check failed':r.checking?'Checking…':r.available?'Update available':'Connected';
+  const root=$('opsTiles');
+  const put=(el,tag,text)=>{const x=document.createElement(tag);x.textContent=text;el.append(x);return x;};
+  function tile(title,value,note){
+    const el=put(root,'div','');
+    put(el,'small',title);put(el,'strong',value);put(el,'small',note);
+  }
+  root.replaceChildren();
+  tile('Coordinator',r.revision||'Unknown revision',u?'Auto-update '+(r.automatic?'on':'off'):'Managed startup required');
+  tile('Release channel',r.queued?r.queued+' · waiting for idle':r.available||'No offer reported',
+    r.lastCheck?'Last successful check '+new Date(r.lastCheck*1000).toLocaleString():'No successful check yet');
+  tile('Work queue',r.reserved+' GPU reservations',r.reviews+' for review · '+r.attention+' need attention');
+  r.devices.forEach((d,i)=>tile(s.nodes[i].label,d.priority?'Priority · '+d.priority:d.revision||'Revision unknown',
+    d.freeMiB!=null?d.freeMiB+' / '+d.totalMiB+' MiB free':d.priority?'No fresh VRAM reading':'See Live activity for usage'));
+  $('opsHint').textContent=r.checkIssue?'Check the release connection and certificate before retrying. '+u.note:
+    r.queued?'Let active work finish. Review unresolved jobs before switching.':
+    r.attention?'Open the affected project and check the existing job before retrying.':'Device usage and task history appear in Live activity.';
+  const log=$('opsHistory'), key=JSON.stringify(u?.events);
+  if(log.dataset?.key===key && key!==undefined)return;
+  if(log.dataset)log.dataset.key=key;
+  log.replaceChildren();
+  for(const e of [...(u?.events||[])].reverse()){
+    const li=put(log,'li',e.title+(e.revision?' · '+e.revision:''));
+    put(li,'time',new Date(e.at*1000).toLocaleString());
+  }
+  if(!u?.events?.length)put(log,'li',u?.events?'No events recorded yet.':'History unavailable.');
+}
+$('opsManage').addEventListener('click',()=>{
+  $('settingsPanel').open=true;$('maintPanel').open=true;
+  $('maintPanel').scrollIntoView({block:'start'});maintain('status');
+});
+$('opsExport').addEventListener('click',()=>{
+  if(!lastOps)return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(lastOps,null,2)],{type:'application/json'}));
+  a.download='my-ai-cloud-diagnostics.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+});

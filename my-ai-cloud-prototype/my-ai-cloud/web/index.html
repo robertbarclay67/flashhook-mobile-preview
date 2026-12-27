@@ -18,7 +18,7 @@
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.3.2 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.3.3 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -78,6 +78,19 @@
       <button id="lock" class="secondary lock">Lock workspace</button>
     </div>
     <div class="warning" id="selectionNotice" role="status" hidden></div>
+    <details class="card activity" id="ops" open>
+      <summary>Remote maintenance · <span id="opsState">Connecting…</span></summary>
+      <div id="opsTiles"></div>
+      <p id="opsHint" class="muted"></p>
+      <div class="actions">
+        <button id="opsManage" type="button">Manage updates</button>
+        <button id="opsExport" type="button" class="secondary">Download diagnostics</button>
+      </div>
+      <details><summary>Maintenance history</summary>
+        <p class="muted">Last 60 events in local time. During a restart, refresh and unlock again to see the outcome.</p>
+        <ol id="opsHistory"></ol>
+      </details>
+    </details>
     <details class="card activity" open>
       <summary>Live activity · <span id="activityStamp">Connecting…</span></summary>
       <div id="deviceGrid"></div>

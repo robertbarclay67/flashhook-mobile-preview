@@ -1,4 +1,5 @@
 """Stable Windows launcher. Keep this initial launcher in place across code upgrades."""
+from maintenance_log import record
 import argparse
 import os
 from pathlib import Path
@@ -26,6 +27,7 @@ def run(home):
             code=1
         if not ready.exists() and fallback:
             write(home/'updates.json',dict(auto=False,pending=None))
+            record(home,'restored')
             state=dict(fallback,message='New release failed startup. Previous code restored.')
             write(home/'current.json',state)
             fallback=None
@@ -41,6 +43,7 @@ def run(home):
             if state.get('allowReboot'):
                 shutdown=Path(os.environ['SystemRoot'])/'System32'/'shutdown.exe'
                 if subprocess.run([str(shutdown),'/r','/t','0']).returncode==0:return 0
+            record(home,'reboot_failed')
             state['message']='Windows restart failed or disabled. Coordinator restarted.'
             write(home/'current.json',state)
             continue
@@ -53,6 +56,7 @@ def run(home):
             fallback,state=state,new
         except Exception as exc:
             write(home/'updates.json',dict(auto=False,pending=None))
+            record(home,'failed')
             state['message']='Maintenance failed ('+type(exc).__name__+'). Existing version retained.'
             write(home/'current.json',state)
 

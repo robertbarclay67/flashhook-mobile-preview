@@ -371,6 +371,8 @@ def main():
             threading.Thread(target=server.control.watch,args=(server,),daemon=True).start()
             del secret
             (args.managed_dir/'ready').write_text('ready')
+            from maintenance_log import record
+            record(args.managed_dir,'ready',state['commit'])
         print('My AI Cloud prototype · qwen3:4b director · approved Shapecast jobs only.')
         print(f'Open {server.origin}. Workflow data stays in {args.state_dir}. Ctrl+C stops the coordinator.')
         server.serve_forever(poll_interval=0.25)
