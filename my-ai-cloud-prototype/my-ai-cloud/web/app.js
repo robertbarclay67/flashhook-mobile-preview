@@ -601,7 +601,7 @@ $('checkNodes').addEventListener('click', () => attempt(async () => {
   try {
     const result = await api('/api/cloud/nodes'); $('nodeList').replaceChildren();
     for (const n of result.nodes) { const card = document.createElement('div'); card.className = 'node'; const name = document.createElement('strong'); name.textContent = n.label; card.append(name);
-      const content = document.createElement('span'); content.textContent = n.diagnostic || Object.entries(n.capabilities).map(([cap, status]) => cap + ': ' + (status.ready ? 'ready' : status.diagnostic)).join(' · ') || n.diagnostic; card.append(content); $('nodeList').append(card); }
+      const content = document.createElement('span'); content.textContent = n.diagnostic || Object.entries(n.capabilities).map(([cap, status]) => cap + ': ' + (status.ready ? 'ready' + (cap === 'shapecast' ? ' · '+status.diagnostic : '') : status.diagnostic)).join(' · ') || n.diagnostic; card.append(content); $('nodeList').append(card); }
     say('Worker checks complete. No generation was submitted.');
   } finally { $('checkNodes').disabled = false; }
 }));

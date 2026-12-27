@@ -14,7 +14,7 @@ class Compatibility(unittest.TestCase):
                     paths={'/v1/jobs':{'post':dict(requestBody=body)}},components=dict(schemas=dict(JobCreate=raw)))
 
     def test_pinned_versions(self):
-        for version in ('0.3.31','0.3.33','0.3.37','0.3.39'):
+        for version in ('0.3.31','0.3.33','0.3.37','0.3.39','0.3.40','1.5.0','2.0.0-rc.1'):
             doc=self.doc(version)
             before=digest(doc)
             verified=Mock(return_value=True)
@@ -36,7 +36,7 @@ class Compatibility(unittest.TestCase):
             doc=self.doc()
             op=doc['paths']['/v1/jobs']['post']
             if key=='security':op['security']=[]
-            if key=='version':doc['info']['version']='0.3.40'
+            if key=='version':doc['info']['version']=''
             if key=='fields':doc['components']['schemas']['JobCreate']['required'].append('kind')
             if key=='body':op['requestBody']['required']=False
             if key=='parameters':op['parameters']=[{}]
@@ -96,3 +96,53 @@ class Compatibility(unittest.TestCase):
                     with self.assertRaises(Invalid):
                         discover_installed(self.doc('0.3.33'),check)
                 self.assertEqual([c.args for c in conn.request.call_args_list],[('OPTIONS','/v1/jobs')]*3)
+
+    def test_future_release_declared_auth_preserved(self):
+        doc=self.doc('1.0.0')
+        doc['security']=[{'Bearer':[]}]
+        doc['components']['securitySchemes']={'Bearer':{'type':'http','scheme':'bearer'}}
+        verify=Mock(return_value=True)
+        compiled,sha=discover_installed(doc,verify)
+        validate(compiled,{'prompt':'tugboat'})
+        self.assertEqual(sha,digest(doc))
+        doc['paths']['/v1/jobs']['post']['security']=[]
+        with self.assertRaises(Invalid):
+            discover_installed(doc,verify)
+        verify.assert_not_called()
+
+    def test_update_between_review_and_start(self):
+        import test_cloud as fx
+        from worker import Worker
+        engine=fx.Engine()
+        engine.doc=self.doc('0.3.33')
+        with fx.test_temp() as folder:
+            worker=Worker(folder,'gpu',['shapecast'],engine,lambda:'synthetic-only')
+            def run(op,**kwargs):
+                return worker.handle(dict(protocol=common.PROTOCOL,nodeId='gpu',operation=op,**kwargs))['result']
+            payload={'prompt':'tugboat'}
+            old=run('prepare',payload=payload)
+            engine.doc=self.doc('4.1.0')
+            health=run('health')['capabilities']['shapecast']
+            self.assertTrue(health['ready'])
+            self.assertIn('4.1.0',health['diagnostic'])
+            with self.assertRaises(common.WorkerRefusal):
+                run('submit',payload=payload,approved=True,ticket=old['ticket'],dispatchId='original')
+            self.assertEqual(engine.posts,0)
+            new=run('prepare',payload=payload)
+            self.assertNotEqual(old['schemaHash'],new['schemaHash'])
+            run('submit',payload=payload,approved=True,ticket=new['ticket'],dispatchId='replacement')
+            self.assertEqual(engine.posts,1)
+
+    def test_changed_future_schema_reports_review(self):
+        import test_cloud as fx
+        from worker import Worker
+        engine=fx.Engine()
+        engine.doc=self.doc('9.0.0')
+        engine.doc['components']['schemas']['JobCreate']['required'].append('new_field')
+        with fx.test_temp() as folder:
+            worker=Worker(folder,'gpu',['shapecast','qwen'],engine,lambda:'synthetic-only')
+            checks=worker.execute('health',{})['capabilities']
+            self.assertFalse(checks['shapecast']['ready'])
+            self.assertIn('review required',checks['shapecast']['diagnostic'])
+            self.assertTrue(checks['qwen']['ready'])
+            self.assertEqual(engine.posts,0)

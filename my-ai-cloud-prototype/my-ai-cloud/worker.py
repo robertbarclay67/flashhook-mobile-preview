@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from common import (LocalTransport, Manager, Problem, WorkerRefusal, PROTOCOL, OPERATIONS,
                     canonical, fingerprint, identifier, ollama, strict_json, text)
 from schema import Invalid, validate
+from shapecast_adapter import api_version
 
 
 class Worker:
@@ -114,16 +115,23 @@ class Worker:
         if op == 'health':
             checks = {}
             for cap in sorted(self.capabilities):
+                version = None
                 try:
                     if cap == 'qwen':
                         tags = self.transport('ollama', '/api/tags')
                         if not any(isinstance(m, dict) and m.get('name') == 'qwen3:4b' for m in tags.get('models', [])):
                             raise Problem(409, 'qwen3:4b is missing.')
                     else:
-                        self.manager().schema()
+                        manager = self.manager()
+                        doc = manager.contract()
+                        version = api_version(doc)
+                        manager.schema(doc)
                     checks[cap] = {'ready': True, 'diagnostic': 'Live engine check passed.'}
                 except Problem as e:
                     checks[cap] = {'ready': False, 'diagnostic': e.message}
+                if cap == 'shapecast':
+                    prefix = ('API ' + version + ' - ') if version else ''
+                    checks[cap]['diagnostic'] = prefix + ('Request checks passed.' if checks[cap]['ready'] else checks[cap]['diagnostic'])
             return {'capabilities': checks}
         if op == 'plan':
             brief = text(req.get('brief'), 4000, 'Project brief')

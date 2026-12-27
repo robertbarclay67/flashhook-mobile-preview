@@ -173,7 +173,7 @@ class Manager:
 
     def health(self):
         out = {'bridge': '0.2.1', 'model': MODEL, 'ollama': {'ready': False},
-               'shapecast': {'ready': False, 'authenticated': False, 'expectedVersion': '0.3.31'},
+               'shapecast': {'ready': False, 'authenticated': False, 'compatibility': 'live-contract'},
                'generationEnabled': False,
                'assetDiagnostic': 'Asset retrieval is disabled until an installed API-specific adapter is validated. No filesystem paths or URLs are opened.'}
         try:
