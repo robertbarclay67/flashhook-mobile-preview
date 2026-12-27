@@ -1,0 +1,82 @@
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+import common
+from shapecast_adapter import discover_installed, digest, Invalid
+from schema import validate
+
+class Compatibility(unittest.TestCase):
+    def doc(self, version='0.3.39'):
+        raw = json.loads((Path(__file__).resolve().parents[2]/'local-bridge'/'shapecast-0.3.31-job-create.json').read_bytes())
+        body={'required':True,'content':{'application/json':{'schema':{'$ref':'#/components/schemas/JobCreate'}}}}
+        return dict(openapi='3.1.0', info=dict(title='Shapecast Core',version=version),
+                    paths={'/v1/jobs':{'post':dict(requestBody=body)}},components=dict(schemas=dict(JobCreate=raw)))
+
+    def test_pinned_versions(self):
+        for version in ('0.3.31','0.3.37','0.3.39'):
+            doc=self.doc(version)
+            before=digest(doc)
+            verified=Mock(return_value=True)
+            compiled,sha=discover_installed(doc,verified)
+            verified.assert_called_once_with()
+            self.assertEqual(sha,before)
+            self.assertEqual(digest(doc),before)
+            validate(compiled,{'prompt':'tugboat'})
+            with self.assertRaises(Invalid):
+                validate(compiled,{'kind':'invalid','prompt':'tugboat'})
+
+    def test_no_unverified_auth(self):
+        for fn in (None,lambda:False,lambda:1):
+            with self.assertRaises(Invalid):
+                discover_installed(self.doc(),fn)
+
+    def test_contract_changes_fail_closed(self):
+        for key in ('security','version','fields','body','parameters','reference'):
+            doc=self.doc()
+            op=doc['paths']['/v1/jobs']['post']
+            if key=='security':op['security']=[]
+            if key=='version':doc['info']['version']='0.3.40'
+            if key=='fields':doc['components']['schemas']['JobCreate']['required'].append('kind')
+            if key=='body':op['requestBody']['required']=False
+            if key=='parameters':op['parameters']=[{}]
+            if key=='reference':op['$ref']='elsewhere'
+            verify=Mock(return_value=True)
+            with self.assertRaises(Invalid):
+                discover_installed(doc,verify)
+            verify.assert_not_called()
+
+    def test_preflight_probes_without_submitting(self):
+        from unittest.mock import patch
+        import preview_upgrade as up
+        calls=[]
+        def request(engine,path,*args):
+            calls.append((path,args[1]))
+            return self.doc() if path=='/openapi.json' else {}
+        transport=Mock(side_effect=request)
+        transport.verify_generation_auth.return_value=True
+        with patch.object(up,'LocalTransport',return_value=transport), patch.object(up.Worker,'installed_token',return_value='fixture-only'):
+            up.probe()
+        self.assertEqual(calls,[('/v1/system',None),('/openapi.json',None)])
+        transport.verify_generation_auth.assert_called_once_with('fixture-only')
+
+    def test_preflight_reservation_and_ledger(self):
+        import preview_upgrade as up
+        import tempfile
+        from previews import Previews
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d).resolve()
+            config={'nodes':[{'id':'local'}]}
+            store=up.Store(folder/'projects.sqlite3')
+            Previews(store)
+            up.Worker(folder/'workers','local',['shapecast'])
+            with store.connection() as db:
+                db.execute('CREATE TABLE paired_qwen (id TEXT)')
+                db.execute("INSERT INTO paired_qwen VALUES ('paired')")
+                db.execute("INSERT INTO asset_previews VALUES ('id','job',?)",(b'fixture',))
+                db.execute("INSERT INTO workflows VALUES ('id',?)",(json.dumps(dict(state='completed',tasks={})),))
+            up.check_state(folder,config)
+            store.reserve_gpu('local','id','review')
+            with self.assertRaisesRegex(SystemExit,'reservation'):
+                up.check_state(folder,config)
+            self.assertTrue(store.reservations())

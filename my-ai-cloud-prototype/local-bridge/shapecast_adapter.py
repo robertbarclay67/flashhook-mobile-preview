@@ -1,4 +1,4 @@
-"""Reviewed Shapecast Core 0.3.31 compatibility; no generic security fallback."""
+"""Pinned Shapecast Core request compatibility; no generic security fallback."""
 import copy
 import hashlib
 import json
@@ -26,7 +26,7 @@ def schema_digest(value):
 
 
 def discover_installed(doc, verify_auth):
-    if doc.get('info', {}).get('title') != 'Shapecast Core' or doc.get('info', {}).get('version') != '0.3.31':
+    if doc.get('info', {}).get('title') != 'Shapecast Core' or doc.get('info', {}).get('version') not in ('0.3.31','0.3.37','0.3.39'):
         return discover(doc)
     path = doc.get('paths', {}).get('/v1/jobs', {})
     op = path.get('post', {})
@@ -36,7 +36,7 @@ def discover_installed(doc, verify_auth):
         return discover(doc)
     raw = components.get('schemas', {}).get('JobCreate')
     expected_body = {'required': True, 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/JobCreate'}}}}
-    if (doc.get('openapi') != '3.1.0' or schema_digest(raw) != JOB_HASH or
+    if ('$ref' in path or '$ref' in op or doc.get('openapi') != '3.1.0' or schema_digest(raw) != JOB_HASH or
             op.get('requestBody') != expected_body or path.get('parameters') or
             op.get('parameters') or op.get('callbacks') or path.get('servers') or op.get('servers')):
         raise Invalid('Installed Shapecast contract differs from the reviewed 0.3.31 adapter.')
