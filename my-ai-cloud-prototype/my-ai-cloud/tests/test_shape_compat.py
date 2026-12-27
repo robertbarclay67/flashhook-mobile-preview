@@ -7,14 +7,14 @@ from shapecast_adapter import discover_installed, digest, Invalid
 from schema import validate
 
 class Compatibility(unittest.TestCase):
-    def doc(self, version='0.3.39'):
+    def doc(self, version='0.3.33'):
         raw = json.loads((Path(__file__).resolve().parents[2]/'local-bridge'/'shapecast-0.3.31-job-create.json').read_bytes())
         body={'required':True,'content':{'application/json':{'schema':{'$ref':'#/components/schemas/JobCreate'}}}}
         return dict(openapi='3.1.0', info=dict(title='Shapecast Core',version=version),
                     paths={'/v1/jobs':{'post':dict(requestBody=body)}},components=dict(schemas=dict(JobCreate=raw)))
 
     def test_pinned_versions(self):
-        for version in ('0.3.31','0.3.37','0.3.39'):
+        for version in ('0.3.31','0.3.33','0.3.37','0.3.39'):
             doc=self.doc(version)
             before=digest(doc)
             verified=Mock(return_value=True)
@@ -80,3 +80,19 @@ class Compatibility(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit,'reservation'):
                 up.check_state(folder,config)
             self.assertTrue(store.reservations())
+
+    def test_0333_requires_protected_endpoint(self):
+        from unittest.mock import patch
+        from common import LocalTransport
+        for statuses, allowed in [([401,403,405],True),([200,200,200],False),([401,401,401],False)]:
+            with patch('bridge.http.client.HTTPConnection') as connection:
+                conn=connection.return_value
+                conn.getresponse.side_effect=[Mock(status=s) for s in statuses]
+                def check():
+                    return LocalTransport().verify_generation_auth('synthetic-only')
+                if allowed:
+                    discover_installed(self.doc('0.3.33'),check)
+                else:
+                    with self.assertRaises(Invalid):
+                        discover_installed(self.doc('0.3.33'),check)
+                self.assertEqual([c.args for c in conn.request.call_args_list],[('OPTIONS','/v1/jobs')]*3)
