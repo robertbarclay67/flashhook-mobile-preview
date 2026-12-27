@@ -127,3 +127,33 @@ class OutboundTests(unittest.TestCase):
         self.assertEqual(self.engine.posts,1)
         self.assertTrue(self.engine.write_seen.is_set() and self.engine.submit_seen.is_set())
         self.assertNotIn(self.token,str(self.ui('snapshot')))
+
+    def test_friendly_names(self):
+        self.pair()
+        def rename(name,status=200,node=None):
+            return self.ui('pairing',status,action='rename',id=node or self.nid,name=name)
+        rename('This Device',400)
+        rename('this pc',400)
+        rename('damien',409)
+        rename('a'*41,400)
+        rename('Laptop',404,'not-enrolled')
+        rename('AI Studio',node='damien')
+        rename('Big Bob Laptop')
+        self.assertEqual(self.ui('nodes')['split']['textNode'],self.nid)
+        self.assertEqual(self.ui('pairing',action='list')['workers'][0]['label'],'Big Bob Laptop')
+        self.close()
+        self.launch()
+        self.auth=self.unlock()
+        self.assertEqual([n['label'] for n in self.ui('snapshot')['nodes']],['AI Studio','Big Bob Laptop'])
+        failure=self.ui('create',409,brief='Test',constraints='',assetNode='damien',textNode=self.nid)
+        self.assertIn('Big Bob Laptop',failure['error'])
+        self.assertIn('Offline',failure['error'])
+        self.agent('poll',ready=True)
+        self.assertEqual(self.ui('nodes')['split']['textNode'],self.nid)
+        self.assertEqual(rename('')['label'],'Laptop')
+        self.assertEqual(rename('',node='damien')['label'],'DAMIEN')
+
+    def test_local_name(self):
+        with patch('outbound.socket.gethostname',return_value='Damien'):
+            spec=self.server.paired.display(dict(id='local',label='This PC · Qwen and Shapecast',transport='local'))
+            self.assertEqual(spec['label'],'DAMIEN')

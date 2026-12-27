@@ -4,6 +4,8 @@ import hmac
 import re
 import secrets
 import threading
+import socket
+import unicodedata
 import time
 
 from common import Problem, text, validate_plan
@@ -70,9 +72,45 @@ class Directory:
         self.code = None
         self.workers = {}
         with cloud.store.connection() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS device_names (id TEXT PRIMARY KEY, alias TEXT NOT NULL)')
+            self.aliases = dict(db.execute('SELECT id,alias FROM device_names'))
+            cloud.config['nodes'] = [self.display(n) for n in cloud.config['nodes']]
             db.execute('CREATE TABLE IF NOT EXISTS paired_qwen (id TEXT PRIMARY KEY, label TEXT, digest TEXT)')
             for row in db.execute('SELECT id,label,digest FROM paired_qwen'):
                 self.attach(*row)
+
+    def display(self, spec):
+        original = spec['label']
+        if spec['transport'] == 'local' and re.match(r'^this pc\b', original, re.I):
+            original = socket.gethostname().upper()
+        return dict(spec, label=self.aliases.get(spec['id'], original), original=original)
+
+    def rename(self, data):
+        nodes = self.cloud.config['nodes']
+        node = data.get('id')
+        current = next((n for n in nodes if n['id'] == node), None)
+        if current is None:
+            raise Problem(404, 'Device is no longer enrolled.')
+        value = data.get('name')
+        if not isinstance(value, str) or any(unicodedata.category(c).startswith('C') for c in value):
+            raise Problem(400, 'Enter a single line of text.')
+        value = ' '.join(unicodedata.normalize('NFKC', value).split())
+        if len(value) > 40 or value.casefold() in ('this device','this pc'):
+            raise Problem(400, 'Choose a specific device name up to 40 characters.')
+        label = value or current['original']
+        if any(n['id'] != node and label.casefold() in (n['label'].casefold(), n['original'].casefold()) for n in nodes):
+            raise Problem(409, 'Another device already uses that name.')
+        with self.cloud.store.connection() as db:
+            if value:
+                db.execute('INSERT OR REPLACE INTO device_names VALUES (?,?)', (node,value))
+            else:
+                db.execute('DELETE FROM device_names WHERE id=?', (node,))
+        if value:
+            self.aliases[node] = value
+        else:
+            self.aliases.pop(node, None)
+        self.cloud.config['nodes'] = [dict(n,label=label) if n['id']==node else n for n in nodes]
+        return dict(label=label)
 
     def attach(self, node, label, digest):
         if node in self.cloud.clients:
@@ -81,11 +119,13 @@ class Directory:
         self.workers[node] = client
         self.cloud.clients[node] = client
         self.cloud.node_locks[node] = threading.Lock()
-        self.cloud.config['nodes'] = self.cloud.config['nodes'] + [client.spec]
+        self.cloud.config['nodes'] = self.cloud.config['nodes'] + [self.display(client.spec)]
 
     def manage(self, data):
         with self.cloud._gate, self.lock:
             action = data.get('action')
+            if action == 'rename':
+                return self.rename(data)
             if action == 'issue':
                 self.code = secrets.token_hex(6).upper()
                 self.deadline = time.monotonic() + 300
@@ -100,6 +140,8 @@ class Directory:
                 client = self.workers[node]
                 with self.cloud.store.connection() as db:
                     db.execute('DELETE FROM paired_qwen WHERE id=?', (node,))
+                    db.execute('DELETE FROM device_names WHERE id=?', (node,))
+                self.aliases.pop(node,None)
                 client.digest = None
                 if client.pending:
                     client.pending['done'].set()
@@ -109,7 +151,7 @@ class Directory:
                 # Keep a rejecting client until shutdown for references already in flight.
             elif action != 'list':
                 raise Problem(400, 'Unknown pairing action.')
-            return dict(workers=[dict(id=node, label=c.spec['label'], status=c.status(), load=c.load if c.status() != 'Offline' else {})
+            return dict(workers=[dict(id=node, label=self.aliases.get(node,c.spec['label']), status=c.status(), load=c.load if c.status() != 'Offline' else {})
                                  for node,c in self.workers.items()],
                         active=bool(self.code and time.monotonic() < self.deadline))
 
@@ -128,8 +170,8 @@ class Directory:
                 raise Problem(400, 'Invalid device name.')
             if len(self.cloud.config['nodes']) >= 16:
                 raise Problem(409, 'Directory full.')
-            if any(c.spec['label'].lower()==name.lower() for c in self.workers.values()):
-                raise Problem(409, 'Device already enrolled. Revoke its previous pairing first.')
+            if any(name.casefold() in (n['original'].casefold(), n['label'].casefold()) for n in self.cloud.config['nodes']):
+                raise Problem(409, 'Name already used. Check enrolled devices and display names.')
             node = 'pull-' + secrets.token_hex(10)
             secret = secrets.token_hex(32)
             digest = hashlib.sha256(secret.encode()).hexdigest()

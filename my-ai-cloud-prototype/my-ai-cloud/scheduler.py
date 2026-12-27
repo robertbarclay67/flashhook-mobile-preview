@@ -121,7 +121,10 @@ class Coordinator:
             rows = self.nodes()
             for nid, cap in ((asset_node, 'shapecast'), (text_node, 'qwen')):
                 if not any(r['id']==nid and r['available'] and r['capabilities'].get(cap, {}).get('ready') for r in rows):
-                    raise Problem(409, 'Selected split worker unavailable. Refresh the AI Directory. No fallback.')
+                    row = next((r for r in rows if r['id']==nid), {})
+                    engine = 'Shapecast' if cap == 'shapecast' else 'Qwen'
+                    reason = row.get('diagnostic') or row.get('capabilities',{}).get(cap,{}).get('diagnostic') or 'Select an enrolled worker.'
+                    raise Problem(409, f"{row.get('label', 'Missing device')} · {engine} unavailable. {reason} No fallback.")
         brief = text(brief, 4000, 'Project brief')
         if not isinstance(constraints, str) or len(constraints) > 500:
             raise Problem(400, 'Locked constraints must be at most 500 characters.')
@@ -464,7 +467,7 @@ class Coordinator:
                 w['resumeRequired'] = pending.get('requiresSession', False)
             if review:
                 w['review'] = {k: review[k] for k in ('id', 'payload', 'schemaHash', 'expires')} if review['owner'] == owner else {'otherSession': True}
-        return {'workflows': rows, 'nodes': [{k:n[k] for k in ('id','label','capabilities','transport')} for n in self.config['nodes']], 'director': self.config['director'],
+        return {'workflows': rows, 'nodes': [{k:n[k] for k in ('id','label','capabilities','transport','original') if k in n} for n in self.config['nodes']], 'director': self.config['director'],
                 'reservations': self.store.reservations(), 'prototype': '0.2', 'demo': getattr(self, 'demo', False),
                 'schedulerError': self.scheduler_error,
                 'diagnostic': 'FIFO admission is integrated. Status has separate capacity. No automatic retry of uncertain generation.'}

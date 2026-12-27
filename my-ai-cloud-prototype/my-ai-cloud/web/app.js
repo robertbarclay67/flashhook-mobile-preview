@@ -77,7 +77,7 @@ function render() {
   }
   if (w.split) {
     const a=w.tasks.asset, t=w.tasks.writing;
-    $('summary').textContent += ' · Split plan and writing on ' + w.planner;
+    $('summary').textContent += ' · Split plan and writing on ' + (snapshot.nodes.find(n=>n.id===w.planner)?.label || w.planner);
     if (a.finished && t.finished && a.started && t.started) {
       const overlap=Math.max(0,Math.min(a.finished,t.finished)-Math.max(a.started,t.started));
       $('summary').textContent += ' · Coordinator task overlap ' + overlap.toFixed(1) + ' s (includes polling delay)';
@@ -101,7 +101,7 @@ function render() {
   if (review) {
     if (reviewing !== review.id) { reviewing = review.id; dirty = false; $('approval').checked = false; }
     $('reviewPayload').textContent = JSON.stringify(review.payload, null, 2);
-    $('reviewDestination').textContent = 'Worker ' + w.tasks.asset.nodeId + ' · POST /v1/jobs · schema ' + review.schemaHash.slice(0, 12) + ' · expires ' + formatTime(review.expires);
+    $('reviewDestination').textContent = 'Worker ' + (snapshot.nodes.find(n=>n.id===w.tasks.asset.nodeId)?.label || w.tasks.asset.nodeId) + ' · POST /v1/jobs · schema ' + review.schemaHash.slice(0, 12) + ' · expires ' + formatTime(review.expires);
   }
   $('start').disabled = !review || dirty || !$('approval').checked || review.expires <= Date.now() / 1000;
   showStage(w);
@@ -115,11 +115,21 @@ async function refresh() {
     snapshot = await api('/api/cloud/snapshot'); $('demo').hidden = !snapshot.demo;
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
+      const host=snapshot.nodes.find(n=>n.transport==='local');
+      $("hostName").textContent=host ? 'Coordinator · '+host.label : 'Coordinator';
       for (const [id, capability] of [['assetNode', 'shapecast'], ['textNode', 'qwen']]) {
         const previous = $(id).value;
         $(id).replaceChildren();
         for (const n of snapshot.nodes.filter(node => node.capabilities.includes(capability))) { const option = document.createElement('option'); option.value = n.id; option.textContent = n.label; $(id).append(option); }
         if (populated) $(id).value = previous;
+      }
+      if (location.protocol === 'https:') {
+        const picker=$('nameDevice'), previous=picker.value;
+        picker.replaceChildren();
+        for (const n of snapshot.nodes) addOption(picker,n.id,n.original && n.label!==n.original ? n.label+' ('+n.original+')' : n.label);
+        if (snapshot.nodes.some(n=>n.id===previous)) picker.value=previous;
+        else loadName();
+        $('nodeList').replaceChildren();
       }
       populated = directoryKey;
     }
@@ -513,6 +523,25 @@ $('newProject').addEventListener('click', () => {
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
 });
 $('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearModel(); await api('/api/lock'); location.reload(); }));
+function loadName(){
+  const n=snapshot?.nodes.find(n=>n.id===$('nameDevice').value);
+  $('friendly').value=n && n.label!==n.original ? n.label : '';
+  $('nameResult').textContent='';
+}
+$('nameDevice').addEventListener('change',loadName);
+async function saveDeviceName(reset){
+  const id=$('nameDevice').value, name=reset?'':$('friendly').value.trim();
+  if (!reset && !name) { $('nameResult').textContent='Enter a name or choose Use original name.'; return; }
+  try {
+    const saved=await api('/api/cloud/pairing',{action:'rename',id,name});
+    $('friendly').value=reset?'':saved.label;
+    $('nameResult').textContent='Saved as '+saved.label;
+    $('planError').hidden=true;
+    await refresh(); await showWorkers();
+  } catch(e) { $('nameResult').textContent=e.message; }
+}
+$('saveName').addEventListener('click',()=>saveDeviceName(false));
+$('resetName').addEventListener('click',()=>saveDeviceName(true));
 const pairApi = (action,id) => api('/api/cloud/pairing',{action,id});
 $('workerPanel').hidden = location.protocol !== 'https:';
 $('pairOrigin').textContent = location.origin;
@@ -623,8 +652,14 @@ $('exportResult').addEventListener('click', () => attempt(async () => {
   say('Result downloaded locally. Attach the text to your FlashHook project if desired.');
 }));
 $('projectForm').addEventListener('submit', event => { event.preventDefault(); attempt(async () => {
+  $('planError').hidden=true;
   importSequence++; $('planButton').disabled = true; $('newProject').disabled = true; $('briefFile').disabled = true;
   try { const result = await api('/api/cloud/create', { brief: $('brief').value, constraints: $('constraints').value, assetNode: $('assetNode').value, textNode: $('textNode').value, split: $('splitMode').checked }); creating = false; selected = result.workflowId; reviewing = null; dirty = false; $('approval').checked = false; $('payload').value = '{}'; $('schema').textContent = 'Not checked in this view.'; $('brief').value = ''; $('constraints').value = ''; await refresh(); say('Qwen is planning. You can track progress on the workflow board.'); }
+  catch(e) {
+    $('planError').textContent=e.message;
+    $('planError').hidden=false;
+    throw e;
+  }
   finally { $('planButton').disabled = false; $('newProject').disabled = false; $('briefFile').disabled = false; }
 }); });
 $('getSchema').addEventListener('click', () => attempt(async () => { say('Reading the selected worker’s installed contract…'); const result = await api('/api/cloud/schema', { workflowId: selected }); $('schema').textContent = JSON.stringify(result.schema, null, 2); say('Live schema received. Use only its supported settings.'); }));

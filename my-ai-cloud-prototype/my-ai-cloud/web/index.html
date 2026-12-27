@@ -11,14 +11,14 @@
 <body>
 <header class="topbar">
   <a class="brand" href="/">⚡ <span>FlashHook</span><span class="brand-divider">/</span><span class="product">My AI Cloud</span></a>
-  <span class="environment"><span class="dot"></span> Local coordinator</span>
+  <span class="environment"><span class="dot"></span> <span id="hostName">Coordinator</span></span>
 </header>
 <main>
   <div class="page-title"><div><h1>AI Director</h1><p class="muted">Plan, approve and track work on your own machines.</p></div></div>
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.2.8 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.2.8.1 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -46,6 +46,14 @@
           <div class="titleRow"><div><h2>AI Directory</h2><p class="muted">Read-only checks for the installed engines. No generation is submitted.</p></div><button id="checkNodes" class="secondary">Discover approved apps</button></div>
           <div id="nodeList" class="nodes"><p class="muted">Check workers to see current availability and diagnostics.</p></div>
           <section id="workerPanel">
+            <h3>Device names</h3>
+            <p class="muted">Names apply across My AI Cloud. Your computer name and pairing stay unchanged. This browser controls jobs. Phone apps are not shared automatically.</p>
+            <label for="nameDevice">Device</label><select id="nameDevice"></select>
+            <label for="friendly">Display name</label>
+            <input id="friendly" maxlength="40" placeholder="Laptop" autocomplete="off">
+            <button type="button" id="saveName">Save name</button>
+            <button type="button" id="resetName" class="secondary">Use original name</button>
+            <p id="nameResult" role="status"></p>
             <h3>Pair a Qwen laptop</h3>
             <p class="muted">Run the laptop worker and enter this private address and a one-time code. The laptop receives planning and writing prompts for projects routed to it.</p>
             <p id="pairOrigin"></p>
@@ -82,6 +90,7 @@
             <button type="button" id="findPair" class="secondary">Find available pair</button>
             <p id="pairStatus" role="status" class="muted">No automatic fallback. Review the selected devices before planning.</p>
             <button id="planButton">Create Qwen plan →</button>
+            <p id="planError" role="alert" hidden></p>
           </form>
         </section>
         <div id="detail" hidden>

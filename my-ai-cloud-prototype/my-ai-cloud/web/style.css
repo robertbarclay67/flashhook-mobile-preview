@@ -93,3 +93,8 @@ footer{padding:12px 0 18px}
 .print-palette{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}.print-palette span{border:1px solid var(--line);border-radius:5px;padding:3px 8px;font:12px Consolas,monospace}
 .native-canvas{display:block;max-width:100%;width:100%;height:auto;border:1px solid var(--line);border-radius:9px;background:#10171e;margin-top:10px}
 #printPreviewBox,#nativePreviewBox{margin-top:12px}
+
+#planError{padding:12px;border-left:4px solid #ef8d7e;background:#351e21;color:#ffd0c9;overflow-wrap:anywhere}
+#workerPanel,#nameDevice,.settings-body,.node{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#workerPanel button{margin-top:8px}
+.environment{white-space:normal;overflow-wrap:anywhere;min-width:0}
