@@ -207,7 +207,8 @@ class CloudHandler(Handler):
                 raise Problem(404, 'Print exports require a real completed asset job.')
             action,wid=match.groups()
             projects=self.server.print_projects
-            if not self.server.print_slot.acquire(blocking=False):
+            # A phone can request a download before the preceding response finishes cleanup.
+            if not self.server.print_slot.acquire(timeout=0.25):
                 raise Problem(429, 'Print preparation is busy. Try again later.')
             try:
                 projects.previews.job(wid)
