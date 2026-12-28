@@ -24,7 +24,9 @@ class ReleaseChecks(unittest.TestCase):
             git('add','.')
             git('commit','-qm','old')
             old=git('rev-parse','HEAD')
-            git('commit','--allow-empty','-qm','new')
+            git('config','uploadpack.allowFilter','true')
+            (app/'laptop.py').write_text('# new revision')
+            git('commit','-am','new','-q')
             new=git('rev-parse','HEAD')
             with patch.object(m,'REPO',str(repo)):
                 self.assertIsNone(m.available(base,new))
@@ -32,8 +34,14 @@ class ReleaseChecks(unittest.TestCase):
                 with self.assertRaises(ValueError):m.stage(base,'0'*40,old,worker=True)
                 actual=subprocess.run
                 def simulate(cmd,**kw):
-                    if cmd[0]=='git':return actual(cmd,**kw)
-                    self.assertTrue((kw['cwd']/'laptop.py').exists())
+                    if cmd[0]=='git':
+                        if cmd[1]=='fetch':
+                            self.assertFalse(any(x.startswith('--filter') for x in cmd))
+                        if cmd[1]=='restore':
+                            import os
+                            kw['env']=dict(kw['env'],GIT_NO_LAZY_FETCH='1')
+                        return actual(cmd,**kw)
+                    self.assertEqual((kw['cwd']/'laptop.py').read_text(),'# new revision')
                     return subprocess.CompletedProcess(cmd,0,stderr=b'Ran 1 test\nOK')
                 with patch.object(m.subprocess,'run',side_effect=simulate):
                     self.assertTrue(Path(m.stage(base,new,old,worker=True)).exists())
