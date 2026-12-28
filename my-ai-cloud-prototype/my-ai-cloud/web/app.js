@@ -8,7 +8,7 @@ async function api(route, data = {}) {
     headers: { 'Content-Type': 'application/json', 'X-FlashHook-CSRF': csrf }, body: JSON.stringify(data) });
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 401) { clearGpuApps(); if(snapshot?.updates && route==='/api/cloud/snapshot'){location.reload();throw Error('Reloading after session ended.');} clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { clearSlices(); clearGpuApps(); if(snapshot?.updates && route==='/api/cloud/snapshot'){location.reload();throw Error('Reloading after session ended.');} clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
     throw new Error(result.error || 'Coordinator request failed.');
   }
   return result;
@@ -34,7 +34,7 @@ function showStage(w) {
     awaiting_approval: [2, 'Inspect the exact request and approve it to start both tasks.'],
     queued: [3, 'Approved. Both tasks are queued for execution.'],
     running: [3, 'Track generation and writing independently below.'],
-    completed: [4, 'Both tasks completed. Inspect the asset in Shapecast.'],
+    completed: [4, 'Generation and writing finished. Review the model below or in Shapecast.'],
     cancelled: [-1, 'Project cancelled. Inspect any previously dispatched job in Shapecast.'],
     needs_attention: [-1, 'Action required. Check the task diagnostics; uncertain submissions must not be repeated.']
   };
@@ -234,6 +234,7 @@ function render() {
   updateModel(w);
   updateChoices(w);
   updateRecovery(w);
+  updateSlice(w);
   if (!w) return;
   $('projectTitle').textContent = w.brief.slice(0, 140);
   $('workflowState').textContent = statusText(w.state);
@@ -560,6 +561,15 @@ function renderActivity(s) {
       add(card,'small','Check laptop power and Tailscale. Open the worker and choose Resume sharing. Keep the current pairing.');
     }
     if(d?.revision)add(card,'small','Worker '+d.revision.slice(0,10),'muted');
+    if(s.slicing?.enabled && !s.demo && n.transport==='outbound'){
+      const worker=s.slicing.workers?.find(item=>item.id===n.id);
+      if(worker)add(card,'small','Bambu Studio · '+(worker.ready?'Ready for slicing':worker.message||'Unavailable'),'muted');
+      for(const w of s.workflows){
+        const part=s.slicing.jobs?.[w.id];
+        if(part?.node===n.id && part.jobId===w.tasks.asset.jobId && ['queued','slicing','review'].includes(part.stage))
+          add(card,'div','Bambu Studio · '+(part.stage==='review'?'Review ready':part.stage)+' · '+w.brief.slice(0,48),'liveTask');
+      }
+    }
     add(card,'small',stale?'Last report '+d.age+' s ago · stale':(d?.status || 'No telemetry')+(d?.age!=null?' · '+d.age+' s ago':''),'muted');
     for (const [key,title] of [['cpu','CPU'],['gpu','GPU'],['memory','RAM']]) {
       const value=stale?null:d?.load?.[key], line=add(card,'div','','usageRow');
@@ -588,7 +598,8 @@ function renderActivity(s) {
       if (recent) add(card,'small',recent.name+' · '+statusText(recent.status)+' · View app activity','muted');
     }
     const active=rows.filter(r=>r.id===n.id && r.live);
-    if (!active.length) add(card,'small','No active project tasks','muted');
+    const busySlicing=s.slicing?.enabled && Object.values(s.slicing.jobs||{}).some(j=>j.node===n.id && j.stage==='slicing');
+    if (!active.length && !busySlicing) add(card,'small','No active project tasks','muted');
     for (const r of active) {
       add(card,'div',r.title.split(' · ')[0]+' · '+r.detail,'liveTask');
       add(card,'small',r.brief+' · Start '+stamp(r.task.started));
@@ -615,7 +626,7 @@ async function refresh() {
   try {
     const next = await api('/api/cloud/snapshot');
     if ($('workspace').hidden) return;
-    snapshot=next; received=true; showPriority(snapshot); updateGpuApps(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
+    snapshot=next; received=true; sliceNotices(snapshot); showPriority(snapshot); updateGpuApps(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');
@@ -640,7 +651,7 @@ async function refresh() {
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
   } catch (error) {
-    clearGpuApps();
+    clearSlices(); clearGpuApps();
     if ($('activityStamp')) $('activityStamp').textContent=received ? 'Connected · display error' : 'Disconnected · readings paused';
     throw error;
   } finally { polling = false; }
@@ -666,15 +677,15 @@ async function modelRequest(action, id, file = null) {
     body: file || '{}'
   });
   if (!response.ok) {
-    if (response.status === 401) { clearGpuApps(); clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { clearSlices(); clearGpuApps(); clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
     const result = await response.json(); throw new Error(result.error || 'Model request failed.');
   }
   return action === 'view' ? response.arrayBuffer() : response.json();
 }
 function modelInfo(info) {
   modelReady = info.attached;
-  $('modelBadge').textContent = info.attached ? 'Owner-attached GLB' : 'Export required';
-  $('modelStatus').textContent = info.attached ? 'Saved on this coordinator · ' + (info.bytes / 1048576).toFixed(1) + ' MiB. Open the preview on this device.' : 'The job completed, but no model file has been attached yet.';
+  $('modelBadge').textContent = info.attached ? 'Saved GLB' : 'No saved model yet';
+  $('modelStatus').textContent = info.attached ? 'Saved on this coordinator · ' + (info.bytes / 1048576).toFixed(1) + ' MiB. Open the preview on this device.' : 'There is no saved GLB yet. If you selected laptop slicing, check the handoff above before attaching a file.';
   $('modelAttach').hidden = info.attached;
   $('viewModel').disabled = !info.attached; $('downloadModel').disabled = !info.attached;
   syncPrint();
@@ -714,7 +725,7 @@ $('viewModel').addEventListener('click',()=>attempt(async()=>{
     const canvas=$('modelCanvas').cloneNode(false);$('modelCanvas').replaceWith(canvas);
     const viewer=await window.ModelPreview.open(canvas,raw);
     if(sequence!==modelSequence){viewer.dispose();return;}
-    modelViewer=viewer;$('modelStatus').textContent='Model displayed · owner-attached export, not independently certified.';
+    modelViewer=viewer;$('modelStatus').textContent='Saved model displayed. Check its geometry before printing.';
   }catch(e){if(sequence===modelSequence){$('modelViewport').hidden=true;$('modelStatus').textContent=e.message;}throw e;}
   finally{if(sequence===modelSequence)$('viewModel').disabled=false;}
 }));
@@ -794,7 +805,7 @@ async function printRequest(action,id,data={},file=null,mode=null){
   if(file)headers['X-FlashHook-Print-Mode']=mode;
   const response=await fetch('/api/print/'+action+'/'+id,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,body:file||JSON.stringify(data)});
   if(!response.ok){
-    if(response.status===401){clearGpuApps();clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
+    if(response.status===401){clearSlices();clearGpuApps();clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
     const result=await response.json();throw new Error(result.error||'Print preparation failed.');
   }
   return ['generate','download','preview','native-image','coupon','assembly-preview','assembly-download'].includes(action)?response.arrayBuffer():response.json();
@@ -1031,7 +1042,7 @@ $('newProject').addEventListener('click', () => {
   if (!snapshot) return;
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
 });
-$('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearGpuApps(); clearModel(); await api('/api/lock'); location.reload(); }));
+$('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearSlices(); clearGpuApps(); clearModel(); await api('/api/lock'); location.reload(); }));
 function loadName(){
   const n=snapshot?.nodes.find(n=>n.id===$('nameDevice').value);
   $('friendly').value=n && n.label!==n.original ? n.label : '';
@@ -1263,3 +1274,294 @@ $('maintPanel').addEventListener('toggle',()=>{if($('maintPanel').open)maintain(
 for(const [id,action] of Object.entries({Refresh:'status',Enable:'enable',Pause:'pause',Cancel:'cancel',Check:'check',Install:'install',Restart:'restart',Rollback:'rollback',Reboot:'reboot'})){
   $('maint'+id).addEventListener('click',()=>maintain(action));
 }
+
+// The slice review stays anchored to a single project, source job and output.
+// Never transfer consent, typed PINs or delayed images across projects.
+let sliceView=null, sliceNoticeKey='';
+const sliceApi=data=>api('/api/cloud/slicing',data);
+const sliceStates={
+  setup:'One-time handoff', waiting:'Waiting for model', preparing:'Preparing model', queued:'Queued for laptop',
+  slicing:'Slicing', review:'Review ready', approved:'Approved', rejected:'Rejected', blocked:'Blocked', cancelled:'Cancelled'
+};
+function sliceNotices(s){
+  const ready=s.slicing?.enabled && !s.demo ? s.workflows.filter(w=>{
+    const job=s.slicing.jobs?.[w.id];
+    return job?.stage==='review' && job.jobId===w.tasks.asset.jobId;
+  }) : [];
+  const key=JSON.stringify(ready.map(w=>[w.id,w.brief,s.slicing.jobs[w.id].id]));
+  if(key===sliceNoticeKey)return;
+  sliceNoticeKey=key;
+  const notices=$('sliceNotices');
+  notices.hidden=!ready.length;
+  notices.replaceChildren();
+  for(const w of ready){
+    const target=s.slicing.jobs[w.id].id;
+    const link=button('Review slice → '+w.brief.slice(0,72),()=>{
+      const latest=snapshot?.workflows.find(item=>item.id===w.id);
+      if(!latest || snapshot.slicing?.jobs?.[w.id]?.id!==target || $('workspace').hidden)return;
+      selectWorkflow(latest);
+      $('sliceTitle').focus({preventScroll:true});
+      $('slicePanel').scrollIntoView({block:'start'});
+    });
+    link.className='secondary';
+    notices.append(link);
+  }
+}
+function clearSliceView(){
+  if(sliceView?.timer)clearTimeout(sliceView.timer);
+  sliceView=null;
+  $('slicePin').value='';
+  $('sliceReviewed').checked=false;
+  $('sliceCanvas').width=0;
+  $('sliceCanvas').hidden=$('slicePanel').hidden=$('sliceSamples').hidden=true;
+  $('sliceLayerButtons').replaceChildren();
+  $('sliceNode').replaceChildren();
+  for(const name of ['Status','Route','Project','Reference','Updated','Message','Spec','Manual','Result','PreviewStatus','Caption','Hash','File','Availability','Dimensions','Layers','Time','Filament'])
+    $('slice'+name).textContent='';
+}
+function clearSlices(){
+  clearSliceView();
+  sliceNoticeKey='';
+  $('sliceNotices').replaceChildren();
+  $('sliceNotices').hidden=true;
+  if(snapshot)delete snapshot.slicing;
+}
+function updateSlice(w){
+  const s=snapshot?.slicing, a=w?.tasks.asset, job=s?.jobs?.[w?.id];
+  const host=snapshot?.nodes.find(n=>n.id===a?.nodeId && n.transport==='local');
+  const active=a?.jobId && w.dispatchId && w.state!=='cancelled' && a.engine==='shapecast' &&
+    ['queued','pending','submitted','running','processing','generating_shape','generating_texture','generating_textures',
+      'texturing','rigging','exporting','awaiting_views','awaiting_rig','generating_image','awaiting_selection','reconciling','completed'].includes(a.state);
+  const same=job?.jobId===a?.jobId ? job : null;
+  if(!s?.enabled || snapshot.demo || $('workspace').hidden || !host || !a?.jobId || (!active && !same)){
+    if(sliceView)clearSliceView();
+    return;
+  }
+  const stage=same?.stage || 'setup';
+  const setup=active && ['setup','cancelled','rejected','blocked'].includes(stage);
+  const key=JSON.stringify([w.id,a.jobId,job?.id,stage,same?.stats?.sha256,same?.node,same?.printer,same?.sizeMm,setup]);
+  if(sliceView?.key!==key){
+    clearSliceView();
+    sliceView={key,wid:w.id,jobId:a.jobId,previousId:job?.id,id:same?.id,stage,setup,hash:same?.stats?.sha256};
+    $('slicePanel').hidden=false;
+    $('slicePanel').classList.toggle('review',stage==='review');
+    $('sliceBadge').textContent=sliceStates[stage]||'Status unavailable';
+    $('sliceProject').textContent=w.brief.slice(0,84);
+    $('sliceReference').textContent=(w.retrySource?.file?'Saved reference '+w.retrySource.file+' · ':'')+'Job '+a.jobId;
+    $('sliceSize').value=String(same?.sizeMm||150);
+    $('slicePrinter').value=same?.printer||'x1c';
+    $('sliceSetup').hidden=!setup;
+    $('sliceReview').hidden=stage!=='review' && stage!=='approved';
+    $('sliceCheck').hidden=$('sliceReload').hidden=true;
+    $('sliceArm').hidden=!setup;
+    $('sliceApprove').hidden=$('sliceReject').hidden=stage!=='review';
+    $('sliceCancel').hidden=!['waiting','queued'].includes(stage);
+    $('sliceManual').textContent=stage==='approved'
+      ? 'On the laptop, select the entry ending in '+String(same.stats?.sha256||'').slice(0,12)+
+        ' in the worker and choose Open approved slice. Open plate.gcode.3mf in Bambu Studio. Check every layer, supports, build plate and filament before starting a print manually.' : '';
+    const stats=same?.stats;
+    if(stats && !$('sliceReview').hidden){
+      $('sliceLayers').textContent=String(stats.layers||'—');
+      $('sliceTime').textContent=stats.time||'—';
+      $('sliceFilament').textContent=stats.filament||'—';
+      $('sliceHash').textContent='Sliced file · '+String(stats.sha256||'').slice(0,12);
+      $('sliceFile').textContent='SHA-256 · '+stats.sha256;
+      $('sliceDimensions').textContent=[Array.isArray(same.dimensions) && same.dimensions.length===3
+        ? same.dimensions.map(v=>Number(v).toFixed(1)).join(' × ')+' mm' : '',
+        stats.version && 'Bambu Studio '+stats.version].filter(Boolean).join(' · ');
+    }
+    if(stage==='review' && /^[a-f0-9]{64}$/.test(sliceView.hash))loadSlicePreview();
+    if(modelKey===w.id && !modelReady && ['queued','slicing','review','approved'].includes(stage)){
+      const seq=modelSequence;
+      modelRequest('info',w.id).then(info=>{if(seq===modelSequence && info.attached)modelInfo(info);}).catch(()=>{});
+    }
+  }
+  const v=sliceView;
+  v.complete=a.state==='completed';
+  v.host=host.label;
+  v.job=same;
+  v.workers=(s.workers||[]).filter(worker=>snapshot.nodes.some(n=>n.transport==='outbound' && n.id===worker.id));
+  const options=JSON.stringify(v.workers.map(worker=>[worker.id,worker.label]));
+  if(setup && v.options!==options){
+    const was=$('sliceNode').value;
+    const previous=v.options===undefined ? same?.node : was;
+    v.options=options;
+    $('sliceNode').replaceChildren();
+    addOption($('sliceNode'),'',v.workers.length?'Choose a laptop':'No paired laptop');
+    for(const worker of v.workers)addOption($('sliceNode'),worker.id,worker.label);
+    const current=v.workers.find(worker=>worker.id===previous);
+    $('sliceNode').value=current?.id||(!previous && v.workers.length===1?v.workers[0].id:'');
+    $('slicePin').value='';
+  }
+  $('sliceUpdated').textContent=same?.updated?'Updated '+new Date(same.updated*1000).toLocaleString():'';
+  const hint=setup
+    ? (v.complete?'Send a copy of the finished model to Bambu Studio for slicing.':'Automatically send a copy to Bambu Studio when this job finishes.')+' The original stays on '+v.host+'.'
+    : (stage==='review'?'Check the first layer, profile and size before approving this sliced file.':'');
+  if($('sliceStatus').textContent!==hint)$('sliceStatus').textContent=hint;
+  $('sliceMessage').textContent=same?.message||'';
+  syncSlice();
+}
+function syncSlice(){
+  const v=sliceView;
+  if(!v)return;
+  const node=v.setup?$('sliceNode').value:v.job.node;
+  const worker=v.workers.find(row=>row.id===node);
+  const printer=v.setup?$('slicePrinter').value:v.job.printer;
+  const mm=v.setup?Number($('sliceSize').value):v.job.sizeMm;
+  const limit=printer==='x1c'?245:170;
+  const sized=Number.isInteger(mm)&&mm>=10&&mm<=limit;
+  const validPrinter=['x1c','a1-mini'].includes(printer);
+  const unavailable=worker?.ready && !worker.printers?.includes(printer);
+  const valid=worker && sized && validPrinter && !unavailable;
+  const review=v.stage==='review' && /^[a-f0-9]{64}$/.test(v.hash);
+  const canCancel=['waiting','queued'].includes(v.stage);
+  const canAct=!v.busy && !v.sent;
+  const pin=canAct && /^\d{4}$/.test($('slicePin').value);
+  $('sliceSize').max=String(limit);
+  $('sliceLimit').textContent='10–'+limit+' mm · whole numbers';
+  $('sliceRoute').textContent=v.host+' → '+(worker?.label || (!v.setup&&v.job?.label) || 'Laptop')+' → Review';
+  $('sliceSpec').textContent=(printer==='x1c'?'X1 Carbon':printer==='a1-mini'?'A1 mini':'Check profile')+' · '+(sized?mm+' mm':'Check size');
+  $('sliceAvailability').textContent=v.setup || v.stage==='queued' ? (
+    !worker?(v.workers.length?'Choose the paired laptop.':'Pair a laptop in Settings & connections → AI Directory.') :
+    unavailable?'This profile is unavailable on the laptop. Check the installed Bambu Studio presets.' :
+    worker.ready?'Bambu Studio is ready on '+worker.label+'.' :
+      [worker.message,'This handoff waits for the laptop. Update its worker, choose Resume sharing, then enable Allow Bambu Studio slicing.'].filter(Boolean).join(' ')
+  ) : '';
+  $('sliceActions').hidden=!(v.setup && worker || review || canCancel);
+  for(const id of ['sliceNode','slicePrinter','sliceSize','slicePin','sliceReviewed'])$(id).disabled=!canAct;
+  $('sliceArm').textContent=v.complete?'Slice this model once':'Slice once when ready';
+  $('sliceArm').disabled=!(v.setup && valid && pin);
+  $('sliceApprove').disabled=!(review && v.drawn && Date.now()<v.expires && $('sliceReviewed').checked && pin);
+  $('sliceReject').disabled=!(review && pin);
+  $('sliceCancel').disabled=!(canCancel && pin);
+  $('sliceReload').disabled=!canAct || !!v.loading;
+}
+// A successful first-layer decode gates review. Other samples are optional,
+// never substitute for the first and stay local to this single preview.
+async function sliceLayer(data){
+  const bytes=Uint8Array.from(atob(data.png),c=>c.charCodeAt(0));
+  const image=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+  try{
+    if(image.width!==512 || image.height!==512)throw Error('Unexpected slice preview dimensions.');
+    const canvas=document.createElement('canvas');
+    drawReference(canvas,image,512);
+    return {layer:data.layer,canvas};
+  }finally{image.close();}
+}
+function showSliceLayers(v,layers){
+  const buttons=[];
+  v.layers=layers;
+  function display(item){
+    if(v!==sliceView || layers!==v.layers || v.busy || v.sent)return;
+    drawReference($('sliceCanvas'),item.canvas,512);
+    buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(item===layers[i])));
+    const name=item.layer===1?'First layer':'Layer '+item.layer+' of '+v.job.stats.layers;
+    $('sliceCaption').textContent=name+' · extrusion paths. Check all layers and overhangs in Bambu Studio.';
+  }
+  if(layers.length>1){
+    for(const item of layers){
+      const b=button(String(item.layer),()=>display(item));
+      b.className='secondary';
+      b.setAttribute('aria-label','Layer '+item.layer);
+      b.setAttribute('aria-controls','sliceCanvas');
+      buttons.push(b);
+    }
+    $('sliceLayerButtons').replaceChildren(...buttons);
+    $('sliceSamples').hidden=false;
+  }
+  display(layers[0]);
+}
+async function loadSlicePreview(){
+  const v=sliceView;
+  if(!v || v.stage!=='review' || v.busy || v.sent || v.loading)return;
+  clearTimeout(v.timer);
+  v.loading=true;
+  v.drawn=false;
+  $('slicePin').value='';
+  $('sliceCanvas').width=0;
+  v.layers=null;
+  $('sliceCanvas').hidden=$('sliceCheck').hidden=$('sliceSamples').hidden=true;
+  $('sliceLayerButtons').replaceChildren();
+  $('sliceReviewed').checked=false;
+  $('sliceReload').hidden=false;
+  $('slicePreviewStatus').textContent='Loading the sliced first layer…';
+  $('sliceResult').textContent=$('sliceCaption').textContent='';
+  try{
+    const result=await sliceApi({action:'preview',workflowId:v.wid,id:v.id});
+    if(v!==sliceView)return;
+    if(result.sha256!==v.hash || typeof result.png!=='string' || result.png.length>710000)
+      throw Error('Cannot match the preview to this sliced file. Refresh before approval.');
+    const first=await sliceLayer({layer:1,png:result.png});
+    if(v!==sliceView)return;
+    const samples=[];
+    let budget=1048592-result.png.length; // 768 KiB in base64, including padding.
+    if(Array.isArray(result.samples))for(const row of result.samples.slice(0,4)){
+      if(!Number.isInteger(row?.layer) || row.layer<=1 || row.layer>v.job.stats.layers ||
+         samples.some(item=>item.layer===row.layer) || typeof row.png!=='string' ||
+         !row.png || row.png.length>Math.min(699052,budget))continue;
+      budget-=row.png.length;
+      samples.push(row);
+    }
+    const decoded=await Promise.all(samples.map(row=>sliceLayer(row).catch(()=>null)));
+    if(v!==sliceView || v.sent || v.busy)return;
+    showSliceLayers(v,[first,...decoded.filter(Boolean).sort((a,b)=>a.layer-b.layer)]);
+    $('sliceCanvas').hidden=$('sliceCheck').hidden=false;
+    $('slicePreviewStatus').textContent='';
+    v.drawn=true;
+    v.expires=Date.now()+14*60*1000;
+    v.timer=setTimeout(()=>{
+      if(v!==sliceView || v.sent)return;
+      $('slicePin').value='';
+      $('sliceReviewed').checked=false;
+      v.drawn=false;
+      $('slicePreviewStatus').textContent='Refresh the preview to renew your review.';
+      syncSlice();
+    },14*60*1000);
+  }catch(error){
+    if(v===sliceView)$('slicePreviewStatus').textContent=error.message||'Could not display this preview.';
+  }finally{
+    v.loading=false;
+    if(v===sliceView)syncSlice();
+  }
+}
+async function decideSlice(action){
+  const v=sliceView;
+  if(!v || v.wid!==selected || $('workspace').hidden || v.busy || v.sent)return;
+  syncSlice();
+  const submit=$({arm:'sliceArm',cancel:'sliceCancel',approve:'sliceApprove',reject:'sliceReject'}[action]);
+  if(submit.disabled || submit.hidden || $('sliceActions').hidden)return;
+  const data={action,workflowId:v.wid,pin:$('slicePin').value};
+  if(action==='arm'){
+    if(v.previousId)data.previousId=v.previousId;
+    Object.assign(data,{jobId:v.jobId,node:$('sliceNode').value,printer:$('slicePrinter').value,sizeMm:Number($('sliceSize').value)});
+  }else{
+    data.id=v.id;
+    if(action!=='cancel')data.sha256=v.hash;
+  }
+  v.busy=true;
+  $('slicePin').value='';
+  $('sliceReviewed').checked=false;
+  $('sliceResult').textContent='Sending your choice…';
+  syncSlice();
+  try{
+    await sliceApi(data);
+    v.sent=true;
+    if(v===sliceView)$('sliceResult').textContent='Saved. Checking the latest status…';
+  }catch(error){
+    if(v===sliceView)$('sliceResult').textContent=(error.message||'Connection lost.')+' Check the current status before trying again.';
+  }finally{
+    v.busy=false;
+    if(v===sliceView)syncSlice();
+  }
+  await attempt(refresh);
+}
+for(const name of ['sliceNode','slicePrinter','sliceSize'])$(name).addEventListener('input',()=>{
+  $('slicePin').value='';syncSlice();
+});
+$('slicePin').addEventListener('input',syncSlice);
+$('sliceReviewed').addEventListener('change',syncSlice);
+$('sliceReload').addEventListener('click',loadSlicePreview);
+$('sliceArm').addEventListener('click',()=>decideSlice('arm'));
+$('sliceCancel').addEventListener('click',()=>decideSlice('cancel'));
+$('sliceApprove').addEventListener('click',()=>decideSlice('approve'));
+$('sliceReject').addEventListener('click',()=>decideSlice('reject'));

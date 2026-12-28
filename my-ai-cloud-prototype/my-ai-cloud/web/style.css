@@ -155,3 +155,38 @@ label.gpuRow {cursor:pointer}
   #gpuReview,.gpuRow {padding:10px}
   #gpuApprove {width:100%}
 }
+
+/* One project, one slice. Keep review actions beside their own preview. */
+#sliceNotices button {display:block;text-align:left;width:100%;margin:0 0 12px;background:#1e2b21;color:var(--green);border-color:#779953;overflow-wrap:anywhere}
+#slicePanel {scroll-margin-top:12px;overflow-wrap:anywhere;border-color:#416378}
+#slicePanel.review {border-color:#779953;box-shadow:inset 3px 0 var(--green)}
+#slicePanel .titleRow {align-items:center}
+#sliceTitle {margin:0}
+#sliceTitle:focus {outline:none}
+#slicePanel.review #sliceBadge {background:#1e2b21;color:var(--green);border-color:#779953}
+#slicePanel p:empty {display:none}
+#slicePanel p {margin:9px 0}
+#slicePanel p:last-child {margin-bottom:0}
+#slicePanel .worker-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+#slicePanel select,#slicePanel input:not([type=checkbox]) {font-size:16px}
+#slicePanel button,#sliceNotices button {min-height:44px}
+#sliceReference {color:var(--muted);font-size:12px}
+#sliceRoute,#sliceManual {font-weight:600;font-size:14px;color:var(--blue)}
+#slicePreset,.slice-stats {margin:12px 0;background:var(--sub);padding:12px 14px;border:1px solid var(--line);border-radius:9px;font-size:13px}
+#slicePreset strong {font-size:15px}
+.slice-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;color:var(--muted);font-size:12px}
+.slice-stats strong {display:block;color:var(--text);font-weight:650;font-variant-numeric:tabular-nums;font-size:15px}
+#slicePanel figure {margin:0}
+#sliceSamples {max-width:600px;margin:auto}
+#sliceLayerButtons {display:flex;gap:5px;margin-top:6px}
+#sliceLayerButtons button {flex:1;min-width:0;margin:0;padding:6px 2px;font-size:13px;font-variant-numeric:tabular-nums}
+#sliceLayerButtons button[aria-pressed=true] {background:var(--green);color:var(--bg);border-color:var(--green)}
+#sliceCanvas {display:block;width:100%;max-width:600px;height:auto;margin:12px auto;border-radius:8px;background:#0e141a;border:1px solid var(--line)}
+#slicePin {max-width:11em;letter-spacing:.2em}
+#slicePreviewStatus,#sliceResult {font-size:14px;color:var(--orange)}
+@media(max-width:580px){
+  #slicePanel .worker-fields {grid-template-columns:minmax(0,1fr);gap:0}
+  #slicePanel .actions {gap:0}
+  #slicePanel .titleRow h2 {flex-basis:auto}
+  #slicePreset,.slice-stats {padding:10px}
+}

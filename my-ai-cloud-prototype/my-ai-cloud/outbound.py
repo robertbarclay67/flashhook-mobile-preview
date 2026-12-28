@@ -1,4 +1,4 @@
-"""Owner-enrolled pull workers. Only Qwen tasks leave the coordinator."""
+"""Owner-enrolled pull workers. Slice transfers require an extra, explicit opt-in."""
 import hashlib
 import hmac
 import re
@@ -32,12 +32,15 @@ class PullClient:
         self.sampled = None
         self.vram = None
         self.ready = False
+        self.slicing = False
         self.pending = None
 
     def status(self):
         age = None if self.last is None else int(time.monotonic() - self.last)
         if not self.digest:
             return 'Revoked'
+        if self.slicing:
+            return 'Slicing in Bambu Studio'
         if self.pending:
             return 'Working' if self.pending['taken'] else 'Waiting for pickup'
         if age is None or age >= 15:
@@ -82,6 +85,7 @@ class Directory:
         self.lock = threading.RLock()
         self.code = None
         self.release = None
+        self.slicing = None
         self.workers = {}
         with cloud.store.connection() as db:
             db.execute('CREATE TABLE IF NOT EXISTS device_names (id TEXT PRIMARY KEY, alias TEXT NOT NULL)')
@@ -154,6 +158,7 @@ class Directory:
                     db.execute('DELETE FROM paired_qwen WHERE id=?', (node,))
                     db.execute('DELETE FROM device_names WHERE id=?', (node,))
                 self.aliases.pop(node,None)
+                if self.slicing:self.slicing.revoke(node)
                 client.digest = None
                 if client.pending:
                     client.pending['done'].set()
@@ -200,7 +205,7 @@ class Directory:
                                age=int(now-c.sampled) if c.sampled is not None else None,
                                load=c.load if c.sampled is not None and now-c.sampled < 15 else {},
                                vram=c.vram if c.sampled is not None and now-c.sampled < 15 else None,
-                               picked=c.pending['operation'] if c.pending and c.pending['taken'] else None)
+                               picked='slice' if c.slicing else c.pending['operation'] if c.pending and c.pending['taken'] else None)
                     for node,c in self.workers.items()}
 
     def request(self, data, auth):
@@ -213,6 +218,8 @@ class Directory:
             if (not client or not re.fullmatch('Bearer [a-f0-9]{64}',auth) or
                     not hmac.compare_digest(client.digest, hashlib.sha256(auth[7:].encode()).hexdigest())):
                 raise Problem(403, 'Worker pairing rejected.')
+            if self.slicing and str(data.get('action','')).startswith('slice-'):
+                return self.slicing.request(data['id'],client,data)
             job = client.pending
             if data.get('action') in ('poll','telemetry'):
                 beat = data['action'] == 'telemetry'
@@ -227,11 +234,14 @@ class Directory:
                 revision=data.get('revision')
                 client.revision=revision if isinstance(revision,str) and re.fullmatch('[a-f0-9]{40}',revision) else None
                 client.ready = data.get('ready') is True
-                if not job and self.release and client.revision and self.release!=client.revision and data.get('follow') is True:
+                if not job and not client.slicing and self.release and client.revision and self.release!=client.revision and data.get('follow') is True:
                     from maintenance import idle
                     if idle(self.cloud.store):
                         client.ready=False
                         return dict(task=None,release=self.release)
+                if self.slicing:
+                    extra=self.slicing.poll(data['id'],client,data.get('studio'),not job)
+                    if not job:return dict(task=None,**extra)
                 if job and client.ready and not job['taken']:
                     job['taken'] = True
                     return dict(task={k:job[k] for k in ('id','operation','data')})

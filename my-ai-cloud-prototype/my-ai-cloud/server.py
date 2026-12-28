@@ -54,6 +54,7 @@ class CloudServer(BridgeServer):
         self.draining = False
         self.control = None
         self.gpu_apps = None
+        self.slicing = None
         self.coordinator = coordinator
         self.references = References(coordinator)
         self.previews = Previews(coordinator.store)
@@ -86,7 +87,10 @@ class CloudHandler(Handler):
                 if not mutation or not self.server.paired or self.headers.get('Cookie') or self.headers.get('Sec-Fetch-Mode'):
                     raise Problem(403,'Private worker connection required.')
                 data = self.body()
-                return self.send(200, self.server.paired.request(data,self.headers.get('Authorization','')))
+                result=self.server.paired.request(data,self.headers.get('Authorization',''))
+                if isinstance(result,bytes):
+                    return self.send(200,result,'application/octet-stream')
+                return self.send(200,result)
             except Problem as e:
                 return self.send(e.status, {'error':e.message})
             except Exception:
@@ -123,6 +127,11 @@ class CloudHandler(Handler):
                 if not self.server.paired:
                     raise Problem(403,'Pairing requires private HTTPS mode.')
                 result = self.server.paired.manage(data)
+            elif route == 'slicing':
+                if not (self.server.slicing and self.server.control and self.server.secure_browser and
+                        self.server.pin_mode and not getattr(cloud,'demo',False)):
+                    raise Problem(403,'Slicing requires a private, managed coordinator.')
+                result=self.server.slicing.handle(data,session)
             elif route == 'gpu-apps':
                 if not (self.server.gpu_apps and self.server.control and self.server.secure_browser
                         and self.server.pin_mode and not getattr(cloud,'demo',False)):
@@ -152,6 +161,9 @@ class CloudHandler(Handler):
                 for nid,monitor in cloud.resources.items():
                     devices[nid]['vram']=monitor.current
                 result['devices'] = devices
+                if self.server.slicing:
+                    try:result['slicing']=self.server.slicing.snapshot()
+                    except Exception:result['slicing']=dict(enabled=False)
                 if self.server.gpu_apps:
                     try:result['deviceApps']=self.server.gpu_apps.snapshot(owner)
                     except Exception:
@@ -383,7 +395,12 @@ def main():
                 from gpu_windows import Desktop
                 server.gpu_apps=GPUApps(cloud,Desktop())
                 server.gpu_apps.start()
-            if server.paired:server.paired.release=state['commit']
+            if server.paired:
+                server.paired.release=state['commit']
+                if server.pin_mode:
+                    from slicing import Handoffs
+                    server.slicing=Handoffs(server)
+                    server.slicing.start()
             threading.Thread(target=server.control.watch,args=(server,),daemon=True).start()
             del secret
             (args.managed_dir/'ready').write_text('ready')
@@ -394,6 +411,7 @@ def main():
         pass
     finally:
         if server:
+            if server.slicing:server.slicing.shutdown()
             if server.gpu_apps:server.gpu_apps.shutdown()
             server.server_close()
             server.sessions.clear()

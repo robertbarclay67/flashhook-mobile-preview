@@ -1,4 +1,6 @@
-# My AI Cloud 0.2.9 preview
+# My AI Cloud pairing
+
+For an existing managed v0.3.3 installation, keep the current pairing. See [Bambu Studio handoff](SLICING.md) to enable slicing separately. The legacy manual instructions below are for the earlier v0.2.9 preview.
 
 ## Coordinator on the existing Windows owner account
 

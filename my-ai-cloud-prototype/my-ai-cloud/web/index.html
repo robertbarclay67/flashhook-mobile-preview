@@ -14,11 +14,11 @@
   <span class="environment"><span class="dot"></span> <span id="hostName">Coordinator</span></span>
 </header>
 <main>
-  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.3.2.4 preview</small><p class="muted">Plan, approve and track work on your own machines.</p></div></div>
+  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.3.3 preview</small><p class="muted">Plan, approve and track work on your own machines.</p></div></div>
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.3.2.4 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.3.3 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -66,7 +66,7 @@
             <button type="button" id="resetName" class="secondary">Use original name</button>
             <p id="nameResult" role="status"></p>
             <h3>Pair a Qwen laptop</h3>
-            <p class="muted">Run the laptop worker and enter this private address and a one-time code. The laptop receives planning and writing prompts for projects routed to it.</p>
+            <p class="muted">Run the laptop worker and enter this private address and a one-time code. The laptop receives planning and writing prompts for projects routed to it. To share Bambu Studio too, enable slicing in the laptop worker.</p>
             <p id="pairOrigin"></p>
             <button id="issueCode" type="button">Get pairing code</button>
             <button id="cancelCode" type="button" class="secondary" hidden>Cancel code</button>
@@ -78,6 +78,7 @@
       <button id="lock" class="secondary lock">Lock workspace</button>
     </div>
     <div class="warning" id="selectionNotice" role="status" hidden></div>
+    <div id="sliceNotices" aria-label="Slices awaiting review" hidden></div>
     <details class="card activity" id="activityPanel" open>
       <summary>Live activity · <span id="activityStamp">Connecting…</span></summary>
       <div id="deviceGrid"></div>
@@ -187,6 +188,76 @@
             <label class="check"><input id="approval" type="checkbox"><span id="approvalLabel">I approve this exact Shapecast request and the Qwen writing task alongside it.</span></label>
             <button id="start" disabled>Approve and run both tasks</button>
             <p class="muted">Approval expires in five minutes and is bound to this session. A restart requires fresh approval. Uncertain submissions are never retried automatically.</p>
+          </section>
+          <section class="card" id="slicePanel" aria-labelledby="sliceTitle" hidden>
+            <div class="titleRow">
+              <h2 id="sliceTitle" tabindex="-1">Slice on laptop</h2>
+              <span id="sliceBadge" class="badge"></span>
+            </div>
+            <p id="sliceRoute"></p>
+            <strong id="sliceProject"></strong>
+            <p class="mono" id="sliceReference"></p>
+            <p class="muted" id="sliceUpdated"></p>
+            <p id="sliceStatus" role="status"></p>
+            <p id="sliceMessage" class="muted"></p>
+            <div id="sliceSetup" hidden>
+              <label for="sliceNode">Paired laptop</label>
+              <select id="sliceNode"></select>
+              <div class="worker-fields">
+                <div>
+                  <label for="slicePrinter">Bambu Studio profile</label>
+                  <select id="slicePrinter"><option value="x1c">X1 Carbon</option><option value="a1-mini">A1 mini</option></select>
+                </div>
+                <div>
+                  <label for="sliceSize">Longest dimension (mm)</label>
+                  <input id="sliceSize" type="number" inputmode="numeric" min="10" max="245" step="1" value="150" aria-describedby="sliceLimit">
+                  <small id="sliceLimit" class="muted"></small>
+                </div>
+              </div>
+            </div>
+            <p id="sliceAvailability" class="muted"></p>
+            <div id="slicePreset">
+              <strong id="sliceSpec"></strong>
+              <div>Single color · Generic PLA</div>
+              <div>0.4 mm nozzle · 0.20 mm Standard</div>
+              <div>Textured PEI Plate</div>
+            </div>
+            <div id="sliceReview" hidden>
+              <div class="slice-stats">
+                <div>Layers<strong id="sliceLayers"></strong></div>
+                <div>Est. time<strong id="sliceTime"></strong></div>
+                <div>Filament<strong id="sliceFilament"></strong></div>
+              </div>
+              <p id="sliceDimensions" class="muted"></p>
+              <div id="sliceSamples" hidden>
+                <small id="sliceSampleLabel" class="muted">Sampled layers only · tap a layer number</small>
+                <div id="sliceLayerButtons" role="group" aria-labelledby="sliceSampleLabel"></div>
+              </div>
+              <figure>
+                <canvas id="sliceCanvas" aria-label="Preview returned by the laptop for this slice" hidden></canvas>
+                <figcaption class="muted" id="sliceCaption" aria-live="polite"></figcaption>
+              </figure>
+              <p id="slicePreviewStatus" role="status"></p>
+              <button id="sliceReload" type="button" class="secondary" hidden>Refresh preview</button>
+              <details class="advanced">
+                <summary id="sliceHash"></summary>
+                <p class="mono" id="sliceFile"></p>
+              </details>
+              <label id="sliceCheck" class="check" hidden><input type="checkbox" id="sliceReviewed" autocomplete="off"><span>I reviewed the first layer, printer profile and size. I’ll inspect every layer and check supports in Bambu Studio before printing.</span></label>
+            </div>
+            <p id="sliceManual"></p>
+            <div id="sliceActions" hidden>
+              <label for="slicePin">4-digit workspace PIN</label>
+              <input id="slicePin" type="password" autocomplete="off" maxlength="4" inputmode="numeric" pattern="[0-9]{4}">
+              <div class="actions">
+                <button type="button" id="sliceArm" disabled hidden>Slice once</button>
+                <button type="button" id="sliceApprove" disabled hidden>Approve slice</button>
+                <button type="button" class="secondary" id="sliceReject" disabled hidden>Reject slice</button>
+                <button type="button" class="secondary" id="sliceCancel" disabled hidden>Cancel handoff</button>
+              </div>
+            </div>
+            <p id="sliceResult" role="status"></p>
+            <p class="muted">Printing stays manual. No command goes to a printer.</p>
           </section>
           <section class="card tasks-card">
             <h2>Task progress</h2>
@@ -301,7 +372,7 @@
               </div>
             </details>
           </section>
-          <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Inspect and export the asset in Shapecast on the selected worker. The reported job completion does not independently verify the asset file.</p><button id="exportResult" class="secondary" type="button">Download project result (.txt)</button><p class="muted">Keep the writing and asset job reference with your FlashHook project. No 3D file is included.</p></section>
+          <section class="card result-card" id="joined" hidden><h2>Project results are ready</h2><p id="joinedText"></p><p class="muted">The writing is shown above. Check the saved model or inspect the asset in Shapecast. Generation and slice review have separate statuses.</p><button id="exportResult" class="secondary" type="button">Download project result (.txt)</button><p class="muted">Keep the writing and asset job reference with your FlashHook project. No 3D file is included.</p></section>
         </div>
       </div>
     </div>

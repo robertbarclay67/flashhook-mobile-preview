@@ -1,4 +1,4 @@
-"""Windows outbound Qwen worker. No inbound server, remote shell or provider selection."""
+"""Outbound Qwen and optional local Bambu Studio worker. No printer connection."""
 import http.client
 import os
 from pathlib import Path
@@ -13,6 +13,8 @@ from common import LocalTransport, MODEL, PROTOCOL, Problem, canonical, strict_j
 from maintenance import atomic, protect
 from outbound import VERSION
 from worker import Worker
+from slice_client import StudioShare
+from slicing import MAX_INPUT
 
 
 def origin_for(address):
@@ -39,6 +41,11 @@ def post(origin, action, credentials=None, **data):
         response = conn.getresponse()
         if response.status != 200:
             raise Problem(response.status,'Coordinator rejected request.')
+        if action=='slice-input':
+            if (response.getheader('Content-Type')!='application/octet-stream' or
+                    response.length is None or not 284<=response.length<=MAX_INPUT):
+                raise ValueError('Invalid STL transfer')
+            return response.read(MAX_INPUT+1)
         return strict_json(response.read(65537))
     finally:
         conn.close()
@@ -85,7 +92,7 @@ def heartbeat(origin, secret, task_id, done):
             pass  # Monitoring must never retry inference or interfere with results.
 
 
-def share(folder, origin, code, stop, report, follow=None):
+def share(folder, origin, code, stop, report, follow=None, studio=None):
     file = folder/'pair.dpapi'
     if not file.exists():
         name = re.sub('[^a-zA-Z0-9_.-]','-',socket.gethostname())[:63]
@@ -96,6 +103,9 @@ def share(folder, origin, code, stop, report, follow=None):
         secret = strict_json(protect(file.read_bytes(),True))
         if origin != secret['origin']:
             raise ValueError('Origin mismatch')
+    if studio:
+        studio.bind(secret)
+        report(('paired',studio.enabled.is_set()))
     worker = Worker(folder, secret['id'], ['qwen'], LocalTransport())
     while not stop.is_set():
         try:
@@ -107,11 +117,19 @@ def share(folder, origin, code, stop, report, follow=None):
             if stop.is_set():
                 break
             revision=os.environ.get('FLASHHOOK_WORKER_REVISION','')
-            reply=post(origin,'poll',secret,ready=ready,revision=revision,
+            caps=studio.capability() if studio else None
+            reply=post(origin,'poll',secret,ready=ready,revision=revision,studio=caps,
                        follow=bool(follow and follow.is_set() and revision),**sample())
             if not isinstance(reply,dict) or 'task' not in reply:
                 raise ValueError('Invalid poll response')
             task=reply['task']
+            if studio:
+                report(('studio',caps,reply.get('approved',[])))
+                if not task and reply.get('slice'):
+                    def send(action,**data):
+                        return post(origin,action,secret,**data)
+                    studio.process(reply['slice'],send,sample,report,stop)
+                    continue
             if not task and reply.get('release') and follow and follow.is_set() and not stop.is_set():
                 target=reply['release']
                 if re.fullmatch('[a-f0-9]{40}',target):
@@ -157,8 +175,8 @@ def main():
     folder.mkdir(exist_ok=True)
     file = folder/'pair.dpapi'
     app = tk.Tk()
-    app.title('My AI Cloud · Laptop worker 0.3.2.4')
-    box = ttk.Frame(app,padding=22)
+    app.title('My AI Cloud · Laptop worker 0.3.3')
+    box = ttk.Frame(app,padding=14)
     box.pack(fill='both',expand=True)
     def label(value):
         ttk.Label(box,text=value,wraplength=420).pack(anchor='w',pady=5)
@@ -170,7 +188,7 @@ def main():
     label('One-time pairing code from Settings → AI Directory')
     pin = ttk.Entry(box,show='*')
     pin.pack(fill='x')
-    label('Share Qwen for planning and writing, device name, CPU, GPU and memory usage. Close the window to stop sharing. Pause lets current work finish.')
+    label('Shares Qwen planning, writing and device load. Pause or close to stop after current work finishes.')
     status = tk.StringVar(value='Ready to pair')
     ttk.Label(box,textvariable=status,wraplength=400).pack(anchor='w',pady=10)
     stop = threading.Event()
@@ -190,8 +208,44 @@ def main():
         ttk.Checkbutton(box,text='Auto-update from GitHub after the coordinator updates',
                         variable=option,command=toggle).pack(anchor='w')
         if os.environ.get('FLASHHOOK_NOTICE'):label(os.environ['FLASHHOOK_NOTICE'])
+    studio=StudioShare(folder)
+    studioOpt=tk.BooleanVar(value=False)
+    studioInfo=tk.StringVar(value='Resume sharing to check this pairing.')
+    approvals=[]
+    last_receipt=0
+    def toggle_studio():
+        try:
+            studio.toggle(studioOpt.get())
+            studioInfo.set('Checking Bambu Studio…' if studioOpt.get() else 'Slicing off. Active work may finish.')
+        except (OSError,ValueError):
+            studioOpt.set(studio.enabled.is_set())
+            messagebox.showerror('Bambu Studio','Could not save your choice. Check the worker folder.')
+        open_button.config(state='disabled')
+    check=ttk.Checkbutton(box,text='Allow Bambu Studio slicing',variable=studioOpt,command=toggle_studio,state='disabled')
+    check.pack(anchor='w',pady=(8,0))
+    label('Receive approved geometry from this pairing and return a first-layer preview. No printer access. Final printing is manual.')
+    ttk.Label(box,textvariable=studioInfo,wraplength=420).pack(anchor='w')
+    def open_approved():
+        # The phone cannot open a GUI or send a print command.
+        i=chosen.current()
+        try:
+            if i<0 or i>=len(approvals) or stop.is_set() or time.monotonic()-last_receipt>15:raise ValueError()
+            studio.open_for_review(approvals[i])
+        except (ValueError,OSError,KeyError,TypeError):
+            messagebox.showerror('Bambu Studio','Refresh the laptop connection and check the approved file.')
+    chosen=ttk.Combobox(box,state='readonly',width=42)
+    chosen.pack(fill='x',pady=(3,0))
+    open_button=ttk.Button(box,text='Open approved slice',command=open_approved,state='disabled')
+    open_button.pack(fill='x',pady=4)
     switching=False
     def reset():
+        check.config(state='disabled')
+        studioOpt.set(False)
+        studioInfo.set('Resume sharing to check this pairing.')
+        approvals.clear()
+        chosen.set('')
+        chosen.config(values=())
+        open_button.config(state='disabled')
         address.config(state='normal')
         pin.config(state='normal')
         pin.delete(0,'end')
@@ -210,7 +264,7 @@ def main():
         done=threading.Event()
         threading.Thread(target=sample_gpu,args=(done,),daemon=True).start()
         try:
-            if share(folder,origin,code,stop,events.put,follow):
+            if share(folder,origin,code,stop,events.put,follow,studio):
                 events.put('switch-release')
                 return
             events.put('Paused')
@@ -240,13 +294,33 @@ def main():
         threading.Thread(target=run,args=(origin,code),daemon=True).start()
     def remove():
         if messagebox.askyesno('Forget laptop pairing','Revoke this device on DAMIEN as well. Forget the local credential now?'):
+            (folder/'allow-studio').unlink(missing_ok=True)
             file.unlink(missing_ok=True)
             reset()
             status.set('Local pairing removed')
     def tick():
-        nonlocal switching
+        nonlocal switching,last_receipt
+        if time.monotonic()-last_receipt>15:open_button.config(state='disabled')
         while not events.empty():
             value = events.get()
+            if isinstance(value,tuple):
+                if value[0]=='paired':
+                    check.config(state='normal')
+                    studioOpt.set(value[1])
+                elif value[0]=='studio':
+                    caps,items=value[1:]
+                    last_receipt=time.monotonic()
+                    studioInfo.set(caps['message'] if caps and studio.enabled.is_set() else 'Slicing off.')
+                    if items!=approvals and isinstance(items,list):
+                        approvals[:]=[r for r in items if isinstance(r,dict) and
+                            r.get('printer') in ('x1c','a1-mini') and type(r.get('sizeMm')) is int and
+                            isinstance(r.get('id'),str) and re.fullmatch('[a-f0-9]{32}',r['id']) and
+                            isinstance(r.get('sha256'),str) and re.fullmatch('[a-f0-9]{64}',r['sha256'])]
+                        chosen.config(values=[f"{r['printer'].upper()} · {r['sizeMm']} mm · {r['sha256'][:12]}" for r in approvals])
+                        if approvals:chosen.current(0)
+                        else:chosen.set('')
+                    open_button.config(state='normal' if approvals and studio.enabled.is_set() else 'disabled')
+                continue
             if value=='switch-release':
                 switching=True
                 app.destroy()
@@ -261,6 +335,14 @@ def main():
     forget = ttk.Button(box,text='Forget local pairing',command=remove)
     for control in (start,pause,forget):
         control.pack(fill='x',pady=3)
+    def close_window():
+        if str(pause['state'])=='normal':
+            stop.set()
+            status.set('Finishing current work before closing…')
+            app.after(300,close_window)
+        else:
+            app.destroy()
+    app.protocol('WM_DELETE_WINDOW',close_window)
     reset()
     tick()
     if os.environ.get('FLASHHOOK_WORKER_REVISION'):

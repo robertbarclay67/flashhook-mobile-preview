@@ -98,6 +98,9 @@ def latest():
 
 def idle(store):
     with store.connection() as db:
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='slice_jobs'").fetchone()
+                and any(json.loads(r[0])['stage'] in ('preparing','slicing') for r in db.execute('SELECT data FROM slice_jobs'))):
+            return False
         if db.execute('SELECT 1 FROM gpu_reservations LIMIT 1').fetchone():return False
         if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gpu_app_actions'").fetchone()
                 and db.execute("SELECT 1 FROM gpu_app_actions WHERE status IN ('closing','pending','closed','restoring') LIMIT 1").fetchone()):
@@ -120,7 +123,7 @@ def available(home,current):
     if target==current:return None
     cache=home/'channel.git'
     if not cache.exists():git('init','--bare','-q',str(cache))
-    git('fetch','--no-tags','--filter=blob:none',REPO,REF,cwd=cache)
+    git('fetch','--no-tags',REPO,REF,cwd=cache)
     if git('rev-parse','FETCH_HEAD',cwd=cache)!=target:
         raise Problem(409,'Channel moved during check. Check again.')
     try:git('merge-base','--is-ancestor',current,target,cwd=cache)
@@ -300,12 +303,9 @@ def stage(home,target,current,worker=False):
     dest=home/'releases'/(target+'-'+secrets.token_hex(4))
     dest.mkdir(parents=True)
     git('init','-q',cwd=dest)
-    git('fetch','--no-tags','--filter=blob:none',REPO,REF,cwd=dest)
+    git('fetch','--no-tags',REPO,REF,cwd=dest)
     if git('rev-parse','FETCH_HEAD',cwd=dest)!=target:raise ValueError('Release branch changed.')
     git('merge-base','--is-ancestor',current,target,cwd=dest)
-    git('remote','add','origin',REPO,cwd=dest)
-    git('config','remote.origin.promisor','true',cwd=dest)
-    git('config','remote.origin.partialclonefilter','blob:none',cwd=dest)
     git('restore','--source='+target,'--worktree','--','my-ai-cloud-prototype',cwd=dest)
     package=dest/'my-ai-cloud-prototype'
     app=package/'my-ai-cloud'
