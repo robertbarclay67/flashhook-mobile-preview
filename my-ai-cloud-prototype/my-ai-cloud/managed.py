@@ -9,9 +9,8 @@ from nodes import load_config
 from server import InstanceLock
 
 
-def run(home):
+def run(home, fallback=None):
     state=read(home/'current.json')
-    fallback=None
     while True:
         ready=home/'ready'
         ready.unlink(missing_ok=True)
