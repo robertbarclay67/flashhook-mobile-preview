@@ -13,7 +13,7 @@ from nodes import load_config
 OLD='383d13f94b943f4e135eeea4fad32c6b737b39d9'
 MID='7b26ff03b2575299a68cf8b788388c984785e3f3'
 NEW='8b9233713bcca4f6af3b1a884c1fc8cb6873a5cf'
-BRANCH='review/my-ai-cloud-322-activate'
+BRANCH='review/my-ai-cloud-322-lock-check'
 ORIGIN=''
 HOSTNAME=ACCOUNT=ADDRESS=''
 MARK='FLASHHOOK-322-READY'
@@ -63,9 +63,46 @@ def validate_host(home,state):
     up.check_state(Path(state['state']),load_config(state['config']))
     need(m.read(home/'current.json')==state,'Managed state changed')
 
+def owner_ids(path):
+    """Read only. Restart Manager enumerates file users; never requests shutdown."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    class Unique(c.Structure):
+        _fields_=[('pid',w.DWORD),('created',w.FILETIME)]
+    class Info(c.Structure):
+        _fields_=[('process',Unique),('name',c.c_wchar*256),('svc',c.c_wchar*64),
+                  ('kind',w.DWORD),('status',w.DWORD),('session',w.DWORD),('restart',w.BOOL)]
+    rm=c.WinDLL('Rstrtmgr.dll')
+    key=c.create_unicode_buffer(33)
+    session=w.DWORD()
+    need(rm.RmStartSession(c.byref(session),0,key)==0,'Cannot inspect file owners')
+    try:
+        files=(c.c_wchar_p*1)(str(path))
+        need(rm.RmRegisterResources(session,1,files,0,None,0,None)==0,'File query failed')
+        needed,count,reason=w.UINT(),w.UINT(32),w.DWORD()
+        entries=(Info*32)()
+        need(rm.RmGetList(session,c.byref(needed),c.byref(count),entries,c.byref(reason))==0,'Cannot list file owners')
+        return {entries[i].process.pid for i in range(count.value)}
+    finally:
+        rm.RmEndSession(session)
+
+def verified_ids(chain,server,launcher):
+    if len(chain)<2 or not chain[0]['server'] or server!={chain[0]['id']} or len(launcher)!=1:
+        return []
+    ids=[]
+    for entry in chain:
+        if entry['extra']:return []
+        ids.append(entry['id'])
+        if entry['id'] in launcher:
+            if len(ids)<2 or entry['server'] or not all(r['server'] for r in chain[:len(ids)-1]):return []
+            # A venv redirector runs the same command and waits on this interpreter.
+            if len(ids)<len(chain):
+                parent=chain[len(ids)]
+                if parent['wrapper'] and not parent['extra']:ids.append(parent['id'])
+            return ids
+    return []
+
 def try_interrupt(home,state):
-    # A detached helper only signals a verified dedicated console. No group signal
-    # if an interactive shell, another app or an unknown process is attached.
     script=r"""
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -73,37 +110,53 @@ $id0=@(Get-NetTCPConnection -State Listen -LocalPort 47844)
 if ($id0.Count -ne 1 -or $id0[0].LocalAddress -ne '127.0.0.1'){exit 2}
 $n=$id0[0].OwningProcess
 $rows=@()
-for($i=0;$i -lt 6;$i++){
-  $p=Get-CimInstance Win32_Process -Filter "ProcessId=$n"
+$all=@(Get-CimInstance Win32_Process)
+$child=$null
+for($i=0;$i -lt 5;$i++){
+  $p=$all | Where-Object ProcessId -eq $n
   if(!$p -or $p.Name -ne 'python.exe'){break}
   $line=$p.CommandLine
-  $srv=($line -match 'server\.py' -and $line -match '--managed-dir' -and $line.Contains($env:FH_HOME) -and $line.Contains($env:FH_SERVER))
-  $launch=(($line -match 'Install032\.py"?\s+host\s*$') -or ($line -match 'managed\.py' -and $line.Contains($env:FH_HOME)))
-  if(!$srv -and !$launch){break}
-  $rows+=@{id=[int]$n;server=$srv;launcher=$launch}
+  $srv=($line -match 'server\.py' -and $line -match '--managed-dir' -and $line -like ('*'+$env:FH_HOME+'*') -and $line -like ('*'+$env:FH_SERVER+'*'))
+  $kids=@($all | Where-Object { $_.ParentProcessId -eq $n -and $_.CreationDate -ge $p.CreationDate })
+  $extra=($kids.Count -gt 1 -or ($kids.Count -eq 1 -and $kids[0].ProcessId -ne $child.ProcessId))
+  $prefix='^\s*(?:"[^"]+"|\S+)\s+'
+  $wrapper=($child -and $p.ExecutablePath -eq $env:FH_PY -and $line -and ($line -creplace $prefix,'') -ceq ($child.CommandLine -creplace $prefix,''))
+  $rows+=@{id=[int]$n;server=[bool]$srv;extra=[bool]$extra;wrapper=[bool]$wrapper}
+  $child=$p
   $n=$p.ParentProcessId
 }
 ConvertTo-Json -InputObject $rows -Compress
 """
-    env=dict(os.environ,FH_HOME=str(home),FH_SERVER=str(Path(state['package'])/'my-ai-cloud'/'server.py'))
+    env=dict(os.environ,FH_HOME=str(home),FH_SERVER=str(Path(state['package'])/'my-ai-cloud'/'server.py'),FH_PY=sys.executable)
     chain=json.loads(sp.check_output(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],
-        env=env,timeout=20,stderr=sp.DEVNULL))
-    if not chain or not chain[0]['server'] or not any(x['launcher'] for x in chain):return False
+        env=env,timeout=25,stderr=sp.DEVNULL))
+    server=owner_ids(Path(state['state'])/'coordinator.lock')
+    launcher=owner_ids(home/'coordinator.lock')
+    print('State file users:',sorted(server),'Management file users:',sorted(launcher),flush=True)
+    ids=verified_ids(chain,server,launcher)
+    if not ids:
+        print('Cannot verify process ownership:',chain,flush=True)
+        return False
+    print('Verified coordinator chain:',ids,flush=True)
     validate_host(home,state)
     if not up.listening(47844):return True
     helper="""
 import ctypes,sys,os,time
-k=ctypes.WinDLL('kernel32')
+k=ctypes.WinDLL('kernel32',use_last_error=True)
 ids=list(map(int,sys.argv[1:]))
-if not k.AttachConsole(ids[0]) or not k.SetConsoleCtrlHandler(None,1):sys.exit(2)
+if not k.AttachConsole(ids[0]):sys.exit(100+ctypes.get_last_error())
+if not k.SetConsoleCtrlHandler(None,1):sys.exit(2)
 a=(ctypes.c_ulong*32)()
 n=k.GetConsoleProcessList(a,32)
 if n<2 or n>=32 or ids[0] not in a[:n] or set(a[:n])-{os.getpid()}-set(ids):sys.exit(3)
 if not k.GenerateConsoleCtrlEvent(0,0):sys.exit(4)
 time.sleep(1)
 """
-    return sp.run([sys.executable,'-I','-c',helper,*[str(x['id']) for x in chain]],
-        creationflags=8,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=10).returncode==0
+    result=sp.run([sys.executable,'-I','-c',helper,*map(str,ids)],creationflags=8,
+                  stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=10)
+    if result.returncode:
+        print('Console check:',{3:'Unverified console members',106:'No attached console',105:'Access denied'}.get(result.returncode,result.returncode),flush=True)
+    return result.returncode==0
 
 def announce(home):
     for _ in range(100):
@@ -136,7 +189,9 @@ def host(home):
         need(b'Unlock My AI Cloud' in page(),'Unexpected listener')
         print('Checking for a dedicated old My AI Cloud console...',flush=True)
         try:sent=try_interrupt(home,old)
-        except Exception:sent=False
+        except Exception as e:
+            print('Ownership check blocked:',type(e).__name__,flush=True)
+            sent=False
         if not sent:
             print('Cannot isolate the old console. No forced stop. Waiting up to 3 minutes for a graceful exit of the old coordinator only.',flush=True)
         for _ in range(180):
