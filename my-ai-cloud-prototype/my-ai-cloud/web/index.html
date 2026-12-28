@@ -14,11 +14,11 @@
   <span class="environment"><span class="dot"></span> <span id="hostName">Coordinator</span></span>
 </header>
 <main>
-  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.3.2.3 preview</small><p class="muted">Plan, approve and track work on your own machines.</p></div></div>
+  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.3.2.4 preview</small><p class="muted">Plan, approve and track work on your own machines.</p></div></div>
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.3.2.3 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.3.2.4 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -30,7 +30,7 @@
           <section id="priorityPanel" hidden>
             <h3 id="priorityTitle">Shapecast priority</h3>
             <label class="check"><input id="priorityEnabled" type="checkbox"><span>Reserve this host’s AI capacity on demand</span></label>
-            <p class="muted">Let current work finish. Hold new local Qwen tasks while Shapecast waits or runs. Paired devices keep working. New print builds must wait. Other Windows apps stay open.</p>
+            <p class="muted">Let current work finish. Hold new local Qwen tasks while Shapecast waits or runs. Paired devices keep working. New print builds must wait. Use VRAM by app under Live activity to approve individual app closures.</p>
             <p id="priorityResult" role="status"></p>
           </section>
           <details class="advanced" id="maintPanel">
@@ -78,9 +78,42 @@
       <button id="lock" class="secondary lock">Lock workspace</button>
     </div>
     <div class="warning" id="selectionNotice" role="status" hidden></div>
-    <details class="card activity" open>
+    <details class="card activity" id="activityPanel" open>
       <summary>Live activity · <span id="activityStamp">Connecting…</span></summary>
       <div id="deviceGrid"></div>
+      <section id="gpuPanel" aria-labelledby="gpuTitle" hidden>
+        <div class="titleRow">
+          <h3 id="gpuTitle" tabindex="-1">VRAM by app</h3>
+          <button id="gpuDismiss" type="button" class="secondary">Done</button>
+        </div>
+        <div id="gpuMemory"></div>
+        <p id="gpuTarget"></p>
+        <div id="gpuEvents"></div>
+        <div class="titleRow">
+          <small id="gpuTime" class="muted"></small>
+          <button id="gpuScan" type="button" class="secondary">Refresh apps</button>
+        </div>
+        <p id="gpuResult" role="status"></p>
+        <div id="gpuResults" hidden>
+          <p class="muted">Windows can count shared memory twice. Use free VRAM above to check actual gains.</p>
+          <p id="gpuPrompt"></p>
+          <div id="gpuChoices"></div>
+          <div id="gpuReview" hidden>
+            <strong id="gpuSelected"></strong>
+            <p>Windows requests a normal close. Answer any save prompts on the PC. My AI Cloud tries to reopen closed apps once the Shapecast queue and GPU reservations clear, even after a failure or cancellation.</p>
+            <p class="warning">Apps reopen in new windows. Save projects and presets first to avoid losing work.</p>
+            <label class="check"><input type="checkbox" id="gpuSaved" autocomplete="off"><span>I've saved my projects and presets. These apps are idle.</span></label>
+            <p id="gpuConfirm"></p>
+            <label for="gpuPin">4-digit workspace PIN</label>
+            <input type="password" inputmode="numeric" maxlength="4" id="gpuPin" autocomplete="off">
+            <button type="button" id="gpuApprove" disabled>Approve close and reopen</button>
+          </div>
+          <details id="gpuProtected">
+            <summary id="gpuProtectedTitle">View only</summary>
+            <div id="gpuOthers"></div>
+          </details>
+        </div>
+      </section>
       <small class="muted">Whole device usage · GPU shows the busiest Windows engine.</small>
       <details><summary>Task history</summary>
         <p class="muted">Coordinator start and finish in your local time, including queue and polling delays. A dash means no time recorded.</p>

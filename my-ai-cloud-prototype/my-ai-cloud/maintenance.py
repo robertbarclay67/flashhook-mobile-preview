@@ -99,6 +99,9 @@ def latest():
 def idle(store):
     with store.connection() as db:
         if db.execute('SELECT 1 FROM gpu_reservations LIMIT 1').fetchone():return False
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gpu_app_actions'").fetchone()
+                and db.execute("SELECT 1 FROM gpu_app_actions WHERE status IN ('closing','pending','closed','restoring') LIMIT 1").fetchone()):
+            return False
         for row in db.execute('SELECT data FROM workflows'):
             w=json.loads(row[0])
             if w.get('state')=='needs_attention':
@@ -213,6 +216,24 @@ class Control:
             except Exception:
                 self.note='Idle check failed. Update held.'
 
+    def verify_desktop_pin(self,password):
+        # Share the maintenance lock and retry budget across browser sessions.
+        if not self.lock.acquire(False):raise Problem(409,'Maintenance is already in progress.')
+        try:
+            if self.action:raise Problem(409,'Maintenance already requested.')
+            self._verify_pin(password)
+        finally:
+            self.lock.release()
+
+    def _verify_pin(self,password):
+        now=time.monotonic()
+        self.errors=[t for t in self.errors if now-t<900]
+        if len(self.errors)>=5:raise Problem(429,'Maintenance locked. Wait 15 minutes.')
+        if not isinstance(password,str) or not re.fullmatch('[0-9]{4}',password) or not hmac.compare_digest(derive(password,self.salt),self.verifier):
+            self.errors.append(now)
+            raise Problem(403,'Incorrect PIN. Please try again.')
+        self.errors.clear()
+
     def handle(self,server,data):
         if not self.lock.acquire(False):raise Problem(409,'Maintenance is already in progress.')
         try:
@@ -222,14 +243,7 @@ class Control:
             if action=='status':
                 return dict(enabled=True,reboot=bool(state.get('allowReboot')),current=state['commit'],previous=state.get('previousCommit'),message=state.get('message',''),**self.info())
             if action not in (*ACTIONS,'check','enable','pause','cancel'):raise Problem(400,'Unknown maintenance action.')
-            now=time.monotonic()
-            self.errors=[t for t in self.errors if now-t<900]
-            if len(self.errors)>=5:raise Problem(429,'Maintenance locked. Wait 15 minutes.')
-            password=data.get('password')
-            if not isinstance(password,str) or not re.fullmatch('[0-9]{4}',password) or not hmac.compare_digest(derive(password,self.salt),self.verifier):
-                self.errors.append(now)
-                raise Problem(403,'Incorrect PIN. Please try again.')
-            self.errors.clear()
+            self._verify_pin(data.get('password'))
             if action=='check':
                 self.offer=available(self.home,state['commit'])
                 self.checked=time.time()

@@ -53,6 +53,7 @@ class CloudServer(BridgeServer):
         self.writers = 0
         self.draining = False
         self.control = None
+        self.gpu_apps = None
         self.coordinator = coordinator
         self.references = References(coordinator)
         self.previews = Previews(coordinator.store)
@@ -122,6 +123,11 @@ class CloudHandler(Handler):
                 if not self.server.paired:
                     raise Problem(403,'Pairing requires private HTTPS mode.')
                 result = self.server.paired.manage(data)
+            elif route == 'gpu-apps':
+                if not (self.server.gpu_apps and self.server.control and self.server.secure_browser
+                        and self.server.pin_mode and not getattr(cloud,'demo',False)):
+                    raise Problem(403,'GPU app controls require a private managed Windows coordinator.')
+                result=self.server.gpu_apps.handle(data,session,owner,self.server.control)
             elif route == 'priority':
                 result=cloud.set_priority(data.get('node'),data.get('enabled'))
             elif route == 'recover-image':
@@ -146,6 +152,10 @@ class CloudHandler(Handler):
                 for nid,monitor in cloud.resources.items():
                     devices[nid]['vram']=monitor.current
                 result['devices'] = devices
+                if self.server.gpu_apps:
+                    try:result['deviceApps']=self.server.gpu_apps.snapshot(owner)
+                    except Exception:
+                        result['deviceApps']=dict(enabled=False,reason='GPU app status unavailable.')
                 if self.server.control:result['updates']=self.server.control.info()
             elif route == 'nodes':
                 result = cloud.directory()
@@ -367,6 +377,12 @@ def main():
         del phrase
         if args.managed_dir:
             server.control=Control(args.managed_dir,secret)
+            if (sys.platform=='win32' and server.pin_mode and server.secure_browser
+                    and len(cloud.resources)==1 and not getattr(cloud,'demo',False)):
+                from gpu_apps import GPUApps
+                from gpu_windows import Desktop
+                server.gpu_apps=GPUApps(cloud,Desktop())
+                server.gpu_apps.start()
             if server.paired:server.paired.release=state['commit']
             threading.Thread(target=server.control.watch,args=(server,),daemon=True).start()
             del secret
@@ -378,6 +394,7 @@ def main():
         pass
     finally:
         if server:
+            if server.gpu_apps:server.gpu_apps.shutdown()
             server.server_close()
             server.sessions.clear()
         if cloud:

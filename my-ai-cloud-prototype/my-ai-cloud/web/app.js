@@ -8,7 +8,7 @@ async function api(route, data = {}) {
     headers: { 'Content-Type': 'application/json', 'X-FlashHook-CSRF': csrf }, body: JSON.stringify(data) });
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 401) { if(snapshot?.updates && route==='/api/cloud/snapshot'){location.reload();throw Error('Reloading after session ended.');} clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { clearGpuApps(); if(snapshot?.updates && route==='/api/cloud/snapshot'){location.reload();throw Error('Reloading after session ended.');} clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
     throw new Error(result.error || 'Coordinator request failed.');
   }
   return result;
@@ -277,6 +277,206 @@ function render() {
   $('joined').hidden = !w.result; $('exportResult').disabled = !resultText(w, snapshot.nodes, snapshot.demo);
   $('joinedText').textContent = w.result ? 'Both tasks completed for project ' + w.id + '. Asset job: ' + w.result.asset.jobId : '';
 }
+// This panel stays mounted while the device tiles redraw. A scan belongs to
+// one device, workflow and session. Never post a previous selection on refresh.
+let gpuView = null;
+function resetGpuScan(message='') {
+  const v = gpuView;
+  if (!v) return;
+  clearTimeout(v.timer);
+  v.scan = null;
+  v.picks = [];
+  $('gpuSaved').checked = false;
+  $('gpuPin').value = '';
+  $('gpuApprove').disabled = true;
+  $('gpuReview').hidden = $('gpuResults').hidden = true;
+  $('gpuSelected').textContent = $('gpuTime').textContent = $('gpuPrompt').textContent = $('gpuConfirm').textContent = '';
+  $('gpuChoices').replaceChildren();
+  $('gpuOthers').replaceChildren();
+  $('gpuResult').textContent = message;
+}
+function dismissGpuApps() {
+  if (!gpuView) return;
+  resetGpuScan();
+  gpuView = null;
+  $('gpuPanel').hidden = true;
+  $('gpuEvents').replaceChildren();
+  for (const id of ['gpuTitle','gpuMemory','gpuTarget']) $(id).textContent = '';
+}
+function clearGpuApps() {
+  dismissGpuApps();
+  if (snapshot) delete snapshot.deviceApps;
+  $('deviceGrid').replaceChildren();
+}
+function gpuContext(s) {
+  const d = s?.deviceApps;
+  if (!d?.enabled || s.demo || $('workspace').hidden) return;
+  const host = s.nodes.find(n=>n.id===d.node && n.transport==='local');
+  if (!host) return;
+  const project = s.workflows.find(w=>w.id===d.workflowId && w.tasks.asset.nodeId===host.id);
+  const reason = d.reason || (!project ? 'Closing apps requires a Shapecast priority request on this device.' : '');
+  const key = JSON.stringify([host.id,host.label,d.workflowId,!!reason]);
+  return {host,project,d,reason,key};
+}
+function updateGpuApps(s) {
+  const v = gpuView;
+  if (!v) return;
+  const c = gpuContext(s);
+  if (!c || v.node!==c.host.id) return dismissGpuApps();
+  const {host,project,d,reason,key} = c;
+  if (v.key!==key && !v.sending) {
+    resetGpuScan('The request changed. Refresh apps to check this device again.');
+    v.key = key;
+  }
+  $('gpuTitle').textContent = 'VRAM by app · '+host.label;
+  const m = s.devices?.[host.id]?.vram;
+  const fresh = m?.totalMiB && Number.isFinite(m.freeMiB) && Math.abs(Date.now()/1000-m.at)<20;
+  const hold = fresh && d.gapMiB>0;
+  $('gpuMemory').classList.toggle('short',!!hold);
+  $('gpuMemory').textContent = fresh
+    ? gib(m.freeMiB)+' free of '+gib(m.totalMiB)+(hold?' · Need '+d.gapMiB+' MiB more':'')
+    : 'Current VRAM reading unavailable';
+  $('gpuTarget').textContent = [project && 'Shapecast · '+project.brief.slice(0,76)+' · '+project.id.slice(0,8),reason].filter(Boolean).join(' · ');
+  const changes = JSON.stringify(d.items);
+  if (v.events!==changes) {
+    v.events=changes;
+    $('gpuEvents').replaceChildren();
+    for (const item of d.items || []) {
+      const line = document.createElement('p');
+      line.textContent = item.name+' · PID '+item.pid+' · '+statusText(item.status);
+      const note = document.createElement('small');
+      note.textContent = item.message || '';
+      line.append(note);
+      $('gpuEvents').append(line);
+    }
+  }
+}
+function renderGpuRows(v, data, context) {
+  const reason = context.reason || data.reason;
+  const writable = !reason && data.workflowId && data.ticket && context.project;
+  const apps = data.apps.slice().sort((a,b)=>b.usedMiB-a.usedMiB);
+  for (const app of apps) {
+    const eligible = writable && app.eligible===true && app.id;
+    const row = document.createElement(eligible?'label':'div');
+    row.className = 'check gpuRow';
+    if (eligible) {
+      const input = document.createElement('input');
+      input.type='checkbox'; input.autocomplete='off'; input.checked=false;
+      input.addEventListener('change',()=>updateGpuSelection(true));
+      v.picks.push({app,input});
+      row.append(input);
+    }
+    const name = document.createElement('span'), meta = document.createElement('small');
+    name.className='gpuName';
+    name.textContent=app.name;
+    meta.textContent='PID '+app.pid+(app.reason?' · '+app.reason:'');
+    name.append(meta);
+    const usage = document.createElement('span');
+    usage.className='gpuEstimate';
+    usage.textContent=Number.isFinite(app.usedMiB)?app.usedMiB.toLocaleString()+' MiB':'Unknown';
+    row.append(name,usage);
+    $(eligible?'gpuChoices':'gpuOthers').append(row);
+  }
+  const others = apps.length-v.picks.length;
+  $('gpuProtected').hidden=!others;
+  $('gpuProtected').open=!v.picks.length;
+  $('gpuProtectedTitle').textContent='View only · '+others;
+  $('gpuPrompt').textContent=!apps.length?'No apps reported dedicated GPU memory.':
+    v.picks.length?'Choose up to four apps to close for Shapecast.':
+    data.reason || (!reason?'No apps are eligible for remote closure.':'');
+  $('gpuTime').textContent='Measured '+formatTime(data.measuredAt)+' · expires '+formatTime(v.deadline/1000);
+  $('gpuResults').hidden=false;
+}
+async function scanGpuApps(note='') {
+  const v = gpuView, c = gpuContext(snapshot);
+  if (!v || !c || v.node!==c.host.id || v.sending || v.loading) return;
+  v.key=c.key;
+  resetGpuScan(note+'Checking GPU apps…');
+  $('gpuScan').disabled=v.loading=true;
+  const start=Date.now();
+  try {
+    const data=await api('/api/cloud/gpu-apps',{action:'scan',node:v.node});
+    if (v!==gpuView) return;
+    const current=gpuContext(snapshot);
+    if (!current || c.key!==current.key || data.workflowId!==current.d.workflowId)
+      throw Error('Shapecast request changed. Refresh apps to review again.');
+    if (!Array.isArray(data.apps) || !Number.isFinite(data.measuredAt))
+      throw Error('Windows app readings unavailable.');
+    v.deadline=Math.min(start,data.measuredAt*1000)+90000;
+    if (Date.now()>=v.deadline) throw Error('Scan expired. Refresh apps to check again.');
+    v.scan=data;
+    renderGpuRows(v,data,current);
+    $('gpuResult').textContent=note;
+    v.timer=setTimeout(()=>{
+      if (v===gpuView && v.scan===data) resetGpuScan('Scan expired. Refresh apps for new readings.');
+    },v.deadline-Date.now());
+  } catch (err) {
+    if (v===gpuView) resetGpuScan(note+err.message);
+  } finally {
+    if (v===gpuView) $('gpuScan').disabled=v.loading=false;
+  }
+}
+function openGpuApps() {
+  const c=gpuContext(snapshot);
+  if (!c) return;
+  if (!gpuView) {
+    gpuView={node:c.host.id,key:c.key};
+    $('gpuPanel').hidden=false;
+    updateGpuApps(snapshot);
+    scanGpuApps();
+  }
+  $('gpuTitle').focus();
+  $('gpuPanel').scrollIntoView({block:'start'});
+}
+function updateGpuSelection(changed=false) {
+  const v=gpuView;
+  if (!v?.scan || v.sending) return;
+  if (Date.now()>=v.deadline || v.key!==gpuContext(snapshot)?.key)
+    return resetGpuScan('Refresh apps for a new review.');
+  if (changed) {
+    $('gpuPin').value='';
+    $('gpuSaved').checked=false;
+  }
+  const picks=v.picks.filter(p=>p.input.checked);
+  for (const p of v.picks) p.input.disabled=!p.input.checked && picks.length>=4;
+  $('gpuReview').hidden=!picks.length;
+  const {host,project}=gpuContext(snapshot);
+  $('gpuConfirm').textContent=picks.length ? host.label+' · '+project.brief.slice(0,55)+' · '+project.id.slice(0,8) : '';
+  $('gpuSelected').textContent=picks.map(({app})=>app.name+' · PID '+app.pid).join(' / ');
+  const valid=picks.length>0 && picks.length<=4 && $('gpuSaved').checked && /^[0-9]{4}$/.test($('gpuPin').value);
+  $('gpuApprove').disabled=!valid;
+  return valid ? picks.map(p=>p.app.id) : null;
+}
+document.addEventListener?.('visibilitychange',()=>{
+  if (document.hidden && gpuView) {
+    $('gpuPin').value='';
+    $('gpuApprove').disabled=true;
+  }
+});
+$('gpuSaved').addEventListener('change',()=>updateGpuSelection());
+$('gpuPin').addEventListener('input',()=>updateGpuSelection());
+$('gpuScan').addEventListener('click',()=>scanGpuApps());
+$('gpuDismiss').addEventListener('click',dismissGpuApps);
+$('activityPanel').addEventListener('toggle',()=>{if (!$('activityPanel').open) dismissGpuApps();});
+$('gpuApprove').addEventListener('click',async()=>{
+  const v=gpuView, selected=updateGpuSelection();
+  if (!selected) return;
+  const {workflowId,ticket}=v.scan;
+  const request={action:'close',node:v.node,workflowId,ticket,selected,saved:true,pin:$('gpuPin').value};
+  $('gpuScan').disabled=v.sending=true;
+  resetGpuScan('Requesting a normal close…');
+  try {
+    const result=await api('/api/cloud/gpu-apps',request);
+    if (v!==gpuView) return;
+    v.sending=false;
+    await scanGpuApps((result.message||'Request received.')+' ');
+  } catch(err) {
+    if (v===gpuView) $('gpuResult').textContent=err.message+' Check app status before trying again.';
+  } finally {
+    if (v===gpuView) $('gpuScan').disabled=v.sending=false;
+  }
+});
+
 let prioritySaving=false;
 function showPriority(s){
   const host=s.nodes.find(n=>s.priority?.[n.id]);
@@ -344,6 +544,7 @@ function renderActivity(s) {
       record('Shapecast','asset',a.nodeId,a,a.state,!!slot);
     if (t.started || t.queuedAt) record('Qwen writing','write',t.nodeId,t,t.state);
   }
+  const refocus=document.activeElement?.classList?.contains('gpuOpen');
   root.replaceChildren();
   for (const n of s.nodes) {
     const d=s.devices?.[n.id], stale=d?.age>=15;
@@ -377,6 +578,15 @@ function renderActivity(s) {
         add(card,'small',gib(m.usedMiB)+' used · '+m.source+(m.ollamaMiB?' · Ollama '+gib(m.ollamaMiB):''),'muted');
       }else add(card,'small',n.transport==='outbound'?'VRAM reading expired':'VRAM reading unavailable · GPU scheduling paused','muted');
     }
+    if (s.deviceApps?.enabled && s.deviceApps.node===n.id && !s.demo && n.transport==='local') {
+      const open=add(card,'button','VRAM by app','secondary gpuOpen');
+      open.type='button';
+      open.setAttribute('aria-controls','gpuPanel');
+      open.addEventListener('click',openGpuApps);
+      if (refocus) open.focus({preventScroll:true});
+      const recent=s.deviceApps.items?.[0];
+      if (recent) add(card,'small',recent.name+' · '+statusText(recent.status)+' · View app activity','muted');
+    }
     const active=rows.filter(r=>r.id===n.id && r.live);
     if (!active.length) add(card,'small','No active project tasks','muted');
     for (const r of active) {
@@ -403,7 +613,9 @@ async function refresh() {
   polling = true;
   let received=false;
   try {
-    snapshot = await api('/api/cloud/snapshot'); received=true; showPriority(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
+    const next = await api('/api/cloud/snapshot');
+    if ($('workspace').hidden) return;
+    snapshot=next; received=true; showPriority(snapshot); updateGpuApps(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');
@@ -428,6 +640,7 @@ async function refresh() {
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
   } catch (error) {
+    clearGpuApps();
     if ($('activityStamp')) $('activityStamp').textContent=received ? 'Connected · display error' : 'Disconnected · readings paused';
     throw error;
   } finally { polling = false; }
@@ -453,7 +666,7 @@ async function modelRequest(action, id, file = null) {
     body: file || '{}'
   });
   if (!response.ok) {
-    if (response.status === 401) { clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { clearGpuApps(); clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
     const result = await response.json(); throw new Error(result.error || 'Model request failed.');
   }
   return action === 'view' ? response.arrayBuffer() : response.json();
@@ -581,7 +794,7 @@ async function printRequest(action,id,data={},file=null,mode=null){
   if(file)headers['X-FlashHook-Print-Mode']=mode;
   const response=await fetch('/api/print/'+action+'/'+id,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,body:file||JSON.stringify(data)});
   if(!response.ok){
-    if(response.status===401){clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
+    if(response.status===401){clearGpuApps();clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
     const result=await response.json();throw new Error(result.error||'Print preparation failed.');
   }
   return ['generate','download','preview','native-image','coupon','assembly-preview','assembly-download'].includes(action)?response.arrayBuffer():response.json();
@@ -818,7 +1031,7 @@ $('newProject').addEventListener('click', () => {
   if (!snapshot) return;
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
 });
-$('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearModel(); await api('/api/lock'); location.reload(); }));
+$('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearGpuApps(); clearModel(); await api('/api/lock'); location.reload(); }));
 function loadName(){
   const n=snapshot?.nodes.find(n=>n.id===$('nameDevice').value);
   $('friendly').value=n && n.label!==n.original ? n.label : '';

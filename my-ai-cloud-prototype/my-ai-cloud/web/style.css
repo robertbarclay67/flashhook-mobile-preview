@@ -122,3 +122,36 @@ footer{padding:12px 0 18px}
 #retryImage{display:block;max-width:100%;width:420px;height:auto;margin:16px auto;border-radius:12px}
 #retryStatus,#retryHistory{overflow-wrap:anywhere}
 #retryControls select,#queueRetry{width:100%;white-space:normal}
+
+/* Keep the PIN and app choices outside the device tiles that redraw every poll. */
+.deviceTile .gpuOpen {display:block;width:100%;min-height:44px;color:var(--blue);border-color:#416378}
+#gpuPanel {margin:12px 0;padding:16px;background:var(--sub);border:1px solid #416378;border-radius:10px;scroll-margin-top:12px}
+#gpuPanel .titleRow {align-items:center}
+#gpuTitle,#gpuTime {flex:1;margin:0}
+#gpuPanel button {min-height:44px;margin:0}
+#gpuPanel small {margin:2px 0;line-height:1.4;color:var(--muted)}
+#gpuPanel p:empty {display:none}
+#gpuPanel p {font-size:14px}
+#gpuMemory {margin-top:10px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--blue)}
+#gpuMemory.short {color:var(--orange)}
+#gpuEvents:not(:empty) {margin-bottom:12px;max-height:30vh;overflow:auto;padding-left:12px;border-left:2px solid var(--green)}
+#gpuEvents p {margin:6px 0}
+#gpuChoices,#gpuOthers {display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+#gpuPanel .gpuRow {margin:0;align-items:center;font-size:14px;background:var(--panel)}
+.gpuRow:has(input:checked) {background:#1e2b21!important;border-color:#779953}
+label.gpuRow {cursor:pointer}
+.gpuName {flex:1 1 auto;min-width:0}
+.gpuName small {font-weight:400;font-size:12px}
+.gpuEstimate {flex-shrink:0;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+#gpuReview {padding:14px;margin-top:14px;border-radius:8px;border:1px solid #69844f;background:var(--panel)}
+#gpuConfirm {color:var(--blue);font-weight:650}
+#gpuPin {font-size:16px;max-width:11em;letter-spacing:.2em}
+#gpuPanel #gpuApprove {margin:10px 0 0;display:block}
+#gpuProtected summary {padding:12px 0}
+#gpuOthers {max-height:50vh;overflow:auto}
+@media(max-width:580px){
+  #gpuPanel {padding:12px;margin-inline:-6px}
+  #gpuPanel button {padding:8px 12px}
+  #gpuReview,.gpuRow {padding:10px}
+  #gpuApprove {width:100%}
+}
