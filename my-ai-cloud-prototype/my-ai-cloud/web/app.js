@@ -219,7 +219,7 @@ function render() {
   $('workflowList').replaceChildren();
   for (const item of snapshot.workflows) {
     const b = button(item.brief.slice(0, 80), () => { const latest = snapshot.workflows.find(candidate => candidate.id === item.id); if (latest) selectWorkflow(latest); }, item.id === selected);
-    const state = document.createElement('small'); state.textContent = item.state.replaceAll('_', ' '); b.append(state); $('workflowList').append(b);
+    const state = document.createElement('small'); state.textContent = statusText(item.state); b.append(state); $('workflowList').append(b);
   }
   if (!snapshot.workflows.length) $('workflowList').textContent = 'No projects yet.';
   lastListKey = listKey;
@@ -229,11 +229,11 @@ function render() {
   updateRecovery(w);
   if (!w) return;
   $('projectTitle').textContent = w.brief.slice(0, 140);
-  $('workflowState').textContent = w.state.replaceAll('_', ' ');
+  $('workflowState').textContent = statusText(w.state);
   $('summary').textContent = w.plan?.summary || (w.state === 'planning' ? 'Qwen is preparing a two-task plan.' : 'No completed plan available.');
   $('workflowDiagnostic').hidden = !w.diagnostic; $('workflowDiagnostic').textContent = w.diagnostic || '';
   for (const [key, prefix] of [['asset', 'asset'], ['writing', 'writing']]) {
-    const task = w.tasks[key]; $(prefix + 'State').textContent = task.state.replaceAll('_', ' ');
+    const task = w.tasks[key]; $(prefix + 'State').textContent = statusText(task.state);
     $(prefix + 'Destination').textContent = snapshot.nodes.find(n => n.id === task.nodeId)?.label || task.nodeId;
     $(prefix + 'Timing').textContent = 'Started ' + formatTime(task.started) + (task.finished ? ' · finished ' + formatTime(task.finished) : '');
   }
@@ -249,7 +249,7 @@ function render() {
   const reservation = snapshot.reservations?.find(item => item.workflowId === w.id);
   $('assetQueue').textContent = w.resumeRequired ? 'Queued settings restored. Review again in this session to resume.' :
     w.tasks.asset.queuePosition ? 'Queue position ' + w.tasks.asset.queuePosition + ' on the selected GPU worker.' :
-    reservation ? 'GPU slot reserved for this project · ' + reservation.phase.replaceAll('_', ' ') : '';
+    reservation ? 'GPU slot reserved for this project · ' + statusText(reservation.phase) : '';
   $('assetJob').textContent = w.tasks.asset.jobId ? 'Job ' + w.tasks.asset.jobId : '';
   $('writingTask').textContent = w.plan?.writingTask || '';
   $('writingOutput').textContent = w.tasks.writing.output || w.tasks.writing.diagnostic || 'Writing starts after approval; it does not wait for the GPU job to finish.';
@@ -291,6 +291,9 @@ $('priorityEnabled').addEventListener('change',async()=>{
   }catch(e){$('priorityResult').textContent=e.message;}
   finally{prioritySaving=false;input.disabled=false;showPriority(snapshot);}
 });
+function statusText(value) {
+  return typeof value==='string' && value.trim() ? value.replace(/_/g,' ') : 'Status unavailable';
+}
 function renderActivity(s) {
   const root = $('deviceGrid'), log = $('taskLog');
   if (!root || !log) return;
@@ -321,8 +324,8 @@ function renderActivity(s) {
         !terminal && d?.picked===op && task.started ? 'Worker picked up' : 'Assigned';
       const label = node(confirmed || id)?.label || id || 'Unknown device';
       rows.push({id, title:name+' · '+label, task, brief:w.brief.slice(0,70),
-        detail:state.replaceAll('_',' ')+' · '+proof+(reserved?' · GPU reserved':''),
-        live:!terminal && !task.finished, time:task.finished || task.started || w.created});
+        detail:statusText(state)+' · '+proof+(reserved?' · GPU reserved':''),
+        live:typeof state==='string' && !!state.trim() && !terminal && !task.finished, time:task.finished || task.started || w.created});
     }
     if (w.plan || plan.started || w.state==='planning')
       record('Qwen planning','plan',w.planner,plan,w.plan?'completed':plan.failed?'failed':w.state);
@@ -383,8 +386,9 @@ function renderActivity(s) {
 async function refresh() {
   if (polling || $('workspace').hidden) return;
   polling = true;
+  let received=false;
   try {
-    snapshot = await api('/api/cloud/snapshot'); showPriority(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
+    snapshot = await api('/api/cloud/snapshot'); received=true; showPriority(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');
@@ -409,7 +413,7 @@ async function refresh() {
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
   } catch (error) {
-    if ($('activityStamp')) $('activityStamp').textContent='Disconnected · readings paused';
+    if ($('activityStamp')) $('activityStamp').textContent=received ? 'Connected · display error' : 'Disconnected · readings paused';
     throw error;
   } finally { polling = false; }
 }
