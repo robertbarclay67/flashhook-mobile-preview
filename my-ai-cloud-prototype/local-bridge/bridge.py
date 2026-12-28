@@ -13,6 +13,7 @@ import secrets
 import socket
 import threading
 import time
+from datetime import datetime
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -113,6 +114,26 @@ def text(value, maximum, name):
     if not isinstance(value, str) or not value.strip() or len(value) > maximum:
         raise Problem(400, f'{name} must contain 1–{maximum} characters.')
     return value.strip()
+
+
+def shapecast_status(result, job_id):
+    """Canonicalize only a confirmed 'complete' response for this job."""
+    state = result.get('status')
+    if state != 'complete':
+        return state
+    finished = result.get('finished_at')
+    if (not isinstance(job_id, str) or not job_id or result.get('id') != job_id or
+            result.get('job_id', job_id) != job_id or
+            any(result.get(key) not in (None, '') for key in ('error', 'error_code')) or
+            not isinstance(finished, str) or not re.fullmatch(
+                r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}'
+                r'(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-5][0-9])', finished)):
+        return 'unknown'
+    try:
+        datetime.fromisoformat(finished)
+    except ValueError:
+        return 'unknown'
+    return 'completed'
 
 
 class Manager:
@@ -257,7 +278,7 @@ class Manager:
         if not isinstance(op, dict):
             raise Problem(409, 'Installed schema does not document job monitoring. Inspect Shapecast directly.')
         result = self.call('shapecast', '/v1/jobs/' + job_id)
-        state = result.get('status')
+        state = shapecast_status(result, job_id)
         allowed = {'pending', 'queued', 'running', 'processing', 'completed', 'succeeded', 'failed', 'cancelled',
                    'generating_shape', 'generating_texture', 'generating_textures', 'texturing', 'rigging', 'exporting', 'awaiting_views', 'awaiting_rig', 'generating_image', 'awaiting_selection'}
         oom = state=='failed' and result.get('error_code')=='out_of_vram'

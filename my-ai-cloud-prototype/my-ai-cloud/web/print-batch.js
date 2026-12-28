@@ -12,13 +12,17 @@ globalThis.PrintBatch=(()=>{
     e.addEventListener('click',handler);return e;
   };
   let ctx=null;
-  const current=c=>ctx===c&&!D('workspace').hidden;
+  const current=c=>!!c&&ctx===c&&!D('workspace').hidden;
   function clear(lock=false){
     if(lock){D('batchNotices').replaceChildren();D('batchNotices').hidden=true;noticeKey='';}
+    window.PrintSource?.reset();
     if(!ctx)return;
+    parkTarget();D('batchCompare').replaceChildren();
     for(const item of ctx.cards.values())item.dispose();
     ctx=null;
     D('batchPanel').hidden=true;D('batchCards').replaceChildren();D('batchNode').replaceChildren();
+    for(const id of ['batchAutoOptions','batchQueueAll','batchHost'])D(id).open=false;
+    for(const id of ['batchHostToggle','batchSliceAll','batchCancel'])D(id).disabled=false;
     for(const e of D('batchPanel').querySelectorAll('input[type=password]'))e.value='';
     for(const id of ['batchSource','batchStatus','batchResult','batchAvailability','batchCount'])D(id).textContent='';
   }
@@ -47,7 +51,10 @@ globalThis.PrintBatch=(()=>{
     D('batchSetupTitle').textContent=prev?'Prepare a new set':'Choose your print settings';
   }
   async function submit(c,out,button,pin,data){
-    if(!current(c)||button.disabled||c.busy)return;
+    if(!current(c)||!button.isConnected||button.closest('[hidden]')||button.disabled||c.busy)return;
+    if((data.action==='batch-send'||data.autoSend)&&!data.node){
+      msg(out,'Choose a slicing device.',true);D('batchNode').focus();return;
+    }
     if(!normal(pin)){msg(out,'Enter your four-digit workspace PIN.',true);pin.focus();return;}
     const secret=pin.value;pin.value='';c.busy=true;button.disabled=true;
     msg(out,'Saving your choice…');
@@ -96,19 +103,139 @@ globalThis.PrintBatch=(()=>{
     input.type='password';input.inputMode='numeric';input.maxLength=4;input.autocomplete='off';label.append(input);host.append(label);
     return input;
   }
+  // Only one WebGL view is active. A tab change can invalidate a pending GET
+  // or a WebGL initialization, even if the user comes back to the same tab.
+  function modelControl(c,item,mode,tools,scene,out){
+    let generation=0,viewer=null;
+    const live=t=>current(c)&&item.active&&t===generation&&c.mode===mode;
+    const view=btn(tools,'3D preview','model',()=>scene.childElementCount?close():start());
+    view.setAttribute('aria-controls',scene.id='batchScene-'+mode);
+    view.setAttribute('aria-expanded','false');
+    function close(){
+      generation++;viewer?.dispose();viewer=null;scene.replaceChildren();
+      view.textContent='3D preview';view.setAttribute('aria-expanded','false');
+    }
+    async function start(){
+      if(!current(c)||!item.active||mode!==c.mode||scene.childElementCount)return;
+      const token=++generation;
+      view.textContent='Close 3D preview';view.setAttribute('aria-expanded','true');
+      scene.replaceChildren(el('p','Loading the model…','muted'));
+      try{
+        const raw=await file(c,mode,true);
+        if(!live(token))return;
+        const scenes=window.ModelPreview.scenes(raw);
+        const controls=el('div',null,'sceneControls'),display=el('div');
+        const choice=el('select'),readout=el('div',null,'sceneReadout'),caption=el('span');
+        const separate=mode==='no-ams';
+        choice.setAttribute('aria-label','Assembly or plate');
+        readout.setAttribute('aria-live','polite');
+        scenes.forEach((s,i)=>choice.append(new Option(i===0?'Assembled':separate?'Part '+i:'On plate',String(i))));
+        const move=step=>{choice.selectedIndex+=step;show();};
+        const back=btn(controls,'‹','back',()=>move(-1));
+        back.setAttribute('aria-label','Previous view');controls.append(choice);
+        const next=btn(controls,'›','next',()=>move(1));
+        next.setAttribute('aria-label','Next view');
+        const reset=btn(controls,'Reset','reset',()=>viewer?.reset());
+        readout.append(caption);
+        const plate=btn(readout,'Show plate','plate',()=>show(plate.getAttribute('aria-pressed')!=='true'));
+        scene.replaceChildren(controls,display,readout,
+          el('p','Drag to rotate. Pinch to zoom. Check actual placement in Studio.','muted'));
+        async function show(onBed=false){
+          if(!live(token))return;
+          const i=choice.selectedIndex,s=scenes[i],part=separate&&i!==0;
+          const canvas=el('canvas');canvas.tabIndex=0;
+          canvas.setAttribute('aria-label',titles[mode]+' · '+choice.selectedOptions[0].text);
+          back.disabled=!i;next.disabled=i===scenes.length-1;reset.disabled=true;
+          plate.hidden=!part;plate.textContent=onBed?'Fit part':'Show plate';
+          plate.setAttribute('aria-pressed',String(onBed));
+          caption.textContent=(part?s.colors.join(' / '):s.parts+' '+(s.parts===1?'part':'parts'))+
+            ' · '+s.dimensionsMm.join(' × ')+' mm';
+          viewer?.dispose();viewer=null;display.replaceChildren(canvas);
+          try{
+            const v=await window.ModelPreview.open(canvas,raw,i,part?onBed:s.kind==='plate',part&&!onBed);
+            if(!live(token)||!canvas.isConnected)v.dispose();
+            else{viewer=v;reset.disabled=false;}
+          }catch(e){
+            if(live(token)&&canvas.isConnected)display.replaceChildren(el('p',e.message||'3D view unavailable. Inspect the model in Studio.','warning'));
+          }
+        }
+        choice.addEventListener('change',()=>show());await show();
+      }catch(e){
+        if(live(token)){close();msg(out,e.message||'Preview unavailable.',true);}
+      }
+    }
+    item.preview=start;
+    item.close=close;
+  }
+
+  const shortNames={stl:'Single STL',ams:'AMS','no-ams':'No AMS'};
+  function forgetInputs(root){
+    for(const input of root.querySelectorAll('input[type=password]'))input.value='';
+    for(const check of root.querySelectorAll('input[type=checkbox]'))check.checked=false;
+  }
+  function parkTarget(){
+    const home=D('batchTargetHome'),target=D('batchTarget');
+    if(target.parentElement!==home){
+      D('batchHostPin').value='';home.append(target);
+    }
+  }
+  function setMode(c,mode,preview=false){
+    if(!current(c)||!c.cards.has(mode))return;
+    const previous=c.cards.get(c.mode);
+    if(previous&&mode!==c.mode){
+      D('batchHost').open=false;D('batchHostPin').value='';
+      previous.close?.();forgetInputs(previous.root);previous.syncApproval?.();
+    }
+    c.mode=mode;
+    for(const [id,item] of c.cards){
+      const active=id===mode;
+      item.root.hidden=!active;
+      item.tab.setAttribute('aria-selected',String(active));
+      item.tab.tabIndex=active?0:-1;
+    }
+    const active=c.cards.get(mode);
+    if(active.destination){
+      if(D('batchTarget').parentElement!==active.destination)active.destination.append(D('batchTarget'));
+    }else parkTarget();
+    active.syncSend?.();
+    if(preview)active.preview?.();
+  }
+  function tabFor(c,mode,v){
+    const tab=el('button',null,'secondary'),plates=v.plates||[];
+    tab.type='button';tab.dataset.mode=mode;
+    tab.id='batchTab-'+mode;
+    tab.setAttribute('role','tab');tab.setAttribute('aria-controls','batchVariant-'+mode);
+    const status=(!v.sha256?'Blocked':v.stage==='ready'?plates.length+(plates.length===1?' plate':' plates'):
+      v.stage==='queued'?'Queued':sliceStates[v.stage]||'Check status');
+    tab.append(el('b',shortNames[mode]),el('span',status));
+    if(plates.length&&plates.every(p=>p.stats))tab.append(el('small',totals(plates)));
+    tab.addEventListener('click',()=>setMode(c,mode,true));
+    tab.addEventListener('keydown',e=>{
+      const list=[...c.cards.keys()],i=list.indexOf(mode);
+      const dest={ArrowRight:(i+1)%list.length,ArrowLeft:(i+list.length-1)%list.length,Home:0,End:list.length-1};
+      if(!Object.hasOwn(dest,e.key))return;
+      e.preventDefault();const next=list[dest[e.key]];
+      setMode(c,next,true);c.cards.get(next).tab.focus();
+    });
+    return tab;
+  }
   function card(c,mode,v,key){
     const root=el('article',null,'batchVariant'),head=el('div',null,'titleRow'),out=el('p','');
     root.id='batchVariant-'+mode;out.setAttribute('role','status');
-    const item={root,key,active:true,dispose(){item.active=false;item.viewer?.dispose();clearTimeout(item.timer);}};
-    const live=()=>current(c)&&item.active;
+    root.setAttribute('role','tabpanel');root.setAttribute('aria-labelledby','batchTab-'+mode);
+    const item={root,key,active:true,dispose(){item.active=false;item.close?.();forgetInputs(root);clearTimeout(item.timer);}};
+    const live=()=>current(c)&&item.active&&mode===c.mode;
     const plates=v.plates||[],review=v.stage==='review',approved=v.stage==='approved';
     const stats=totals(plates);
-    head.append(el('h3',titles[mode]),el('span',v.stage==='ready'?'File ready':sliceStates[v.stage]||v.stage,'badge'));
+    const stage=v.stage==='ready'?'File ready':v.stage==='queued'?'Queued':sliceStates[v.stage]||v.stage;
+    head.append(el('h3',titles[mode]),el('span',stage,'badge'));
     root.append(head);
     if(!v.sha256){root.append(el('p',v.message||'Check the source model.','warning'));return item;}
-    const summary=el('strong',stats,'batchTotal');
+    const parts=mode==='no-ams'?plates.length+(plates.length===1?' part · ':' parts · '):'';
+    const summary=el('strong',parts+plates.length+(plates.length===1?' plate':' plates')+
+      (plates.every(p=>p.stats)?' · '+stats:''),'batchTotal');
     root.append(summary,el('p',names[mode]+' · '+v.dimensions.join(' × ')+' mm assembled','muted'));
-    if(mode==='no-ams')root.append(el('p',plates.length+' plates, one part at a time. Total excludes color swaps and assembly.','muted'));
+    if(mode==='no-ams')root.append(el('p','One part per plate. Time excludes swaps and assembly.','muted'));
     const palette=el('div',null,'batchPalette');
     for(const color of v.colors){
       const tag=el('span'),swatch=el('canvas');swatch.width=swatch.height=15;
@@ -118,29 +245,8 @@ globalThis.PrintBatch=(()=>{
     root.append(palette);
     const tools=el('div',null,'batchButtons'),scene=el('div',null,'batchScene');
     root.append(tools,scene);
+    if(v.modelSha)modelControl(c,item,mode,tools,scene,out);
     btn(tools,'Download '+(mode==='stl'?'STL':'3MF'),'download',()=>download(c,mode,out));
-    if(v.modelSha){
-      const view=btn(tools,'3D preview','model',async()=>{
-        if(scene.childElementCount){scene.replaceChildren();item.viewer?.dispose();item.viewer=null;view.textContent='3D preview';return;}
-        view.disabled=true;
-        try{
-          const raw=await file(c,mode,true),scenes=window.ModelPreview.scenes(raw);
-          if(!live())return;
-          const choice=el('select'),display=el('div');
-          for(const [i,s] of scenes.entries())choice.append(new Option(s.name,String(i)));
-          scene.append(choice,display,el('p','Drag to rotate. Plate placement is illustrative.','muted'));
-          view.textContent='Close 3D preview';
-          const show=async()=>{
-            const n=Number(choice.value),canvas=el('canvas');
-            item.viewer?.dispose();display.replaceChildren(canvas);
-            const viewer=await window.ModelPreview.open(canvas,raw,n,scenes[n].kind==='plate');
-            if(!live()||!canvas.isConnected)viewer.dispose();else item.viewer=viewer;
-          };
-          choice.addEventListener('change',()=>show().catch(e=>msg(out,e.message,true)));await show();
-        }catch(e){msg(out,e.message,true);}
-        finally{view.disabled=false;}
-      });
-    }
     if(mode==='no-ams'&&v.partsSha)btn(tools,'Individual parts ZIP','parts',()=>download(c,'parts',out));
     const info=el('details');info.append(el('summary','Preparation notes'));
     for(const note of v.notes||[])info.append(el('p',note,'muted'));
@@ -180,11 +286,18 @@ globalThis.PrintBatch=(()=>{
     }
     root.append(actions);
     if(v.stage==='ready'){
+      item.destination=el('div',null,'batchDestination');actions.append(item.destination);
       const pin=pinBox(actions);
-      const send=btn(actions,'Send for slicing','send',()=>{
+      const send=btn(actions,'Slice '+shortNames[mode]+' in Bambu Studio','send',()=>{
+        if(!live())return;
         if(!D('batchNode').value){msg(out,'Choose a slicing device above.',true);return;}
         submit(c,out,send,pin,{action:'batch-send',mode,node:D('batchNode').value});
       },true);
+      item.syncSend=()=>{
+        send.disabled=c.busy||!live()||!normal(pin)||!D('batchNode').value||!c.workers.length;
+      };
+      pin.addEventListener('input',item.syncSend);
+      actions.append(el('p','This sends one version for slicing. Printing stays manual.','muted'));
     }else if(review){
       const label=el('label',null,'check'),check=el('input');check.type='checkbox';
       const line=mode==='ams'?'All colors are available together on one printer’s AMS.':mode==='no-ams'?'I have the listed filament for each separate plate.':'I have the single filament for this model.';
@@ -198,6 +311,7 @@ globalThis.PrintBatch=(()=>{
         approve.disabled=!check.checked||!normal(pin)||!plates.every(p=>seen.get(p.id)>Date.now());
         reject.disabled=!normal(pin);
       };
+      item.syncApproval=syncApproval;
       check.addEventListener('change',syncApproval);pin.addEventListener('input',syncApproval);
       actions.append(row,el('p','Approval releases only this version to Studio. Confirm supports, printer and filament mapping there before printing.','muted'));syncApproval();
     }else if(approved){
@@ -215,17 +329,27 @@ globalThis.PrintBatch=(()=>{
     const method=D('batchMethod').value;
     D('batchBands').hidden=method!=='bands';D('batchNative').hidden=method==='bands';
     D('batchSize').max=D('batchPrinter').value==='a1-mini'?170:245;
-    D('batchGenerate').disabled=c.busy||!normal(D('batchPin'))||(!!c.prev&&!D('batchReplace').checked);
+    D('batchGenerate').disabled=!!window.PrintSource?.blocked()||c.busy||!normal(D('batchPin'))||(!!c.prev&&!D('batchReplace').checked);
     const id=D('batchNode').value;
     const target=c.workers.find(w=>w.id===id);
-    D('batchAvailability').textContent=target?target.message:
-      'Uses an opted-in device with the selected printer profile. If none is ready the request waits. You can always download the files.';
+    const compatible=w=>w.ready&&w.printers?.includes(c.batch?.printer||D('batchPrinter').value);
+    const prompt=!id?'Device unavailable. Choose where to slice.':
+      target?(target.ready&&!compatible(target)?'This printer profile is unavailable. The request will wait.':
+        target.message||(target.ready?'Ready for slicing.':'Waits until this device is ready.')):
+      !c.workers.length?'Enable coordinator slicing or pair a laptop first.':
+      c.workers.some(compatible)?'The first compatible device slices this version.':
+      c.host?'No compatible device is ready. The request will wait.':
+      'No device is ready. Enable coordinator slicing above or wait for a paired laptop.';
+    D('batchAvailability').textContent=prompt;
+    c.cards.get(c.mode)?.syncSend?.();
+    c.cards.get(c.mode)?.syncApproval?.();
   }
   function generate(){
+    if(window.PrintSource?.blocked())return;
     const c=ctx,colors=Array.from(D('batchBandRows').querySelectorAll('[type=color]'),e=>e.value.toUpperCase());
     const cuts=Array.from(D('batchBandRows').querySelectorAll('[type=number]'),e=>Number(e.value));
     const recipe=D('batchMethod').value==='native'?{method:'native'}:{method:'bands',colors,cuts};
-    submit(c,D('batchResult'),D('batchGenerate'),D('batchPin'),{action:'generate-all',jobId:c.jobId,
+    submit(c,D('batchResult'),D('batchGenerate'),D('batchPin'),{action:'generate-all',jobId:c.jobId,...window.PrintSource?.selection(),
       previousId:c.prev?.id||null,replace:D('batchReplace').checked,node:D('batchNode').value,
       printer:D('batchPrinter').value,sizeMm:Number(D('batchSize').value),autoSend:D('batchAuto').checked,recipe,color:colors[0]});
   }
@@ -233,24 +357,34 @@ globalThis.PrintBatch=(()=>{
     const prev=s.batches[w.id],jobId=w.tasks.asset.jobId;
     const b=prev?.jobId===jobId?prev:null,key=[w.id,jobId,prev?.id,b?.stage].join('/');
     if(ctx?.key!==key){
-      const prior=ctx?.wid===w.id?D('batchNode').value:null;
+      const prior=ctx?.wid===w.id&&ctx.jobId===jobId?D('batchNode').value:null;
       clear();
       ctx={key,wid:w.id,jobId,cards:new Map(),busy:false,prior};
       configure(prev);
       D('batchPanel').hidden=false;
-      D('batchSource').textContent=w.brief.slice(0,80)+(w.retrySource?.file?' · Selected reference '+w.retrySource.file.slice(-8):'');
+      const source=b?.source;
+      D('batchSource').textContent=w.brief.slice(0,80)+(source?.name?' · '+source.name+
+        (source.sizeBytes?' · '+Math.ceil(source.sizeBytes/1024)+' KiB':''):
+        w.retrySource?.file?' · Selected reference '+w.retrySource.file.slice(-8):'');
       D('batchPin').value='';D('batchStopPin').value='';
     }
     const c=ctx;
+    if(c.host!==!!s.studioHost)D('batchHostPin').value='';
     c.batch=b;c.prev=prev;c.host=!!s.studioHost;
     c.workers=[...(s.workers||[]),...(s.localStudio?[s.localStudio]:[])];
     const target=D('batchNode'),choices=JSON.stringify(c.workers.map(w=>[w.id,w.label]));
     if(choices!==c.choices){
       c.choices=choices;
-      const before=c.prior||target.value;c.prior=null;
+      const before=c.prior??(target.options.length?target.value:'any-studio');c.prior=null;
       target.replaceChildren(new Option('Any available device','any-studio'),...c.workers.map(w=>new Option(w.label,w.id)));
-      if(c.workers.some(w=>w.id===before))target.value=before;
+      if(before==='any-studio'||c.workers.some(w=>w.id===before))target.value=before;
+      else{
+        const placeholder=new Option('Choose a device','');placeholder.disabled=true;
+        target.prepend(placeholder);target.value='';
+        clearRouteInputs();
+      }
     }
+    window.PrintSource?.update(w,s);
     D('batchHostInfo').textContent=c.host?s.localStudio?.message||'Enabled while idle.':'Allow this coordinator to slice when idle and open only reviewed plates on request. Printing stays manual.';
     D('batchHostToggle').textContent=c.host?'Disable coordinator slicing':'Enable coordinator slicing';
     const variants=b?.variants||{},all=Object.values(variants),count=all.filter(v=>v.sha256).length;
@@ -263,27 +397,36 @@ globalThis.PrintBatch=(()=>{
     D('batchStop').hidden=running||!(queued||b?.stage==='waiting');
     D('batchCount').textContent=b?count+' / 3 files':'STL + 2 × 3MF';
     D('batchStatus').textContent=b?(b.printer.toUpperCase()+' · '+b.sizeMm+' mm · '+b.message):
-      'Use the saved model. No new image, writing or Shapecast job.';
+      (w.tasks.asset.state==='completed' ? 'Use the attached model or check Shapecast files. Preparing previews does not start a print.' : 'You can prepare print files when the model finishes.');
     D('batchQueueAll').hidden=count!==3||!plates.every(p=>p.stage==='ready');
     D('batchChoose').hidden=!plates.some(p=>p.stage==='review');
-    const overview=D('batchCompare');overview.hidden=!count;
-    const lines=[];
+    D('batchChoose').textContent='Choose a sliced version to review its layers.';
+    const overview=D('batchCompare');overview.hidden=!all.length;
+    overview.setAttribute('role','tablist');overview.setAttribute('aria-label','Print version');
     for(const mode of modes){
-      const v=variants[mode];if(!v)continue;
-      const old=c.cards.get(mode),hash=JSON.stringify(v);
-      if(!old||old.key!==hash){
-        old?.dispose();
-        const obj=card(c,mode,v,hash);c.cards.set(mode,obj);
-        if(old)old.root.replaceWith(obj.root);else D('batchCards').append(obj.root);
+      const v=variants[mode],old=c.cards.get(mode);
+      if(!v&&!old)continue;
+      const hash=JSON.stringify(v);
+      if(old&&old.key===hash)continue;
+      if(old){
+        if(old.root.contains(target))parkTarget();
+        old.dispose();
+        if(!v){old.root.remove();old.tab.remove();c.cards.delete(mode);continue;}
       }
-      const row=el('button',null,'secondary');row.type='button';
-      row.append(el('span',titles[mode]),el('strong',v.sha256?totals(v.plates):'Check model'));
-      row.addEventListener('click',()=>c.cards.get(mode).root.scrollIntoView({block:'start'}));lines.push(row);
+      const obj=card(c,mode,v,hash);
+      obj.tab=tabFor(c,mode,v);c.cards.set(mode,obj);
+      if(old){old.root.replaceWith(obj.root);old.tab.replaceWith(obj.tab);}
+      else{D('batchCards').append(obj.root);overview.append(obj.tab);}
     }
-    const compareKey=lines.map(r=>r.textContent).join('/');
-    if(c.compareKey!==compareKey){overview.replaceChildren(...lines);c.compareKey=compareKey;}
+    setMode(c,c.cards.has(c.mode)?c.mode:modes.find(m=>variants[m]?.stage==='review')||
+      modes.find(m=>variants[m]?.sha256)||c.cards.keys().next().value);
     sync(c);
   }
+  function clearRouteInputs(){
+    for(const id of ['batchPin','batchComparePin','batchHostPin'])D(id).value='';
+    for(const item of ctx.cards.values())if(item.destination)forgetInputs(item.root);
+  }
+  D('batchNode').addEventListener('change',()=>ctx&&clearRouteInputs());
   D('batchColors').addEventListener('change',()=>bands());
   for(const id of ['batchMethod','batchPrinter','batchNode','batchReplace','batchPin'])
     D(id).addEventListener(id==='batchPin'?'input':'change',()=>ctx&&sync(ctx));
@@ -311,6 +454,7 @@ globalThis.PrintBatch=(()=>{
         const now=snapshot?.workflows.find(item=>item.id===w.id);
         if(!now||D('workspace').hidden||snapshot?.slicing?.batches?.[w.id]?.id!==b.id)return;
         selectWorkflow(now);
+        if(ctx?.batch?.id===b.id)setMode(ctx,ready[0]);
         D('batchTitle').focus({preventScroll:true});D('batchPanel').scrollIntoView({block:'start'});
       });
     }

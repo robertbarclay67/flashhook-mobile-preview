@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My AI Cloud · FlashHook</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/print-review.css">
 <script src="/model-preview.js" defer></script>
+<script src="/print-source.js" defer></script>
 <script src="/print-batch.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
@@ -15,11 +17,11 @@
   <span class="environment"><span class="dot"></span> <span id="hostName">Coordinator</span></span>
 </header>
 <main>
-  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.3.4 preview</small><p class="muted">Plan, approve and track work on your own machines.</p></div></div>
+  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.3.4.1 preview</small><p class="muted">Plan, approve and track work on your own machines.</p></div></div>
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.3.4 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.3.4.1 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -79,6 +81,7 @@
       <button id="lock" class="secondary lock">Lock workspace</button>
     </div>
     <div class="warning" id="selectionNotice" role="status" hidden></div>
+    <button type="button" class="secondary" id="jumpPrint" hidden>Review print files</button>
     <div id="batchNotices" aria-label="Print files awaiting review" hidden></div>
     <div id="sliceNotices" aria-label="Slices awaiting review" hidden></div>
     <details class="card activity" id="activityPanel" open>
@@ -198,12 +201,20 @@
             </div>
             <p id="batchSource"></p>
             <p id="batchStatus" class="muted" role="status"></p>
+            <p id="batchChoose" hidden>Choose a version to review before slicing.</p>
+            <div id="batchCompare" hidden></div>
+            <div id="batchCards"></div>
             <div id="batchSummary" hidden>
               <button id="batchAll" type="button" hidden>Download all three (.zip)</button>
               <p class="muted">Editable models only. Sending a file for slicing never starts the printer.</p>
             </div>
             <details id="batchSetup" open>
               <summary id="batchSetupTitle">Choose your print settings</summary>
+              <div id="batchSources" hidden>
+                <button type="button" class="secondary" id="checkModels">Check Shapecast files</button>
+                <p id="sourceStatus" class="muted" role="status"></p>
+                <div id="sourceChoices" role="group" aria-label="Choose a GLB for these print files"></div>
+              </div>
               <div class="batchGrid">
                 <label>Printer<select id="batchPrinter"><option value="x1c">X1 Carbon</option><option value="a1-mini">A1 mini</option></select></label>
                 <label>Length (mm)<input type="number" inputmode="numeric" min="10" max="245" step="1" id="batchSize" value="150"></label>
@@ -216,28 +227,30 @@
                 <div id="batchBandRows"></div>
               </div>
               <p class="muted" id="batchNative" hidden>Requires two to four separate closed material colors. For textured models use horizontal bands.</p>
-              <label class="check"><input type="checkbox" id="batchAuto"><span>Slice all three for a time and filament comparison when ready</span></label>
+              <details id="batchAutoOptions"><summary>Optional slicing comparison</summary>
+                <label class="check"><input type="checkbox" id="batchAuto"><span>Slice all three for a time and filament comparison when ready</span></label>
+              </details>
               <label id="batchReplaceLabel" class="check" hidden><input type="checkbox" id="batchReplace"><span>Replace these print files and their approvals. Keep the source model, writing and previous laptop files.</span></label>
               <label>4-digit workspace PIN<input type="password" inputmode="numeric" id="batchPin" maxlength="4" autocomplete="off"></label>
               <button id="batchGenerate" type="button">Generate all three</button>
             </details>
-            <div id="batchTarget">
-              <details id="batchHost"><summary>Use Studio on the coordinator</summary>
-                <p id="batchHostInfo" class="muted"></p>
-                <label>4-digit workspace PIN<input id="batchHostPin" type="password" maxlength="4" inputmode="numeric" autocomplete="off"></label>
-                <button class="secondary" type="button" id="batchHostToggle">Enable coordinator slicing</button>
-              </details>
-              <label>Send for slicing on<select id="batchNode"></select></label>
-              <p id="batchAvailability" class="muted"></p>
-              <p class="muted">Generic PLA · 0.4 mm nozzle · 0.20 mm layers · Textured PEI. Review each version separately.</p>
+            <div id="batchTargetHome">
+              <div id="batchTarget">
+                <details id="batchHost"><summary>Use Studio on the coordinator</summary>
+                  <p id="batchHostInfo" class="muted"></p>
+                  <label>4-digit workspace PIN<input id="batchHostPin" type="password" maxlength="4" inputmode="numeric" autocomplete="off"></label>
+                  <button class="secondary" type="button" id="batchHostToggle">Enable coordinator slicing</button>
+                </details>
+                <label>Send for slicing on<select id="batchNode"></select></label>
+                <p id="batchAvailability" class="muted"></p>
+                <p class="muted">Generic PLA · 0.4 mm nozzle · 0.20 mm layers · Textured PEI. Review each version separately.</p>
+              </div>
             </div>
-            <div id="batchQueueAll" hidden>
+            <details id="batchQueueAll" hidden>
+              <summary>Compare slice estimates for all three</summary>
               <label>4-digit workspace PIN<input id="batchComparePin" type="password" maxlength="4" inputmode="numeric" autocomplete="off"></label>
               <button type="button" id="batchSliceAll">Slice all three to compare</button>
-            </div>
-            <p id="batchChoose" hidden>Which version would you like to print? Tap a row to review its colors and layers.</p>
-            <div id="batchCompare" hidden></div>
-            <div id="batchCards"></div>
+            </details>
             <div id="batchStop" hidden>
               <label>4-digit workspace PIN<input id="batchStopPin" type="password" maxlength="4" inputmode="numeric" autocomplete="off"></label>
               <button class="secondary" type="button" id="batchCancel">Cancel unclaimed work</button>

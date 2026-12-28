@@ -213,3 +213,16 @@ label.gpuRow {cursor:pointer}
 #batchCompare{margin:14px 0}
 #batchCompare button{border-width:0 0 1px;border-radius:0;background:var(--sub);display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:space-between;width:100%;font-weight:500;text-align:left}
 #batchCompare strong{font-variant-numeric:tabular-nums;color:var(--green)}
+
+/* Print files for the selected project */
+#jumpPrint{width:100%;text-align:left;overflow-wrap:anywhere;margin:6px 0 14px;color:var(--green)}
+#batchPanel{scroll-margin-top:12px}
+#batchSources{margin:12px 0 18px}
+#checkModels{width:100%}
+#sourceStatus:empty{display:none}
+#sourceChoices{display:grid;gap:8px}
+#sourceChoices button{display:grid;text-align:left;gap:2px;min-width:0;overflow-wrap:anywhere}
+#sourceChoices button span{font-size:13px;font-weight:400;color:var(--muted)}
+#sourceChoices [aria-pressed=true]{border-color:var(--green);background:#1f3025;color:var(--green)}
+#sourceChoices [aria-pressed=true] strong::after{content:'  ✓'}
+#batchAutoOptions,#batchQueueAll{margin:14px 0}

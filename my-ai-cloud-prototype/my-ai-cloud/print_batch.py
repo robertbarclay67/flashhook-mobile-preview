@@ -4,6 +4,7 @@ import zipfile
 import re
 import secrets
 import time
+import threading
 
 import color_solids
 import plate_codec
@@ -82,6 +83,7 @@ class Batches:
         self.jobs, self.store, self.lock = jobs, jobs.store, jobs.lock
         self.host = HostStudio(jobs)
         self.opens = {}
+        self.source_slot = threading.BoundedSemaphore(1)
         with self.store.connection() as db:
             db.execute('CREATE TABLE IF NOT EXISTS studio_settings(id INTEGER PRIMARY KEY, enabled INTEGER)')
             db.execute('CREATE TABLE IF NOT EXISTS print_batches(wid TEXT PRIMARY KEY,data TEXT NOT NULL)')
@@ -200,6 +202,30 @@ class Batches:
         enabled = self.host._enabled()
         return dict(batches=result,studioHost=enabled,localStudio=self.host.capability() if enabled else None)
 
+    def _sources(self, wid, job):
+        from auto_asset import source_choices
+        require(self.jobs.asset(wid,job)['state']=='completed','Wait for the model to finish.')
+        server = self.jobs.server
+        require(self.source_slot.acquire(False), 'Checking another model. Try again shortly.')
+        try:
+            return source_choices(server.previews,wid,job,cloud=server.coordinator)
+        finally:
+            self.source_slot.release()
+
+    def _select_source(self, wid, data, session):
+        # Validate the owner-session choice before replacing any previous review.
+        # No worker network request runs while holding the paired device lock.
+        job, key = data.get('jobId'), data['sourceKey']
+        stale = 'Check the Shapecast files again and select the current model.'
+        offered = session.get('printChoices')
+        require(isinstance(key,str) and re.fullmatch('[a-f0-9]{64}',key) and offered and
+                offered['workflow']==wid and offered['job']==job and
+                time.monotonic() < offered['until'] and key in offered['keys'],stale)
+        require(data.get('autoSend') is False,'Review the models before sending one for slicing.')
+        current = next((s for s in self._sources(wid,job) if s['key']==key),None)
+        require(current and offered is session.get('printChoices') and time.monotonic()<offered['until'],stale)
+        return current
+
     def handle(self, data, session):
         action = data['action']
         if action=='studio-host':
@@ -210,12 +236,25 @@ class Batches:
                 db.execute('INSERT OR REPLACE INTO studio_settings VALUES(1,?)',(int(enabled),))
             return dict(enabled=enabled,message='Coordinator slicing enabled.' if enabled else 'Coordinator slicing disabled. Active work can finish.')
         wid = identifier(data.get('workflowId'))
+        if action == 'batch-sources':
+            job = identifier(data.get('jobId'))
+            session.pop('printChoices',None)
+            sources = self._sources(wid,job)
+            if sources:
+                session['printChoices'] = dict(workflow=wid,job=job,until=time.monotonic()+900,
+                                               keys={s['key'] for s in sources})
+            return dict(sources=sources,attached=not sources)
         if action not in ('batch-preview','batch-download','batch-model'):
             self.jobs.server.control.verify_desktop_pin(data.get('pin'))
+        choice = None
+        if action=='generate-all' and 'sourceKey' in data:
+            choice = self._select_source(wid,data,session)
         with self.lock:
             b = self._get(wid)
             if action == 'generate-all':
-                return self._arm(wid, b, data)
+                result = self._arm(wid, b, data, choice)
+                session.pop('printChoices',None)
+                return result
             require(b and b['id'] == data.get('id'))
             if action == 'batch-cancel':
                 return self._cancel(b)
@@ -330,13 +369,13 @@ class Batches:
             self._save(db,b)
         return dict(stage='cancelled')
 
-    def _arm(self, wid, old, data):
+    def _arm(self, wid, old, data, choice=None):
         require(data.get('previousId') == (old['id'] if old else None))
         self.check_single(wid)
         legacy = self.jobs.get(wid)
         require(not legacy or ('storageId' not in legacy and legacy['stage'] not in ('waiting','preparing','queued','slicing')),
                 'Finish the single handoff first.')
-        auto = data.get('autoSend',True)
+        auto = data.get('autoSend',False)
         require(type(auto) is bool,'Choose a delivery option.',400)
         node = identifier(data.get('node')) if auto else ''
         printer, size = data.get('printer'), data.get('sizeMm')
@@ -353,6 +392,8 @@ class Batches:
                  profile=PROFILE,
                  recipe=recipe, color=color.upper(), created=time.time(), stage='waiting', variants={},
                  message='Waiting for this model to finish and release the GPU.')
+        if choice:
+            b.update(source=choice,message='Preparing a review copy from the selected Shapecast file.')
         with self.store.connection() as db:
             if old:
                 require(data.get('replace') is True, 'Confirm replacing the previous three-version review.')
@@ -399,8 +440,12 @@ class Batches:
                     with self.store.connection() as db:
                         self._save(db,b)
                 try:
-                    from auto_asset import ensure_asset
-                    raw = ensure_asset(server.previews,b['workflowId'],b['jobId'],cloud=server.coordinator)
+                    from auto_asset import ensure_asset, read_choice
+                    if 'source' in b:
+                        raw = read_choice(server.previews,b['workflowId'],b['jobId'],b['source']['key'],
+                                          cloud=server.coordinator)
+                    else:
+                        raw = ensure_asset(server.previews,b['workflowId'],b['jobId'],cloud=server.coordinator)
                     b['modelSha256'] = digest(raw)
                     built = list(_candidates(raw,b))
                     with self.lock:

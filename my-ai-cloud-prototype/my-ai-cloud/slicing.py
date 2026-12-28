@@ -169,7 +169,7 @@ class Handoffs:
 
     def handle(self,data,session):
         action=data.get('action')
-        if action in ('studio-host','batch-open','batch-model','generate-all','batch-send','batch-preview','batch-download','batch-approve',
+        if action in ('studio-host','batch-sources','batch-open','batch-model','generate-all','batch-send','batch-preview','batch-download','batch-approve',
                       'batch-reject','batch-cancel'):
             return self.batches.handle(data,session)
         wid=identifier(data.get('workflowId'))

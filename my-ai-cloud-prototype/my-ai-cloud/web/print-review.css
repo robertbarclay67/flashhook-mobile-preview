@@ -1,0 +1,105 @@
+/* One version and one live preview at a time, including on narrow phones. */
+#batchPanel .titleRow h2 {flex-basis:auto;margin:0}
+#batchPanel #batchSource,#batchPanel #batchStatus {margin:6px 0}
+#batchCompare[role=tablist] {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:6px;
+  margin:14px 0 0;
+}
+#batchCompare [role=tab] {
+  min-width:0;
+  flex-direction:column;
+  justify-content:flex-start;
+  flex-wrap:nowrap;
+  gap:4px;
+  margin:0;
+  background:var(--sub);
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:11px 3px;
+  line-height:1.25;
+  text-align:center;
+}
+#batchCompare [role=tab] span,
+#batchCompare [role=tab] small {
+  font-size:12px;
+  color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+#batchCompare [role=tab][aria-selected=true] {
+  color:var(--green);
+  border-color:var(--green);
+  background:#203126;
+  box-shadow:inset 0 -3px var(--green);
+}
+#batchCompare [role=tab][aria-selected=true] span,
+#batchCompare [role=tab][aria-selected=true] small { color:var(--text) }
+#batchPanel :is(button,canvas,select):focus-visible {outline:2px solid var(--blue);outline-offset:2px}
+#batchPanel .batchVariant {border:0;padding:16px 0 2px}
+#batchPanel .batchVariant .titleRow {justify-content:space-between;gap:8px;margin:0}
+#batchPanel .batchVariant p {margin:6px 0}
+#batchPanel .batchVariant p:empty {display:none}
+#batchPanel .batchVariant .batchTotal {margin:6px 0;font-size:14px}
+#batchPanel .batchPalette {gap:4px 12px}
+#batchPanel .batchButtons {gap:6px}
+#batchPanel .batchButtons button {flex:1 1 auto;padding:9px 8px;margin:0}
+#batchPanel [data-action=model] {
+  border-color:#50829d;
+  background:#1b3443;
+  color:var(--blue);
+  font-weight:650;
+}
+#batchPanel .batchScene:not(:empty) {
+  background:var(--bg);
+  padding:8px;
+  border:1px solid var(--line);
+  border-radius:10px;
+}
+#batchPanel .batchScene canvas {height:clamp(208px,35svh,380px)}
+#batchPanel .sceneControls {
+  display:grid;
+  grid-template-columns:44px minmax(0,1fr) 44px auto;
+  gap:4px;
+  align-items:center;
+}
+#batchPanel .sceneControls select {
+  min-width:0;
+  min-height:44px;
+  width:100%;
+  font-size:16px;
+  padding:6px 4px;
+  margin:0;
+}
+#batchPanel .sceneControls button,
+#batchPanel .sceneReadout button {padding:6px;margin:0}
+#batchPanel .sceneControls [data-action=back],
+#batchPanel .sceneControls [data-action=next] {font-size:24px;line-height:1}
+#batchPanel .sceneReadout {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:6px;
+  color:var(--blue);
+  font-size:13px;
+}
+#batchPanel .batchDestination #batchTarget {
+  margin-top:10px;
+  background:var(--sub);
+  border:1px solid var(--line);
+  padding:0 12px 8px;
+  border-radius:10px;
+}
+#batchPanel #batchNode {max-width:100%;font-size:16px}
+#batchPanel [data-action=send] {width:100%;min-height:48px;font-size:16px}
+#batchPanel #batchAvailability {color:var(--blue)}
+#batchPanel #batchSummary {margin-top:16px}
+#batchPanel #batchAll {color:var(--text);background:transparent;border:1px solid #536779}
+@media(max-width:430px) {
+  #batchCompare [role=tab] b {font-size:13px}
+}
+@media(max-width:349px) {
+  #batchPanel .sceneControls {grid-template-columns:44px minmax(0,1fr) 44px}
+  #batchPanel .sceneControls [data-action=reset] {grid-column:1/-1}
+}

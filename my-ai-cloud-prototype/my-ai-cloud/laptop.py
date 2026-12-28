@@ -178,7 +178,7 @@ def main():
     folder.mkdir(exist_ok=True)
     file = folder/'pair.dpapi'
     app = tk.Tk()
-    app.title('My AI Cloud · Laptop worker 0.3.4')
+    app.title('My AI Cloud · Laptop worker 0.3.4.1')
     box = ttk.Frame(app,padding=14)
     box.pack(fill='both',expand=True)
     def label(value):

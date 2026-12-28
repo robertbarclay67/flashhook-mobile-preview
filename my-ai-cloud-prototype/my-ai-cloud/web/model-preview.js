@@ -27,7 +27,7 @@ window.ModelPreview = (() => {
     if(g.extras?.flashhookPrintPreview!==true||!Array.isArray(g.scenes)||!g.scenes.length||g.scenes.length>129)fail('Invalid print preview scenes.');
     return g.scenes.map(s=>({name:s.name,...s.extras}));
   }
-  function parse(raw,sceneIndex) {
+  function parse(raw,sceneIndex,partOnly=false) {
     const {g,bin}=document(raw);
     function view(i) {
       const v=g.bufferViews?.[i], start=v?.byteOffset||0;
@@ -90,8 +90,13 @@ window.ModelPreview = (() => {
       }
       for(const child of node.children||[])walk(child,m,[...ancestors,index]);
     }
-    const roots=g.scenes?.[sceneIndex??g.scene??0]?.nodes;if(!roots)fail();
-    roots.forEach(i=>walk(i,identity(),[]));
+    const scene=g.scenes?.[sceneIndex??g.scene??0],roots=scene?.nodes;
+    if(!Array.isArray(roots))fail();
+    // A generated single-part plate has exactly three nodes in bed, grid, part order.
+    // Fit the mesh itself without modifying the file or the plate view.
+    if(partOnly&&(g.extras?.flashhookPrintPreview!==true||scene.extras?.kind!=='plate'||
+        scene.extras.parts!==1||roots.length!==3))fail('Use Show plate to view this model.');
+    (partOnly?roots.slice(-1):roots).forEach(i=>walk(i,identity(),[]));
     if(!parts.length)fail('No visible static triangle mesh was found.');
     const center=lo.map((v,i)=>(v+hi[i])/2),scale=Math.max(...hi.map((v,i)=>v-lo[i]));
     if(!(scale>0))fail();
@@ -99,8 +104,8 @@ window.ModelPreview = (() => {
     const image=i=>{const t=g.textures?.[i],im=g.images?.[t?.source];if(!im||!['image/png','image/jpeg'].includes(im.mimeType))fail();const {v,start}=view(im.bufferView);return new Blob([new Uint8Array(raw,bin.byteOffset+start,v.byteLength)],{type:im.mimeType});};
     return {parts,image,total,totalIndices};
   }
-  async function open(canvas,raw,sceneIndex,plate=false) {
-    const model=parse(raw,sceneIndex), gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
+  async function open(canvas,raw,sceneIndex,plate=false,partOnly=false) {
+    const model=parse(raw,sceneIndex,partOnly), gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
     if(!gl)fail('WebGL 2 is unavailable on this device. Download the model to view it in a 3D application.');
     const resources=[], listeners=[];let disposed=false, observer, yaw=.55,pitch=plate ? .90 : .27,zoom=1;
     const own=(kind,obj)=>{resources.push([kind,obj]);return obj;};

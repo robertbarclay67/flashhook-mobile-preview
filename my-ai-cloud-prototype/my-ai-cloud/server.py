@@ -334,6 +334,8 @@ class CloudHandler(Handler):
 
     def get(self):
         files = {'/': ('index.html', 'text/html; charset=utf-8'),
+                 '/print-source.js': ('print-source.js', 'text/javascript; charset=utf-8'),
+                 '/print-review.css': ('print-review.css', 'text/css; charset=utf-8'),
                  '/print-batch.js': ('print-batch.js', 'text/javascript; charset=utf-8'),
                  '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
                  '/model-preview.js': ('model-preview.js', 'text/javascript; charset=utf-8'),
