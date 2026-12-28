@@ -22,6 +22,7 @@ test('mobile image recovery previews bytes and queues only the selected profile'
   assert.equal(calls[1].action,'queue');
   assert.equal(calls[1].mode,'geometry');
   assert.equal(calls[1].approved,undefined);
+  assert.equal(calls[1].releaseQwen,false);
   w.retrySource={}; w.tasks.asset.state='queued';
   ctx.updateRecovery(w);
   assert.ok($('retryPanel').hidden);

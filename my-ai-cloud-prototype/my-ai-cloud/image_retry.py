@@ -168,7 +168,14 @@ def recovery(cloud,data,session,owner):
             for key in ('diagnostic','approved','review'):w.pop(key,None)
             now=time.time()
             w['queueOrigin']=now
-            w['prepareRequest']=dict(id=secrets.token_hex(16),payload={},owner=owner,queuedAt=now,nextCheck=0)
+            release=data.get('releaseQwen',False)
+            require(type(release) is bool,'Invalid memory option.')
+            if release:
+                require(a['nodeId'] in cloud.priority and a['nodeId'] in cloud.resources
+                        and 'qwen' in cloud.clients[a['nodeId']].spec['capabilities'],
+                        'Enable Shapecast priority on the local Qwen host first.')
+            w['prepareRequest']=dict(id=secrets.token_hex(16),payload={},owner=owner,queuedAt=now,nextCheck=0,
+                                     releaseQwen=release)
         cloud.store.change(wid,restore)
         session.pop('imageInspection',None)
     cloud.wake.set()

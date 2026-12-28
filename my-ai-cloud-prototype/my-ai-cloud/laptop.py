@@ -5,6 +5,8 @@ from pathlib import Path
 import queue
 import re
 import socket
+import ssl
+import time
 import threading
 from urllib.parse import urlsplit
 from common import LocalTransport, MODEL, PROTOCOL, Problem, canonical, strict_json
@@ -51,7 +53,28 @@ def process(worker, task):
                               protocol=PROTOCOL,operation=op))['result']
 
 
-from telemetry import sample
+from telemetry import sample as device_load
+
+# A slow or unavailable GPU driver must not delay worker polling or inference.
+_gpu_sample = None
+def sample():
+    result=device_load()
+    current=_gpu_sample
+    if current and 0<=time.monotonic()-current[0]<10:
+        result['vram']=current[1]
+    return result
+
+def sample_gpu(done):
+    global _gpu_sample
+    from vram import nvidia
+    while not done.is_set():
+        try:
+            value=nvidia()
+            _gpu_sample=(time.monotonic(),value) if value else None
+        except Exception:
+            _gpu_sample=None
+        done.wait(5)
+
 
 
 def heartbeat(origin, secret, task_id, done):
@@ -86,6 +109,8 @@ def share(folder, origin, code, stop, report, follow=None):
             revision=os.environ.get('FLASHHOOK_WORKER_REVISION','')
             reply=post(origin,'poll',secret,ready=ready,revision=revision,
                        follow=bool(follow and follow.is_set() and revision),**sample())
+            if not isinstance(reply,dict) or 'task' not in reply:
+                raise ValueError('Invalid poll response')
             task=reply['task']
             if not task and reply.get('release') and follow and follow.is_set() and not stop.is_set():
                 target=reply['release']
@@ -117,8 +142,11 @@ def share(folder, origin, code, stop, report, follow=None):
                 raise
             report('Coordinator unavailable. Reconnecting…')
             stop.wait(6)
-        except (OSError,http.client.HTTPException):
-            report('Check Tailscale and DAMIEN. Reconnecting…')
+        except ssl.SSLCertVerificationError:
+            report('HTTPS certificate rejected. Check the laptop clock and certificate. Retrying…')
+            stop.wait(15)
+        except (ValueError,OSError,http.client.HTTPException):
+            report('No valid coordinator response. Check Tailscale and DAMIEN. Reconnecting…')
             stop.wait(6)
 
 
@@ -129,7 +157,7 @@ def main():
     folder.mkdir(exist_ok=True)
     file = folder/'pair.dpapi'
     app = tk.Tk()
-    app.title('My AI Cloud · Laptop worker 0.3.2')
+    app.title('My AI Cloud · Laptop worker 0.3.2.2')
     box = ttk.Frame(app,padding=22)
     box.pack(fill='both',expand=True)
     def label(value):
@@ -179,6 +207,8 @@ def main():
         forget.config(state='normal' if file.exists() else 'disabled')
         pause.config(state='disabled')
     def run(origin,code):
+        done=threading.Event()
+        threading.Thread(target=sample_gpu,args=(done,),daemon=True).start()
         try:
             if share(folder,origin,code,stop,events.put,follow):
                 events.put('switch-release')
@@ -189,6 +219,7 @@ def main():
         except Exception:
             events.put('Connection failed. Check HTTPS address, Tailscale and pairing.')
         finally:
+            done.set()
             events.put(None)
     def connect():
         try:

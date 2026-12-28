@@ -66,6 +66,27 @@ def probe(worker=None):
     return info
 
 
+def unload_local_qwen():
+    """Fixed local target. Called only with per-retry permission for a dedicated Ollama host."""
+    import json
+    try:
+        models=read_json(11434,'/api/ps')['models']
+        if len(models)!=1 or models[0].get('name')!='qwen3:4b' or not models[0].get('size_vram',0)>0:
+            return 'No eligible dedicated Qwen cache. Other models left alone.'
+        conn=http.client.HTTPConnection('127.0.0.1',11434,timeout=5)
+        try:
+            body=json.dumps(dict(model='qwen3:4b',keep_alive=0,stream=False)).encode()
+            conn.request('POST','/api/generate',body,{'Content-Type':'application/json'})
+            r=conn.getresponse()
+            if r.status==200 and strict_json(r.read(4096)).get('done_reason')=='unload':
+                return 'Qwen unloaded. It reloads on the next local request.'
+        finally:
+            conn.close()
+    except Exception:
+        pass
+    return 'Unload unconfirmed. Checking actual VRAM without repeating the request.'
+
+
 def policy(info,history=(),profile='standard'):
     total=info.get('totalMiB')
     if not total or time.time()-info.get('at',0)>15:
@@ -83,7 +104,10 @@ def policy(info,history=(),profile='standard'):
     if info.get('ollamaMiB',0)>0:
         reason='Ollama is using GPU memory on this device. Waiting for it to unload.'
     elif info['freeMiB']<floor:
-        reason=f"Waiting for {floor} MiB free VRAM ({info['freeMiB']} MiB available)."
+        gap=floor-info['freeMiB']
+        reason=f"Need {gap} MiB more VRAM ({info['freeMiB']} of {floor} MiB free). "
+        reason+=("Ollama reports zero GPU usage. " if info.get('ollamaMiB')==0 else "Ollama usage unknown. ")
+        reason+="Check other GPU apps on this host. Rechecking automatically."
     return dict(allowed=not reason,reason=reason,requiredMiB=floor)
 
 

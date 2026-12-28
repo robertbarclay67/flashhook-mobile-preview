@@ -174,3 +174,46 @@ class Recovery(unittest.TestCase):
         self.assertEqual(w['tasks']['asset']['jobId'],'original')
         self.assertFalse(self.store.reservations())
         self.send.assert_not_called()
+
+    def test_retry_release_is_opt_in_and_once(self):
+        gate=Mock()
+        gate.check.return_value=dict(allowed=False,totalMiB=8192,ollamaMiB=3000,reason='pressure')
+        self.cloud.resources['gpu']=self.worker.resources=gate
+        self.cloud.clients['gpu'].spec['capabilities'].append('qwen')
+        reviewed=ir.recovery(self.cloud,dict(action='inspect',workflowId='boat'),self.session,'owner')
+        request=dict(action='queue',workflowId='boat',ticket=reviewed['ticket'],mode='geometry',releaseQwen=True)
+        with self.assertRaises(Problem):ir.recovery(self.cloud,request,self.session,'owner')
+        self.cloud.set_priority('gpu',True)
+        with patch('vram.unload_local_qwen',return_value='Checking') as release:
+            ir.recovery(self.cloud,request,self.session,'owner')
+            fx.wait_for(lambda:gate.check.call_count,lambda count:count>=3)
+            release.assert_called_once()
+            self.send.assert_not_called()
+            gate.check.return_value=dict(allowed=True,totalMiB=8192,usedMiB=1000,freeMiB=7000)
+            self.wait('awaiting_approval')
+            self.send.assert_not_called()
+            self.cloud.cancel('boat')
+            self.assertFalse(self.cloud.snapshot('owner')['priority']['gpu']['active'])
+
+class Relief(unittest.TestCase):
+    def test_damien_pressure(self):
+        r=vram.policy(dict(totalMiB=8192,freeMiB=5701,ollamaMiB=0,at=time.time()))
+        self.assertFalse(r['allowed'])
+        self.assertIn('443 MiB',r['reason'])
+
+    def test_release_limits(self):
+        with patch('vram.read_json') as resident, patch('vram.http.client.HTTPConnection') as conn:
+            model=dict(name='qwen3:4b',size_vram=1234567)
+            for models in ([],[model,model],[dict(model,name='other')],[dict(model,size_vram=0)]):
+                resident.return_value=dict(models=models)
+                vram.unload_local_qwen()
+                conn.assert_not_called()
+            resident.return_value=dict(models=[model])
+            resp=conn.return_value.getresponse.return_value
+            resp.status=200
+            resp.read.return_value=b'{"done_reason":"unload"}'
+            self.assertIn('unloaded',vram.unload_local_qwen())
+            conn.assert_called_once_with('127.0.0.1',11434,timeout=5)
+            method,path,body,_=conn.return_value.request.call_args.args
+            self.assertEqual((method,path),('POST','/api/generate'))
+            self.assertEqual(vram.strict_json(body),dict(model='qwen3:4b',keep_alive=0,stream=False))

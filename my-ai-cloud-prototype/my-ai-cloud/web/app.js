@@ -58,12 +58,16 @@ function updateRecovery(w) {
     ? w.id+'|'+asset.jobId : '';
   if(key!==(recoveryView?.key||'')){
     recoveryView=key?{key,wid:w.id,job:asset.jobId}:null;
+    $('releaseQwen').checked=false;
     $('retryPanel').hidden=!key;
     $('retryControls').hidden=true;
     $('retryImage').width=0;
     $('inspectFailure').disabled=false;
     $('retryStatus').textContent='Check whether the failed job has a reusable selected reference.';
   }
+  const local=snapshot.nodes?.find(n=>n.id===asset?.nodeId);
+  $('releaseOption').hidden=!(key && local?.capabilities?.includes('qwen') && snapshot.priority?.[asset.nodeId]?.enabled);
+  if($('releaseOption').hidden)$('releaseQwen').checked=false;
   $('retryHistory').textContent=(w?.assetAttempts||[]).map(a=>'Previous job '+a.jobId+' · out of VRAM'+
     (a.peakMiB?' · peak '+gib(a.peakMiB):'')).join(' • ');
   $('retryHistory').hidden=!w?.assetAttempts?.length;
@@ -104,7 +108,7 @@ $('queueRetry').addEventListener('click',async()=>{
   $('queueRetry').disabled=true;
   $('inspectFailure').disabled=true;
   try{
-    await api('/api/cloud/recover-image',{workflowId:view.wid,action:'queue',mode:$('retryMode').value,ticket:view.ticket});
+    await api('/api/cloud/recover-image',{workflowId:view.wid,action:'queue',mode:$('retryMode').value,ticket:view.ticket,releaseQwen:$('releaseQwen').checked===true});
     if(view===recoveryView){$('payload').value='{}';dirty=false;$('approval').checked=false;}
     await refresh();
     say('Image retry queued for review. No generation submitted.');
@@ -245,7 +249,7 @@ function render() {
       $('summary').textContent += ' · Coordinator task overlap ' + overlap.toFixed(1) + ' s (includes polling delay)';
     }
   }
-  $('assetDiagnostic').textContent = w.tasks.asset.diagnostic || (w.tasks.asset.state === 'completed' ? 'Worker reported completion.' : '');
+  $('assetDiagnostic').textContent = [w.tasks.asset.releaseStatus,w.tasks.asset.diagnostic || (w.tasks.asset.state === 'completed' ? 'Worker reported completion.' : '')].filter(Boolean).join(' · ');
   const reservation = snapshot.reservations?.find(item => item.workflowId === w.id);
   $('assetQueue').textContent = w.resumeRequired ? 'Queued settings restored. Review again in this session to resume.' :
     w.tasks.asset.queuePosition ? 'Queue position ' + w.tasks.asset.queuePosition + ' on the selected GPU worker.' :
@@ -345,6 +349,10 @@ function renderActivity(s) {
       add(card,'div',p.draining?'Letting current work finish':p.active?'Shapecast priority active':'Shapecast priority · standby','liveTask');
       if(p.waiting)add(card,'small',p.waiting+' local Qwen task(s) waiting · automatic resume');
     }
+    if(n.transport==='outbound' && (!d || d.age==null || stale)){
+      add(card,'div',d?.age==null?'No heartbeat since startup':'Worker stopped reporting','liveTask');
+      add(card,'small','Check laptop power and Tailscale. Open the worker and choose Resume sharing. Keep the current pairing.');
+    }
     if(d?.revision)add(card,'small','Worker '+d.revision.slice(0,10),'muted');
     add(card,'small',stale?'Last report '+d.age+' s ago · stale':(d?.status || 'No telemetry')+(d?.age!=null?' · '+d.age+' s ago':''),'muted');
     for (const [key,title] of [['cpu','CPU'],['gpu','GPU'],['memory','RAM']]) {
@@ -355,12 +363,14 @@ function renderActivity(s) {
         bar.setAttribute('aria-label',n.label+' '+title); add(line,'span',value+'%');
       } else add(line,'small','Unavailable','muted');
     }
+    if(n.transport==='outbound' && !stale && d?.age!=null && !d?.vram)
+      add(card,'small','VRAM unavailable · requires a supported NVIDIA GPU and current worker','muted');
     if(d?.vram){
       const m=d.vram;
       if(m.totalMiB && Date.now()/1000-m.at<20){
         add(card,'div','VRAM · '+gib(m.freeMiB)+' free of '+gib(m.totalMiB));
         add(card,'small',gib(m.usedMiB)+' used · '+m.source+(m.ollamaMiB?' · Ollama '+gib(m.ollamaMiB):''),'muted');
-      }else add(card,'small','VRAM reading unavailable · GPU scheduling paused','muted');
+      }else add(card,'small',n.transport==='outbound'?'VRAM reading expired':'VRAM reading unavailable · GPU scheduling paused','muted');
     }
     const active=rows.filter(r=>r.id===n.id && r.live);
     if (!active.length) add(card,'small','No active project tasks','muted');

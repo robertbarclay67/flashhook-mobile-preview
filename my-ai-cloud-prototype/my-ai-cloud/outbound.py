@@ -13,6 +13,15 @@ from common import Problem, text, validate_plan
 VERSION = 'qwen-pull/1'
 
 
+def worker_memory(value):
+    if not isinstance(value,dict):return None
+    numbers=[value.get(k) for k in ('totalMiB','usedMiB','freeMiB')]
+    if any(type(x) is not int for x in numbers):return None
+    from vram import measurement
+    reading=measurement(*numbers,'NVIDIA · worker')
+    return dict(reading,at=time.time()) if reading else None
+
+
 class PullClient:
     def __init__(self, hub, node, label, digest):
         self.hub = hub
@@ -21,6 +30,7 @@ class PullClient:
         self.last = None
         self.load = {}
         self.sampled = None
+        self.vram = None
         self.ready = False
         self.pending = None
 
@@ -189,6 +199,7 @@ class Directory:
             return {node: dict(status=c.status(),revision=getattr(c,'revision',None),
                                age=int(now-c.sampled) if c.sampled is not None else None,
                                load=c.load if c.sampled is not None and now-c.sampled < 15 else {},
+                               vram=c.vram if c.sampled is not None and now-c.sampled < 15 else None,
                                picked=c.pending['operation'] if c.pending and c.pending['taken'] else None)
                     for node,c in self.workers.items()}
 
@@ -207,6 +218,7 @@ class Directory:
                 beat = data['action'] == 'telemetry'
                 if beat and (not job or not job['taken'] or job['id'] != data.get('task') or job['done'].is_set()):
                     raise Problem(409, 'No matching active request.')
+                client.vram=worker_memory(data.get('vram'))
                 client.sampled = time.monotonic()
                 client.last = time.monotonic()
                 client.load = {k:data[k] for k in ('cpu','memory','gpu')

@@ -213,6 +213,28 @@ class Coordinator:
         self.wake.set()
         return {'queued': True, 'preparing': True}
 
+    def _release_qwen(self,node,wid,request_id):
+        # The validation lane owns the reservation. Consume the one-shot permission
+        # before contacting Ollama. Never repeat a timed-out unload on the next tick.
+        from vram import unload_local_qwen
+        with self._gate:
+            if (node not in self.priority or node in self.text_running or self.print_active
+                    or self.stop.is_set() or not self.store.owns_gpu(node,wid)):
+                return
+            def consume(row):
+                pending=row.get('prepareRequest',{})
+                if (row.get('state')=='preparing' and pending.get('owner') and
+                        pending.get('id')==request_id and pending.pop('releaseQwen',False) is True):
+                    row['tasks']['asset']['releaseStatus']='Checking local Qwen memory'
+                    return True
+            if not self.store.change(wid,consume):return
+        note=unload_local_qwen()
+        with self._gate:
+            def finish(row):
+                if row.get('prepareRequest',{}).get('id')==request_id:
+                    row['tasks']['asset']['releaseStatus']=note
+            self.store.change(wid,finish)
+
     def _prepare(self, wid, request_id):
         w = self.store.get(wid)
         request = w.get('prepareRequest')
@@ -227,7 +249,12 @@ class Coordinator:
                 self._wait(wid, request_id, 'Worker is busy or has an unresolved job. No request has been submitted.')
                 return
             if node in self.resources:
-                info=self.resources[node].check(w['tasks']['asset'].get('profile','standard'))
+                profile=w['tasks']['asset'].get('profile','standard')
+                info=self.resources[node].check(profile)
+                if (w.get('retrySource') and request.get('releaseQwen') is True and
+                        info.get('ollamaMiB',0)>0 and info.get('totalMiB')):
+                    self._release_qwen(node,wid,request_id)
+                    info=self.resources[node].check(profile,True)
                 if not info['allowed']:
                     self._wait(wid,request_id,info['reason'])
                     return

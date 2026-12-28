@@ -64,6 +64,21 @@ class OutboundTests(unittest.TestCase):
         self.agent('poll',ready=True)
         return Worker(self.root,self.nid,['qwen'],self.engine)
 
+    def test_worker_gpu_limits_and_stale(self):
+        self.pair()
+        def reading():
+            return self.ui('snapshot')['devices'][self.nid]['vram']
+        self.assertIsNone(reading())
+        self.agent('poll',ready=True,vram=dict(totalMiB=8192,freeMiB=5701,usedMiB=2324,token='never',at=1))
+        m=reading()
+        self.assertEqual(m['freeMiB'],5701)
+        self.assertNotIn('token',m)
+        self.assertGreater(m['at'],1)
+        self.server.paired.workers[self.nid].sampled-=20
+        self.assertIsNone(reading())
+        self.agent('poll',ready=True,vram=dict(totalMiB=1,freeMiB=20,usedMiB=1))
+        self.assertIsNone(reading())
+
     def test_security(self):
         self.assertEqual(self.request('/api/cloud/pairing',dict(action='issue'))[0],401)
         self.assertEqual(self.request('/api/cloud/pairing',dict(action='issue'),dict(self.auth,Origin='https://wrong.test'))[0],403)
