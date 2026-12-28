@@ -13,7 +13,7 @@ from nodes import load_config
 OLD='383d13f94b943f4e135eeea4fad32c6b737b39d9'
 MID='7b26ff03b2575299a68cf8b788388c984785e3f3'
 NEW='8b9233713bcca4f6af3b1a884c1fc8cb6873a5cf'
-BRANCH='review/my-ai-cloud-322-lock-check'
+BRANCH='review/my-ai-cloud-322-console-release'
 ORIGIN=''
 HOSTNAME=ACCOUNT=ADDRESS=''
 MARK='FLASHHOOK-322-READY'
@@ -121,13 +121,17 @@ for($i=0;$i -lt 5;$i++){
   $extra=($kids.Count -gt 1 -or ($kids.Count -eq 1 -and $kids[0].ProcessId -ne $child.ProcessId))
   $prefix='^\s*(?:"[^"]+"|\S+)\s+'
   $wrapper=($child -and $p.ExecutablePath -eq $env:FH_PY -and $line -and ($line -creplace $prefix,'') -ceq ($child.CommandLine -creplace $prefix,''))
+  # The venv redirector can pass a rewritten command line to its base Python.
+  if ($child -and $p.ExecutablePath -eq $env:FH_PY -and $child.ExecutablePath -eq $env:FH_BASE -and
+      $kids.Count -eq 1 -and !$extra -and ($child.CreationDate-$p.CreationDate).TotalSeconds -ge 0 -and
+      ($child.CreationDate-$p.CreationDate).TotalSeconds -lt 3) { $wrapper=$true }
   $rows+=@{id=[int]$n;server=[bool]$srv;extra=[bool]$extra;wrapper=[bool]$wrapper}
   $child=$p
   $n=$p.ParentProcessId
 }
 ConvertTo-Json -InputObject $rows -Compress
 """
-    env=dict(os.environ,FH_HOME=str(home),FH_SERVER=str(Path(state['package'])/'my-ai-cloud'/'server.py'),FH_PY=sys.executable)
+    env=dict(os.environ,FH_HOME=str(home),FH_SERVER=str(Path(state['package'])/'my-ai-cloud'/'server.py'),FH_PY=sys.executable,FH_BASE=sys._base_executable)
     chain=json.loads(sp.check_output(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],
         env=env,timeout=25,stderr=sp.DEVNULL))
     server=owner_ids(Path(state['state'])/'coordinator.lock')
@@ -143,19 +147,26 @@ ConvertTo-Json -InputObject $rows -Compress
     helper="""
 import ctypes,sys,os,time
 k=ctypes.WinDLL('kernel32',use_last_error=True)
-ids=list(map(int,sys.argv[1:]))
+ids=list(map(int,sys.argv[2:]))
+if not k.FreeConsole():sys.exit(5)
 if not k.AttachConsole(ids[0]):sys.exit(100+ctypes.get_last_error())
 if not k.SetConsoleCtrlHandler(None,1):sys.exit(2)
 a=(ctypes.c_ulong*32)()
 n=k.GetConsoleProcessList(a,32)
-if n<2 or n>=32 or ids[0] not in a[:n] or set(a[:n])-{os.getpid()}-set(ids):sys.exit(3)
+if n<2 or n>=32 or ids[0] not in a[:n] or set(a[:n])-{os.getpid()}-set(ids):
+    with open(sys.argv[1],'x',encoding='ascii') as f:
+        f.write(str(sorted(set(a[:n])-{os.getpid()})))
+    sys.exit(3)
 if not k.GenerateConsoleCtrlEvent(0,0):sys.exit(4)
 time.sleep(1)
 """
-    result=sp.run([sys.executable,'-I','-c',helper,*map(str,ids)],creationflags=8,
+    report=ROOT/('console-'+secrets.token_hex(8)+'.txt')
+    result=sp.run([sys._base_executable,'-I','-c',helper,str(report),*map(str,ids)],creationflags=8,
                   stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=10)
+    if result.returncode==3 and report.exists():
+        print('Attached console PIDs:',report.read_text('ascii'),flush=True)
     if result.returncode:
-        print('Console check:',{3:'Unverified console members',106:'No attached console',105:'Access denied'}.get(result.returncode,result.returncode),flush=True)
+        print('Console check:',{3:'Unverified console members',5:'Helper could not detach',106:'No attached console',105:'Access denied'}.get(result.returncode,result.returncode),flush=True)
     return result.returncode==0
 
 def announce(home):
