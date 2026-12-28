@@ -132,6 +132,8 @@ class CloudHandler(Handler):
                         self.server.pin_mode and not getattr(cloud,'demo',False)):
                     raise Problem(403,'Slicing requires a private, managed coordinator.')
                 result=self.server.slicing.handle(data,session)
+                if isinstance(result,bytes):
+                    return self.send(200,result,'application/octet-stream')
             elif route == 'gpu-apps':
                 if not (self.server.gpu_apps and self.server.control and self.server.secure_browser
                         and self.server.pin_mode and not getattr(cloud,'demo',False)):
@@ -332,6 +334,7 @@ class CloudHandler(Handler):
 
     def get(self):
         files = {'/': ('index.html', 'text/html; charset=utf-8'),
+                 '/print-batch.js': ('print-batch.js', 'text/javascript; charset=utf-8'),
                  '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
                  '/model-preview.js': ('model-preview.js', 'text/javascript; charset=utf-8'),
                  '/style.css': ('style.css', 'text/css; charset=utf-8')}

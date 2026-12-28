@@ -105,7 +105,7 @@ def share(folder, origin, code, stop, report, follow=None, studio=None):
             raise ValueError('Origin mismatch')
     if studio:
         studio.bind(secret)
-        report(('paired',studio.enabled.is_set()))
+        report(('paired',studio.enabled.is_set(),studio.phone.is_set()))
     worker = Worker(folder, secret['id'], ['qwen'], LocalTransport())
     while not stop.is_set():
         try:
@@ -118,16 +118,19 @@ def share(folder, origin, code, stop, report, follow=None, studio=None):
                 break
             revision=os.environ.get('FLASHHOOK_WORKER_REVISION','')
             caps=studio.capability() if studio else None
+            started=time.monotonic()
             reply=post(origin,'poll',secret,ready=ready,revision=revision,studio=caps,
                        follow=bool(follow and follow.is_set() and revision),**sample())
             if not isinstance(reply,dict) or 'task' not in reply:
                 raise ValueError('Invalid poll response')
             task=reply['task']
             if studio:
-                report(('studio',caps,reply.get('approved',[])))
+                report(('studio',caps,reply.get('approved',[]),started))
+                def send(action,**data):
+                    return post(origin,action,secret,**data)
+                if 'openPlate' in reply:
+                    studio.open_from_phone(reply,caps,started,stop,send,report)
                 if not task and reply.get('slice'):
-                    def send(action,**data):
-                        return post(origin,action,secret,**data)
                     studio.process(reply['slice'],send,sample,report,stop)
                     continue
             if not task and reply.get('release') and follow and follow.is_set() and not stop.is_set():
@@ -175,7 +178,7 @@ def main():
     folder.mkdir(exist_ok=True)
     file = folder/'pair.dpapi'
     app = tk.Tk()
-    app.title('My AI Cloud · Laptop worker 0.3.3')
+    app.title('My AI Cloud · Laptop worker 0.3.4')
     box = ttk.Frame(app,padding=14)
     box.pack(fill='both',expand=True)
     def label(value):
@@ -210,6 +213,8 @@ def main():
         if os.environ.get('FLASHHOOK_NOTICE'):label(os.environ['FLASHHOOK_NOTICE'])
     studio=StudioShare(folder)
     studioOpt=tk.BooleanVar(value=False)
+    phoneOpt=tk.BooleanVar(value=False)
+    phoneInfo=tk.StringVar(value='')
     studioInfo=tk.StringVar(value='Resume sharing to check this pairing.')
     approvals=[]
     last_receipt=0
@@ -220,13 +225,27 @@ def main():
         except (OSError,ValueError):
             studioOpt.set(studio.enabled.is_set())
             messagebox.showerror('Bambu Studio','Could not save your choice. Check the worker folder.')
+        phoneOpt.set(studio.phone.is_set())
+        phone_check.config(state='normal' if studio.enabled.is_set() else 'disabled')
+        phoneInfo.set('')
         open_button.config(state='disabled')
+    def toggle_phone():
+        try:
+            studio.toggle_phone(phoneOpt.get())
+            phoneInfo.set('Phone opening enabled. Printing stays manual.' if phoneOpt.get() else 'Phone opening off.')
+        except (OSError,ValueError):
+            phoneOpt.set(studio.phone.is_set())
+            messagebox.showerror('Bambu Studio','Could not save your choice. Check the worker folder.')
     check=ttk.Checkbutton(box,text='Allow Bambu Studio slicing',variable=studioOpt,command=toggle_studio,state='disabled')
     check.pack(anchor='w',pady=(8,0))
-    label('Receive approved geometry from this pairing and return a first-layer preview. No printer access. Final printing is manual.')
+    phone_check=ttk.Checkbutton(box,text='Allow phone to open approved slices in Studio',
+                                variable=phoneOpt,command=toggle_phone,state='disabled')
+    phone_check.pack(anchor='w')
+    label('Share layer previews with this pairing. Phone requests can open approved files only. Printing stays manual.')
+    ttk.Label(box,textvariable=phoneInfo,wraplength=420).pack(anchor='w')
     ttk.Label(box,textvariable=studioInfo,wraplength=420).pack(anchor='w')
     def open_approved():
-        # The phone cannot open a GUI or send a print command.
+        # The local button works independently of the optional phone permission.
         i=chosen.current()
         try:
             if i<0 or i>=len(approvals) or stop.is_set() or time.monotonic()-last_receipt>15:raise ValueError()
@@ -240,6 +259,9 @@ def main():
     switching=False
     def reset():
         check.config(state='disabled')
+        phone_check.config(state='disabled')
+        phoneOpt.set(False)
+        phoneInfo.set('')
         studioOpt.set(False)
         studioInfo.set('Resume sharing to check this pairing.')
         approvals.clear()
@@ -294,8 +316,12 @@ def main():
         threading.Thread(target=run,args=(origin,code),daemon=True).start()
     def remove():
         if messagebox.askyesno('Forget laptop pairing','Revoke this device on DAMIEN as well. Forget the local credential now?'):
-            (folder/'allow-studio').unlink(missing_ok=True)
-            file.unlink(missing_ok=True)
+            try:
+                studio.forget()
+                file.unlink(missing_ok=True)
+            except OSError:
+                messagebox.showerror('Laptop pairing','Could not remove all pairing files. Check the worker folder.')
+                return
             reset()
             status.set('Local pairing removed')
     def tick():
@@ -307,19 +333,24 @@ def main():
                 if value[0]=='paired':
                     check.config(state='normal')
                     studioOpt.set(value[1])
+                    phoneOpt.set(value[2])
+                    phone_check.config(state='normal' if value[1] else 'disabled')
+                elif value[0]=='phone':
+                    phoneInfo.set(value[1])
                 elif value[0]=='studio':
-                    caps,items=value[1:]
-                    last_receipt=time.monotonic()
+                    caps,items,last_receipt=value[1:]
                     studioInfo.set(caps['message'] if caps and studio.enabled.is_set() else 'Slicing off.')
-                    if items!=approvals and isinstance(items,list):
+                    if not isinstance(items,list) or len(items)>100:items=[]
+                    if items!=approvals:
                         approvals[:]=[r for r in items if isinstance(r,dict) and
                             r.get('printer') in ('x1c','a1-mini') and type(r.get('sizeMm')) is int and
                             isinstance(r.get('id'),str) and re.fullmatch('[a-f0-9]{32}',r['id']) and
                             isinstance(r.get('sha256'),str) and re.fullmatch('[a-f0-9]{64}',r['sha256'])]
-                        chosen.config(values=[f"{r['printer'].upper()} · {r['sizeMm']} mm · {r['sha256'][:12]}" for r in approvals])
+                        chosen.config(values=[f"{str(r.get('mode','STL')).upper()} {r.get('plate','')} · {r['printer'].upper()} · {r['sizeMm']} mm · {r['sha256'][:12]}" for r in approvals])
                         if approvals:chosen.current(0)
                         else:chosen.set('')
-                    open_button.config(state='normal' if approvals and studio.enabled.is_set() else 'disabled')
+                    fresh=0<=time.monotonic()-last_receipt<=15
+                    open_button.config(state='normal' if fresh and approvals and studio.enabled.is_set() else 'disabled')
                 continue
             if value=='switch-release':
                 switching=True

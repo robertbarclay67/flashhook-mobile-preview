@@ -626,7 +626,7 @@ async function refresh() {
   try {
     const next = await api('/api/cloud/snapshot');
     if ($('workspace').hidden) return;
-    snapshot=next; received=true; sliceNotices(snapshot); showPriority(snapshot); updateGpuApps(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
+    snapshot=next; received=true; sliceNotices(snapshot); globalThis.PrintBatch?.notify(snapshot); showPriority(snapshot); updateGpuApps(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');
@@ -1320,6 +1320,7 @@ function clearSliceView(){
     $('slice'+name).textContent='';
 }
 function clearSlices(){
+  globalThis.PrintBatch?.clear(true);
   clearSliceView();
   sliceNoticeKey='';
   $('sliceNotices').replaceChildren();
@@ -1333,6 +1334,9 @@ function updateSlice(w){
     ['queued','pending','submitted','running','processing','generating_shape','generating_texture','generating_textures',
       'texturing','rigging','exporting','awaiting_views','awaiting_rig','generating_image','awaiting_selection','reconciling','completed'].includes(a.state);
   const same=job?.jobId===a?.jobId ? job : null;
+  if(s?.enabled && !snapshot.demo && !$('workspace').hidden && host && active && s.batches)
+    globalThis.PrintBatch?.update(w,s);
+  else globalThis.PrintBatch?.clear();
   if(!s?.enabled || snapshot.demo || $('workspace').hidden || !host || !a?.jobId || (!active && !same)){
     if(sliceView)clearSliceView();
     return;

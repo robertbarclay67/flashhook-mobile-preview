@@ -9,11 +9,11 @@ import time
 import zlib
 
 from common import Problem, canonical, identifier, strict_json
+from plate_codec import LIMIT as MAX_INPUT
 from print_exports import prepare, stl
 
 PROFILE = 'bambu-pla-04-020-textured-v1'
 LIMITS = {'x1c':245,'a1-mini':170}
-MAX_INPUT = 84 + 50*150000
 MAX_IMAGE = 512*1024
 MAX_STACK = 768*1024
 PART = 32768
@@ -100,30 +100,36 @@ class Handoffs:
         self.stop=threading.Event()
         self.thread=None
         with self.store.connection() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS batch_plates (wid TEXT PRIMARY KEY, data TEXT NOT NULL, model BLOB, png BLOB)')
             db.execute('CREATE TABLE IF NOT EXISTS slice_jobs (wid TEXT PRIMARY KEY, data TEXT NOT NULL, model BLOB, png BLOB)')
         for row in self.rows():
             if row['stage']=='slicing':
                 self.set_stage(row,'blocked',DISCONNECTED)
             if row['stage']=='preparing':
                 self.set_stage(row,'waiting','Resuming the geometry check.')
+        from print_batch import Batches
+        self.batches=Batches(self)
         self.hub.slicing=self
 
     def rows(self):
         with self.store.connection() as db:
-            return [strict_json(r[0]) for r in db.execute('SELECT data FROM slice_jobs ORDER BY rowid')]
+            return [strict_json(r[0]) for table in ('slice_jobs','batch_plates')
+                    for r in db.execute(f'SELECT data FROM {table} ORDER BY rowid')]
 
     def get(self,wid):
         with self.store.connection() as db:
-            rec=db.execute('SELECT data FROM slice_jobs WHERE wid=?',(identifier(wid),)).fetchone()
+            rec=db.execute('SELECT data FROM slice_jobs WHERE wid=? UNION ALL SELECT data FROM batch_plates WHERE wid=?',
+                           (identifier(wid),wid)).fetchone()
         return strict_json(rec[0]) if rec else None
 
     def set_stage(self,row,stage,message,model=None,png=None):
         row.update(stage=stage,message=message,updated=time.time())
         with self.store.connection() as db:
-            db.execute('''INSERT INTO slice_jobs(wid,data,model,png) VALUES(?,?,?,?)
-                ON CONFLICT(wid) DO UPDATE SET data=excluded.data,model=CASE WHEN ? THEN slice_jobs.model ELSE excluded.model END,
-                png=CASE WHEN ? THEN slice_jobs.png ELSE excluded.png END''',
-                (row['workflowId'],canonical(row),model,png,stage=='slicing',stage in ('approved','rejected')))
+            table='batch_plates' if 'storageId' in row else 'slice_jobs'
+            db.execute(f'''INSERT INTO {table}(wid,data,model,png) VALUES(?,?,?,?)
+                ON CONFLICT(wid) DO UPDATE SET data=excluded.data,model=CASE WHEN ? THEN {table}.model ELSE excluded.model END,
+                png=CASE WHEN ? THEN {table}.png ELSE excluded.png END''',
+                (row.get('storageId',row['workflowId']),canonical(row),model,png,stage=='slicing',stage in ('approved','rejected')))
         if stage in ('blocked','review','cancelled'):
             lease=self.active.get(row['node'])
             if lease and lease['id']==row['id']:
@@ -157,17 +163,24 @@ class Handoffs:
                     ready,message=False,'Laptop is finishing another task.'
                 workers.append(dict(id=node,label=self.hub.aliases.get(node,client.spec['label']),
                                     ready=ready,message=message,printers=caps.get('printers',[])))
-            return dict(enabled=True,workers=workers,jobs={r['workflowId']:r for r in self.rows()})
+            rows=self.rows()
+            return dict(enabled=True,workers=workers,jobs={r['workflowId']:r for r in rows if 'storageId' not in r},
+                        **self.batches.snapshot(rows))
 
     def handle(self,data,session):
         action=data.get('action')
+        if action in ('studio-host','batch-open','batch-model','generate-all','batch-send','batch-preview','batch-download','batch-approve',
+                      'batch-reject','batch-cancel'):
+            return self.batches.handle(data,session)
         wid=identifier(data.get('workflowId'))
         require(action in ('arm','cancel','preview','approve','reject'),'Unknown slice action.',400)
         if action!='preview':
             self.server.control.verify_desktop_pin(data.get('pin'))
         with self.lock:
             row=self.get(wid)
+            require(not row or 'storageId' not in row)
             if action=='arm':
+                self.batches.check_single(wid)
                 require(data.get('previousId')==(row['id'] if row else None),
                         'A newer handoff exists. Refresh before requesting another slice.')
                 require(not row or row['stage'] in ('cancelled','rejected','blocked'),
@@ -219,8 +232,12 @@ class Handoffs:
                     self.set_stage(row,'blocked','The destination pairing was revoked. No slice will be released.')
 
     def tick(self):
+        self.batches.tick()
+        self.batches.host.tick()
         with self.lock:
             for row in self.rows():
+                if row.get('storageId') and row['node'] in ('local-studio','any-studio'):
+                    continue
                 if row['stage']=='slicing':
                     lease=self.active.get(row['node'])
                     if not lease or time.monotonic()-lease['last']>120 or time.time()-row['updated']>1800:
@@ -293,6 +310,7 @@ class Handoffs:
     def shutdown(self):
         self.stop.set()
         if self.thread:self.thread.join()
+        self.batches.host.shutdown()
 
     # Called inside Directory.lock, after validating the existing worker token.
     def poll(self,node,client,capability,offer):
@@ -306,10 +324,10 @@ class Handoffs:
             return {}
         ready=capability.get('ready') is True and bool(printers)
         message=capability.get('message')
-        client.studio=dict(ready=ready,printers=printers,
+        client.studio=dict(ready=ready,printers=printers,phoneOpen=capability.get('phoneOpen') is True,
                            message=message if isinstance(message,str) and message.isprintable() and len(message)<=180
                            else 'Check the local Bambu Studio installation.')
-        rows=[r for r in self.rows() if r['node']==node]
+        rows=[r for r in self.rows() if r['node']==node or self.batches.accepts(r,node)]
         approved=[]
         for r in sorted(rows,key=lambda r:-r['updated']):
             if r['stage']!='approved' or r.get('profile')!=PROFILE:continue
@@ -318,9 +336,14 @@ class Handoffs:
             except Problem:
                 continue
             approved.append(dict(id=r['id'],sha256=r['stats']['sha256'],printer=r['printer'],sizeMm=r['sizeMm']))
-        out=dict(approved=approved)
+            if 'mode' in r:
+                approved[-1].update(mode=r['mode'],plate=r['plate'],batch=r['batch'])
+        out=dict(approved=approved[:100])
         if not offer or not ready or client.pending or node in self.active:
             return out
+        opening=self.batches.take_open(node,client,out['approved'])
+        if opening:
+            return dict(out,openPlate=opening)
         for row in rows:
             if row['stage']!='queued' or row['printer'] not in printers or row.get('profile')!=PROFILE:
                 continue
@@ -329,18 +352,24 @@ class Handoffs:
             except Problem as e:
                 self.set_stage(row,'blocked',e.message)
                 continue
+            if row['node']!=node:
+                self.batches.assign(row,node)
             # Persist before replying. A disconnected worker cannot cause a second dispatch.
             self.set_stage(row,'slicing','Bambu Studio handoff claimed. Waiting for the laptop’s first layer.')
-            self.active[node]=dict(id=row['id'],wid=row['workflowId'],last=time.monotonic(),
+            self.active[node]=dict(id=row['id'],wid=row.get('storageId',row['workflowId']),last=time.monotonic(),
                                    image=bytearray(),downloaded=False)
             client.slicing=True
             out['slice']=dict(id=row['id'],printer=row['printer'],sizeMm=row['sizeMm'],
                               sha256=row['inputSha256'],profile=PROFILE)
+            if row.get('mode') in ('ams','no-ams'):
+                out['slice']['mode']=row['mode']
             break
         return out
 
     def request(self,node,client,data):
         action=data['action']
+        if action=='slice-open-result':
+            return self.batches.open_result(node,data)
         lease=self.active.get(node)
         require(lease and lease['id']==data.get('task') and time.monotonic()-lease['last']<=120)
         row=self.get(lease['wid'])
@@ -363,7 +392,8 @@ class Handoffs:
             require(not lease['downloaded'],'This copy was already collected.')
             require(self.asset(row['workflowId'],row['jobId'])['state']=='completed')
             with self.store.connection() as db:
-                raw=db.execute('SELECT model FROM slice_jobs WHERE wid=?',(lease['wid'],)).fetchone()[0]
+                table='batch_plates' if 'storageId' in row else 'slice_jobs'
+                raw=db.execute(f'SELECT model FROM {table} WHERE wid=?',(lease['wid'],)).fetchone()[0]
             require(raw and len(raw)<=MAX_INPUT and digest(raw)==row['inputSha256'],'Geometry check failed.')
             lease['downloaded']=True
             return raw

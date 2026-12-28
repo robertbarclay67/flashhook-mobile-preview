@@ -190,3 +190,26 @@ label.gpuRow {cursor:pointer}
   #slicePanel .titleRow h2 {flex-basis:auto}
   #slicePreset,.slice-stats {padding:10px}
 }
+#batchPanel{border-top:3px solid var(--green);overflow-wrap:anywhere}
+#batchPanel label:not(.check){display:block;min-width:0;margin:9px 0}
+#batchPanel .titleRow{align-items:baseline}
+#batchPanel details{margin:12px 0}
+#batchPanel summary{font-weight:600;color:var(--blue)}
+#batchPanel button{min-height:44px;max-width:100%;font-size:14px}
+#batchPanel .check{margin:12px 0}
+#batchTarget{margin-top:16px}
+#batchPanel #batchAll,#batchPanel #batchGenerate{width:100%}
+#batchPanel input[type=color]{display:block;width:100%;height:44px;padding:4px}
+.batchGrid{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.batchVariant{border-top:1px solid var(--line);padding:18px 0 4px;scroll-margin:20px}
+.batchVariant h3{font-size:18px}
+.batchButtons,.batchPalette{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.batchPalette span{display:flex;align-items:center;gap:5px;font-size:12px}
+.batchPalette canvas{width:15px;height:15px;border:1px solid #87919c;border-radius:4px}
+.batchPlate{background:var(--sub);border-radius:10px;padding:12px;margin:12px 0}
+.batchLayers canvas,.batchScene canvas{width:100%;height:auto;border-radius:6px;display:block}
+.batchScene canvas{height:clamp(220px,42vh,380px);touch-action:none}
+.batchTotal{display:block;color:var(--green);font-variant-numeric:tabular-nums;margin:6px 0}
+#batchCompare{margin:14px 0}
+#batchCompare button{border-width:0 0 1px;border-radius:0;background:var(--sub);display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:space-between;width:100%;font-weight:500;text-align:left}
+#batchCompare strong{font-variant-numeric:tabular-nums;color:var(--green)}

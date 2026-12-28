@@ -98,6 +98,12 @@ def latest():
 
 def idle(store):
     with store.connection() as db:
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_plates'").fetchone()
+                and any(json.loads(r[0])['stage']=='slicing' for r in db.execute('SELECT data FROM batch_plates'))):
+            return False
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='print_batches'").fetchone()
+                and any(json.loads(r[0])['stage']=='preparing' for r in db.execute('SELECT data FROM print_batches'))):
+            return False
         if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='slice_jobs'").fetchone()
                 and any(json.loads(r[0])['stage'] in ('preparing','slicing') for r in db.execute('SELECT data FROM slice_jobs'))):
             return False
@@ -313,9 +319,10 @@ def stage(home,target,current,worker=False):
     if not (app/'worker_launcher.py').is_file():raise ValueError('Release lacks managed worker support.')
     if worker:
         commands=[[sys.executable,'-E','-s','-m','unittest','discover','-s','tests','-p','test_outbound.py','-v'],
-                  [sys.executable,'-E','-s','-c','import laptop, tkinter']]
+                  [sys.executable,'-E','-s','-m','unittest','discover','-s','tests','-p','test_phone_open.py','-v'],
+                  [sys.executable,'-E','-s','-c','import laptop, tkinter, studio_color']]
     else:
-        commands=[[sys.executable,'-m','unittest','discover','-s','tests','-v'],['node','--check','web/app.js']]
+        commands=[[sys.executable,'-m','unittest','discover','-s','tests','-v'],['node','--check','web/app.js'],['node','--check','web/print-batch.js']]
     for cmd in commands:
         result=subprocess.run(cmd,cwd=app,timeout=300,capture_output=True,check=True)
         if 'unittest' in cmd and (b'OK' not in result.stderr or b'skipped=' in result.stderr or b'Ran 0 tests' in result.stderr):
