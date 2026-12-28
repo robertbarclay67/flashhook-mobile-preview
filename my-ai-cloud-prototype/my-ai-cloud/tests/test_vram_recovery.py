@@ -25,6 +25,38 @@ class Budget(unittest.TestCase):
         self.assertFalse(vram.policy(info,[failed])['allowed'])
         self.assertTrue(vram.policy(info,[failed],'image-geometry')['allowed'])
 
+    def test_legacy_history_only_counts_attributed_samples(self):
+        from copy import deepcopy
+        cloud=Mock()
+        failed=dict(nodeId='gpu',profile='image-geometry',totalMiB=8192,
+                    errorCode='out_of_vram',startFreeMiB=6400)
+        older=dict(failed,startFreeMiB=8000)
+        del older['nodeId']
+        rows=[{},dict(tasks=None),dict(tasks={}),dict(assetAttempts=None),
+              dict(assetAttempts=[older,None,'broken',dict(older,nodeId='other'),failed],
+                   tasks=dict(asset=dict(nodeId='gpu',state='awaiting_review')))]
+        original=deepcopy(rows)
+        cloud.store.list.return_value=rows
+        info=dict(at=time.time(),totalMiB=8192,freeMiB=6400,ollamaMiB=0)
+        samples=list(vram.history(cloud,'gpu'))
+        self.assertEqual(samples,[failed,rows[-1]['tasks']['asset']])
+        gate=vram.policy(info,samples,'image-geometry')
+        self.assertFalse(gate['allowed'])
+        self.assertEqual(gate['requiredMiB'],6912)
+        self.assertFalse(list(vram.history(cloud,None)))
+        self.assertEqual(rows,original)
+
+    def test_incomplete_readings_do_not_disable_floor(self):
+        info=dict(at=time.time(),totalMiB=8192,freeMiB=5701)
+        sample=dict(profile='standard',totalMiB=8192,state='completed',startUsedMiB=None,
+                    peakMiB=None,errorCode='out_of_vram',startFreeMiB=None)
+        for value in (None,'old',False,[],{}):
+            gate=vram.policy(info,[dict(sample,peakMiB=value)])
+            self.assertEqual(gate['requiredMiB'],6144)
+            self.assertFalse(gate['allowed'])
+        self.assertEqual(vram.policy(info,[dict(sample,peakMiB=7100)])['requiredMiB'],7612)
+        self.assertFalse(vram.policy(dict(info,at=0),[sample])['allowed'])
+
     def test_memory_units(self):
         self.assertEqual(vram.provider_memory(dict(total=8192,free=7168)),{})
         self.assertEqual(vram.provider_memory(dict(total_bytes=8*1024**3,free_bytes=7*1024**3))['usedMiB'],1024)
@@ -98,6 +130,77 @@ class Recovery(unittest.TestCase):
 
     def wait(self,state):
         return fx.wait_for(lambda:self.store.get('boat'),lambda w:w['state']==state)
+
+    def test_retry_after_upgrade_handles_unattributed_attempt(self):
+        from maintenance import idle
+        from copy import deepcopy
+        self.prepare()
+        self.cloud.close()
+        def prior_failure(w):
+            w.pop('review')
+            w['assetAttempts'][0].pop('nodeId')
+            w['tasks']['asset']['state']='awaiting_review'
+            w.update(state='awaiting_review',diagnostic='Worker rejected request validation or its protocol. Check its installed schema and upgrade both coordinator and worker together.')
+        self.store.change('boat',prior_failure)
+        self.store.release_gpu('boat')
+        before=deepcopy(self.store.get('boat'))
+        self.assertTrue(idle(self.store))
+        self.cloud=Coordinator(self.cloud.config,self.cloud.clients,self.store,.03)
+        self.addCleanup(self.cloud.close)
+        restored=self.store.get('boat')
+        self.assertNotIn('upgrade both',restored['diagnostic'])
+        self.assertNotIn('prepareRequest',restored)
+        self.assertNotIn('dispatchId',restored)
+        self.assertTrue(idle(self.store))
+        # Use the production reader and admission policy with synthetic readings.
+        gate=object.__new__(vram.Monitor)
+        gate.nid='gpu'
+        gate.cloud=self.cloud
+        gate.read=Mock(return_value=dict(at=time.time(),totalMiB=8192,freeMiB=5701,ollamaMiB=0))
+        self.cloud.resources['gpu']=self.worker.resources=gate
+        self.cloud.set_priority('gpu',True)
+        self.cloud.prepare('boat',{},'new-session')
+        waiting=fx.wait_for(lambda:self.store.get('boat'),
+                            lambda w:w['tasks']['asset']['state']=='waiting_for_worker')
+        self.assertIn('443 MiB',waiting['tasks']['asset']['diagnostic'])
+        self.send.assert_not_called()
+        gate.read.return_value=dict(at=time.time(),totalMiB=8192,freeMiB=7168,ollamaMiB=0)
+        w=self.wait('awaiting_approval')
+        self.assertEqual(w['review']['payload']['reference'],before['retrySource'])
+        self.assertTrue(w['review']['payload']['fields']['geometry_only'])
+        self.assertEqual(w['assetAttempts'],before['assetAttempts'])
+        self.assertEqual(w['tasks']['writing'],before['tasks']['writing'])
+        self.assertNotIn('dispatchId',w)
+        self.assertNotIn('approved',w)
+        self.send.assert_not_called()
+        self.assertFalse(any(c[1] in ('/api/chat','/v1/jobs') for c in self.engine.calls))
+
+    def test_validation_reports_stage_and_redacts_private_details(self):
+        gate=Mock()
+        gate.check.side_effect=KeyError('private-value')
+        self.cloud.resources['gpu']=gate
+        reviewed=ir.recovery(self.cloud,dict(action='inspect',workflowId='boat'),self.session,'owner')
+        ir.recovery(self.cloud,dict(action='queue',workflowId='boat',ticket=reviewed['ticket'],mode='geometry'),self.session,'owner')
+        w=self.wait('awaiting_review')
+        self.assertEqual(w['diagnostic'],'GPU memory check failed. No generation was submitted.')
+        self.assertEqual(w['diagnostic'],w['tasks']['asset']['diagnostic'])
+        self.assertNotIn('dispatchId',w)
+        gate.check.side_effect=None
+        gate.check.return_value=dict(allowed=True)
+        self.auth.return_value=False
+        self.cloud.prepare('boat',{},'owner')
+        w=self.wait('awaiting_review')
+        self.assertIn('Saved image and Shapecast validation failed',w['diagnostic'])
+        self.assertNotIn('dispatchId',w)
+        self.send.assert_not_called()
+
+    def test_cancel_does_not_restore_invalid_live_route(self):
+        self.prepare()
+        self.store.change('boat',lambda w:w['assetAttempts'][-1].pop('nodeId'))
+        before=self.store.get('boat')
+        with self.assertRaises(Problem):self.cloud.cancel('boat')
+        self.assertEqual(self.store.get('boat'),before)
+        self.send.assert_not_called()
 
     def test_same_project_no_qwen(self):
         ticket=self.prepare()

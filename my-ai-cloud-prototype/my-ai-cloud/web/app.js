@@ -43,6 +43,8 @@ function showStage(w) {
   else if (w.resumeRequired) hint = 'Pending request restored. Queue it for fresh validation and session review.';
   else if (w.tasks.asset.state === 'awaiting_selection') hint = 'Check 3D asset below for reference selection.';
   else if (w.state === 'awaiting_approval' && dirty) hint = 'Request settings changed. Queue a new review before approving.';
+  else if (w.retrySource && w.state === 'awaiting_review') hint = 'Select Queue for validation and review to recheck the saved image. Completed writing stays in this project.';
+  else if (w.retrySource && w.state === 'awaiting_approval') hint = 'Review the saved image request. Approval starts one new Shapecast job and keeps the completed writing.';
   for (const [index, id] of stages.entries()) {
     const step = $(id);
     step.classList.toggle('current', index === current);
@@ -68,9 +70,10 @@ function updateRecovery(w) {
   const local=snapshot.nodes?.find(n=>n.id===asset?.nodeId);
   $('releaseOption').hidden=!(key && local?.capabilities?.includes('qwen') && snapshot.priority?.[asset.nodeId]?.enabled);
   if($('releaseOption').hidden)$('releaseQwen').checked=false;
-  $('retryHistory').textContent=(w?.assetAttempts||[]).map(a=>'Previous job '+a.jobId+' · out of VRAM'+
+  const attempts=Array.isArray(w?.assetAttempts)?w.assetAttempts.filter(a=>a?.jobId):[];
+  $('retryHistory').textContent=attempts.map(a=>'Previous job '+a.jobId+' · out of VRAM'+
     (a.peakMiB?' · peak '+gib(a.peakMiB):'')).join(' • ');
-  $('retryHistory').hidden=!w?.assetAttempts?.length;
+  $('retryHistory').hidden=!attempts.length;
   $('prepareSettings').hidden=retry;
   $('cancel').textContent=retry?'Cancel image retry':'Cancel before dispatch';
   $('queueHint').textContent=retry?'Reuses the verified reference and completed writing. A new Shapecast job requires fresh approval.':
@@ -334,7 +337,9 @@ function renderActivity(s) {
     if (w.plan || plan.started || w.state==='planning')
       record('Qwen planning','plan',w.planner,plan,w.plan?'completed':plan.failed?'failed':w.state);
     const a=w.tasks.asset, t=w.tasks.writing;
-    for(const old of w.assetAttempts||[])record('Shapecast · previous attempt','asset',old.nodeId,old,old.state);
+    if(Array.isArray(w.assetAttempts))for(const old of w.assetAttempts){
+      if(old && typeof old==='object')record('Shapecast · previous attempt','asset',old.nodeId,old,old.state);
+    }
     if (a.started || a.jobId || slot || a.state==='queued' || a.state==='waiting_for_worker')
       record('Shapecast','asset',a.nodeId,a,a.state,!!slot);
     if (t.started || t.queuedAt) record('Qwen writing','write',t.nodeId,t,t.state);

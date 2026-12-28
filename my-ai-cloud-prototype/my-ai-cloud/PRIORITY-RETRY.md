@@ -1,4 +1,6 @@
-# Priority retry and paired laptop telemetry · 0.3.2.2 preview
+# Priority retry and paired laptop telemetry · 0.3.2.3 preview
+
+If an image retry is already awaiting review after a validation failure, open the same project and select **Queue for validation and review**. Confirm the destination, saved file ID, and settings before approving. Validation alone does not submit a job. The VRAM check ignores historical samples with no device ID. Valid observations for that device and profile can still increase the minimum above 75% of total VRAM. The current GPU reading and normal approval checks are still required.
 
 Use Check saved reference on a failed image job. Confirm the image. With priority enabled on a local Qwen and Shapecast host, select Free local Qwen VRAM only if Ollama is dedicated to this workspace. Queueing authorizes the memory action before generation review. The worker checks its lease and the scheduler drains local work. Ollama's resident model list cannot establish whether an outside app is using it.
 

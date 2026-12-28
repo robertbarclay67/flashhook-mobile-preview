@@ -47,6 +47,8 @@ class Coordinator:
                             'nextCheck': 0, 'requiresSession': True}
                     asset.update(state='awaiting_review', diagnostic='Pending work was retained. A fresh session approval is required after restart.')
                     w['state'] = 'awaiting_review'
+                    if w.get('retrySource') and str(w.get('diagnostic','')).startswith('Worker rejected request validation or its protocol.'):
+                        w['diagnostic']='Previous validation stopped before submission. Select Queue for validation and review to recheck the saved image.'
                 elif w['state'] == 'planning' and w.get('planner','').startswith('pull-'):
                     w.update(state='needs_attention', diagnostic='Laptop planning was interrupted. Reconnect and create a new plan.')
                 elif w['state'] == 'planning':
@@ -241,6 +243,7 @@ class Coordinator:
         if not request or request['id'] != request_id:
             return
         node = w['tasks']['asset']['nodeId']
+        stage = 'Worker capacity check'
         try:
             capacity = self.call(node, 'capacity')
             if not isinstance(capacity, dict) or type(capacity.get('available')) is not bool:
@@ -249,6 +252,7 @@ class Coordinator:
                 self._wait(wid, request_id, 'Worker is busy or has an unresolved job. No request has been submitted.')
                 return
             if node in self.resources:
+                stage = 'GPU memory check'
                 profile=w['tasks']['asset'].get('profile','standard')
                 info=self.resources[node].check(profile)
                 if (w.get('retrySource') and request.get('releaseQwen') is True and
@@ -258,19 +262,23 @@ class Coordinator:
                 if not info['allowed']:
                     self._wait(wid,request_id,info['reason'])
                     return
+            stage = 'Shapecast request validation'
             payload = copy.deepcopy(request['payload'])
             if w.get('retrySource'):
+                stage = 'Saved image and Shapecast validation'
                 from image_retry import payload as image_payload
                 payload=image_payload(w['retrySource'],w['retryMode'])
                 review=self.call(node,'prepare',payload=payload,fromImage=True)
             else:
                 payload['prompt'] = w['plan']['assetPrompt'] + ('\nLocked constraints: ' + w['constraints'] if w['constraints'] else '')
                 review = self.call(node, 'prepare', payload=payload)
+            stage = 'Worker review check'
             if not isinstance(review, dict) or review.get('payload') != payload or not isinstance(review.get('ticket'), dict):
                 raise Problem(502, 'Worker did not return the exact reviewed payload.')
             expiry = min(time.time() + 290, review['ticket']['expires'])
             if expiry <= time.time():
                 raise Problem(400, 'Worker returned an expired review.')
+            stage = 'Saving the approval request'
             with self._gate:
                 def finish(current):
                     pending = current.get('prepareRequest')
@@ -286,14 +294,14 @@ class Coordinator:
                     self.store.reserve_gpu(node, wid, 'review', expiry)
         except WorkerRefusal as e:
             if e.code == 'busy': self._wait(wid, request_id, 'Worker is busy. Waiting without submission.')
-            else: self._prepare_failed(wid, request_id)
+            else: self._prepare_failed(wid, request_id, stage)
         except Problem as e:
             if e.status == 502:
                 self._wait(wid, request_id, 'Worker unavailable. The queued request is retained; no submission has occurred.')
             else:
-                self._prepare_failed(wid, request_id)
+                self._prepare_failed(wid, request_id, stage)
         except Exception:
-            self._prepare_failed(wid, request_id)
+            self._prepare_failed(wid, request_id, stage)
 
     def _wait(self, wid, request_id, diagnostic):
         with self._gate:
@@ -306,13 +314,15 @@ class Coordinator:
             self.store.change(wid, waiting)
             self.store.release_gpu(wid)
 
-    def _prepare_failed(self, wid, request_id):
+    def _prepare_failed(self, wid, request_id, stage):
         with self._gate:
             def failed(w):
                 if w.get('prepareRequest', {}).get('id') == request_id and w['state'] != 'cancelled':
                     w.pop('prepareRequest', None)
-                    w.update(state='awaiting_review', diagnostic='Worker rejected request validation or its protocol. Check its installed schema and upgrade both coordinator and worker together.')
-                    w['tasks']['asset']['state'] = 'awaiting_review'
+                    # Stage names are local constants. Exceptions can contain private data.
+                    message = stage + ' failed. No generation was submitted.'
+                    w.update(state='awaiting_review', diagnostic=message)
+                    w['tasks']['asset'].update(state='awaiting_review', diagnostic=message)
             self.store.change(wid, failed)
             self.store.release_gpu(wid)
 
@@ -513,7 +523,12 @@ class Coordinator:
                 if w.get('dispatchId'): raise Problem(409, 'A potentially submitted job cannot be cancelled here. Inspect it in Shapecast.')
                 w.pop('review', None); w.pop('approved', None); w.pop('prepareRequest', None)
                 if w.get('retrySource') and w.get('assetAttempts'):
-                    old=w['assetAttempts'].pop()
+                    attempts=w['assetAttempts']
+                    old=attempts[-1] if isinstance(attempts,list) else None
+                    if (not isinstance(old,dict) or old.get('nodeId')!=w['tasks']['asset']['nodeId']
+                            or not old.get('dispatchId') or not old.get('jobId')):
+                        raise Problem(409,'Previous attempt is incomplete. Retry left unchanged.')
+                    attempts.pop()
                     w['dispatchId']=old.pop('dispatchId')
                     w['requestSettings']=old.pop('settings',{})
                     if 'referenceDecision' in old:w['referenceDecision']=old.pop('referenceDecision')

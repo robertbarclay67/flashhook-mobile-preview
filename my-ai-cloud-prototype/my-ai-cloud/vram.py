@@ -93,12 +93,15 @@ def policy(info,history=(),profile='standard'):
         return dict(allowed=False,reason='Waiting for a current GPU memory reading.')
     floor=(total*3+3)//4
     # Match comparable jobs only. Observations count all GPU use during sampling.
+    def mib(value):
+        return value if type(value) is int and 0 <= value <= total else 0
+
     for item in history:
-        if item.get('profile')!=profile or item.get('totalMiB')!=total:continue
+        if not isinstance(item,dict) or item.get('profile')!=profile or item.get('totalMiB')!=total:continue
         if item.get('state')=='completed':
-            floor=max(floor,item.get('peakMiB',0)-item.get('startUsedMiB',0)+512)
+            floor=max(floor,mib(item.get('peakMiB'))-mib(item.get('startUsedMiB'))+512)
         if item.get('errorCode')=='out_of_vram':
-            floor=max(floor,item.get('startFreeMiB',0)+512)
+            floor=max(floor,mib(item.get('startFreeMiB'))+512)
     floor=min(total,floor)
     reason=''
     if info.get('ollamaMiB',0)>0:
@@ -112,9 +115,25 @@ def policy(info,history=(),profile='standard'):
 
 
 def history(cloud,nid):
+    """Only use samples explicitly attributed to this GPU worker.
+
+    Older attempts can lack a device ID. Never assign those to the current
+    worker or let them hide later samples. Routing still requires a live ID.
+    """
+    if not isinstance(nid,str) or not nid:
+        return
     for w in cloud.store.list():
-        for a in [*w.get('assetAttempts',[]),w['tasks']['asset']]:
-            if a['nodeId']==nid:yield a
+        if not isinstance(w,dict):
+            continue
+        attempts=w.get('assetAttempts')
+        if isinstance(attempts,list):
+            for attempt in attempts:
+                if isinstance(attempt,dict) and attempt.get('nodeId')==nid:
+                    yield attempt
+        tasks=w.get('tasks')
+        asset=tasks.get('asset') if isinstance(tasks,dict) else None
+        if isinstance(asset,dict) and asset.get('nodeId')==nid:
+            yield asset
 
 
 class Monitor:

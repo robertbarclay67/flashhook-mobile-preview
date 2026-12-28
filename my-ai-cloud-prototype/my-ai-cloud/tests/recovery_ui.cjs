@@ -28,3 +28,18 @@ test('mobile image recovery previews bytes and queues only the selected profile'
   assert.ok($('retryPanel').hidden);
   assert.match($('approvalLabel').textContent,/completed writing/);
 });
+
+test('retry guidance keeps the writing and never implies a new plan',()=>{
+  const elements={};
+  const $=id=>elements[id]??={classList:{toggle(){}},setAttribute(){}};
+  const code=fs.readFileSync(path.join(__dirname,'../web/app.js'),'utf8');
+  const ctx=vm.createContext({$,dirty:false});
+  vm.runInContext(code.slice(code.indexOf('function showStage'),code.indexOf('let recoveryView=')),ctx);
+  const w={retrySource:{file:'second'},state:'awaiting_review',tasks:{asset:{state:'awaiting_review'}}};
+  ctx.showStage(w);
+  assert.match($('stageHint').textContent,/Queue for validation and review/);
+  w.state='awaiting_approval';
+  ctx.showStage(w);
+  assert.match($('stageHint').textContent,/one new Shapecast job/);
+  assert.doesNotMatch($('stageHint').textContent,/both tasks/);
+});
