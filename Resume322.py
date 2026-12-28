@@ -24,6 +24,7 @@ def matches(path,digest):
 
 def verified(root,sha,launcher=False):
     need((root/'.git').is_dir(),'No cached Git metadata')
+    need(not root.is_symlink() and not getattr(root,'is_junction',lambda:False)(),'Unexpected linked package root')
     if launcher:need(git(root,'rev-parse','HEAD').decode().strip()==sha,'Launcher mismatch')
     paths=['my-ai-cloud-prototype/my-ai-cloud','my-ai-cloud-prototype/local-bridge']
     if launcher:paths.append('Activate322.py')
@@ -75,65 +76,139 @@ def candidate(home,old,worker):
     return dict(old,package=str(package),commit=TARGET,previous={k:old[k] for k in ('package','commit')} if worker else old['package'],
                 **({} if worker else {'previousCommit':old['commit']}))
 
-def stop(home,state):
-    # Re-identify the two Windows venv/interpreter pairs by comparing each
-    # executable against the other pair, plus parentage, lock users and start times.
-    script=r"""
+# Read only the four ancestors of the listener, plus their direct children.
+# Keep unredacted process arguments and executable paths inside PowerShell.
+INVENTORY=r"""
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $ports=@(Get-NetTCPConnection -LocalPort 47844 -State Listen)
 if($ports.Count -ne 1 -or $ports[0].LocalAddress -ne '127.0.0.1'){exit 2}
 $all=@(Get-CimInstance Win32_Process)
 $n=$ports[0].OwningProcess
-$p=@()
+$rows=@()
+$systemHost=Join-Path ([Environment]::SystemDirectory) 'conhost.exe'
 for($i=0;$i -lt 4;$i++){
-    $x=$all | Where-Object ProcessId -eq $n
-    if(!$x -or $x.Name -ne 'python.exe' -or !$x.ExecutablePath){exit 3}
-    $kids=@($all | Where-Object {$_.ParentProcessId -eq $n -and $_.CreationDate -ge $x.CreationDate})
-    if($i -eq 0 -and $kids.Count){exit 4}
-    if($i -gt 0 -and ($kids.Count -ne 1 -or $kids[0].ProcessId -ne $p[$i-1].ProcessId)){exit 5}
-    if($i -lt 2){
-        $line=$x.CommandLine.ToLowerInvariant()
-        foreach($s in @('--managed-dir',$env:FH_HOME,$env:FH_SERVER,$env:FH_STATE)){
-            if(!$line.Contains($s.ToLowerInvariant())){exit 6}
-        }
+    $found=@($all | Where-Object { $_.ProcessId -eq $n })
+    if($found.Count -ne 1){exit 3}
+    $x=$found[0]
+    if($x.Name -ne 'python.exe' -or !$x.ExecutablePath -or !$x.CreationDate){exit 4}
+    $line=([string]$x.CommandLine).ToLowerInvariant()
+    $isServer=$true
+    foreach($s in @('--managed-dir',$env:FH_HOME,$env:FH_SERVER,'--state-dir',$env:FH_STATE)){
+        if(!$line.Contains($s.ToLowerInvariant())){ $isServer=$false }
     }
-    $p+=$x
+    $kids=@()
+    foreach($item in $all){
+        if($item.ParentProcessId -ne $n){continue}
+        if($item.CreationDate -and $item.CreationDate -lt $x.CreationDate){continue}
+        $isHost=($item.Name -eq 'conhost.exe' -and $item.ExecutablePath -eq $systemHost -and $item.SessionId -eq $x.SessionId -and $null -ne $item.CreationDate)
+        $kids+=@{id=[int]$item.ProcessId;name=($item.Name -replace '[^a-zA-Z0-9._-]','_');osHost=[bool]$isHost}
+    }
+    if($i -eq 0){$base=$x.ExecutablePath}
+    $rows+=@{id=[int]$n;parent=[int]$x.ParentProcessId;session=[int]$x.SessionId;
+        start=$x.CreationDate.ToFileTimeUtc();server=$isServer;kids=$kids;
+        base=($x.ExecutablePath -eq $base);venv=($x.ExecutablePath -eq $env:FH_VENV)}
     $n=$x.ParentProcessId
 }
-if($p[0].ExecutablePath -ne $p[2].ExecutablePath -or $p[1].ExecutablePath -ne $p[3].ExecutablePath -or $p[1].ExecutablePath -ne $env:FH_VENV){exit 7}
-foreach($i in 0,2){
-    $delta=($p[$i].CreationDate-$p[$i+1].CreationDate).TotalSeconds
-    if($delta -lt 0 -or $delta -gt 3){exit 8}
-}
-$p | ForEach-Object { [int]$_.ProcessId }
+ConvertTo-Json -InputObject $rows -Depth 5 -Compress
 """
+
+class Busy(RuntimeError):pass
+
+def check_chain(rows):
+    need(len(rows)==4,'Expected four Python processes')
+    ids=[p['id'] for p in rows]
+    need(len(set(ids))==4 and min(ids)>0,'Duplicate or invalid PID')
+    os_hosts=[]
+    for i,p in enumerate(rows):
+        name=('server','server wrapper','manager','manager wrapper')[i]
+        need(p['session']==rows[0]['session'],'Session mismatch on '+name)
+        need(p['base']==(i%2==0) and p['venv']==(i%2==1),'Interpreter path mismatch on '+name)
+        need(p['server']==(i<2),'Unexpected managed server arguments on '+name)
+        kids=p['kids']
+        if i:
+            child=rows[i-1]
+            need(child['parent']==p['id'] and sum(k['id']==child['id'] for k in kids)==1,
+                 'Missing parent/child link at '+name+' PID '+str(p['id']))
+            need(child['start']>=p['start'],'Process start order changed')
+            if i in (1,3):need(child['start']-p['start']<=30000000,'Wrapper start time mismatch on '+name)
+        for kid in kids:
+            if i and kid['id']==ids[i-1]:continue
+            if i==3 and kid['osHost'] and not os_hosts and kid['id'] not in ids:
+                os_hosts.append(kid['id'])
+            else:
+                raise Busy('Extra child of '+name+' PID '+str(p['id'])+': '+kid['name']+' PID '+str(kid['id'])+'. No signal sent.')
+    return ids,os_hosts
+
+def inventory(home,state):
     env=dict(os.environ,FH_HOME=str(home),FH_SERVER=str(Path(state['package'])/'my-ai-cloud/server.py'),
              FH_STATE=state['state'],FH_VENV=str(LOCAL/'CloudRuntime027/venv/Scripts/python.exe'))
-    result=sp.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],env=env,capture_output=True,timeout=30)
-    need(result.returncode==0,'Process chain check stopped at '+str(result.returncode))
-    ids=list(map(int,result.stdout.split()))
-    need(len(set(ids))==len(ids)==4,'Unexpected process list')
-    a.validate_host(home,state)
-    need(a.owner_ids(Path(state['state'])/'coordinator.lock')=={ids[0]} and a.owner_ids(home/'coordinator.lock')=={ids[2]},'Lock ownership changed')
-    print('Confirmed two matching Python pairs and lock holders:',ids,flush=True)
-    code="""
-import ctypes as c, sys, time, os
+    for attempt in range(3):
+        result=sp.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',INVENTORY],env=env,capture_output=True,timeout=30)
+        need(result.returncode==0,'Cannot confirm '+{1:'Windows process data',2:'loopback binding',3:'ancestor identity',4:'Python image'}.get(result.returncode,'process inventory'))
+        rows=json.loads(result.stdout)
+        try:ids,hosts=check_chain(rows)
+        except Busy as e:
+            if attempt==2:raise
+            print(str(e),'Rechecking.',flush=True)
+            time.sleep(2)
+            continue
+        if hosts:print('Verified Windows system console host outside the Python chain:',hosts[0],flush=True)
+        need(a.owner_ids(Path(state['state'])/'coordinator.lock')=={ids[0]} and a.owner_ids(home/'coordinator.lock')=={ids[2]},'Lock ownership changed')
+        return [(p['id'],p['start']) for p in rows]
+
+# Detached, so connecting to the other console never changes SSH stdin/out.
+# Hold process handles while verifying Windows creation times and recipients.
+CONSOLE=r"""
+import ctypes as c,sys,time,os
+from ctypes import wintypes as w
 k=c.WinDLL('kernel32',use_last_error=True)
-ids=set(map(int,sys.argv[1:]))
+k.OpenProcess.restype=w.HANDLE
+pairs=[tuple(map(int,v.split(':'))) for v in sys.argv[2:]]
+handles=[]
+for pid,started in pairs:
+    h=k.OpenProcess(0x101000,0,pid)
+    if not h:sys.exit(14)
+    h=w.HANDLE(h)
+    handles.append(h)
+    stamps=[w.FILETIME() for _ in range(4)]
+    if not k.GetProcessTimes(h,*(c.byref(t) for t in stamps)):sys.exit(15)
+    created=(stamps[0].dwHighDateTime<<32)|stamps[0].dwLowDateTime
+    if abs(created-started)>10000 or k.WaitForSingleObject(h,0)!=258:sys.exit(16)
 k.FreeConsole()
-if not k.AttachConsole(int(sys.argv[1])):sys.exit(10)
+if not k.AttachConsole(pairs[0][0]):sys.exit(10)
 if not k.SetConsoleCtrlHandler(None,1):sys.exit(11)
 buf=(c.c_ulong*32)()
-n=k.GetConsoleProcessList(buf,32)
-if n!=5 or set(buf[:n])!=ids|{os.getpid()}:sys.exit(12)
-if not k.GenerateConsoleCtrlEvent(0,0):sys.exit(13)
-time.sleep(1)
+expected={pid for pid,_ in pairs}|{os.getpid()}
+for i in range(2):
+    if i:time.sleep(0.15)
+    n=k.GetConsoleProcessList(buf,32)
+    if n!=5 or set(buf[:n])!=expected:sys.exit(12)
+if sys.argv[1]=='send':
+    if not k.GenerateConsoleCtrlEvent(0,0):sys.exit(13)
+    time.sleep(1)
 """
-    status=sp.run([sys._base_executable,'-I','-c',code,*map(str,ids)],creationflags=8,
-        stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=10).returncode
-    need(status==0,'Console safety check stopped at '+str(status))
-    print('Graceful stop requested. Waiting for the locks to clear.',flush=True)
+
+def console(pairs,mode):
+    status=sp.run([sys._base_executable,'-I','-c',CONSOLE,mode,*[str(pid)+':'+str(t) for pid,t in pairs]],
+        creationflags=8,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=10).returncode
+    why={10:'Cannot attach to coordinator console',11:'Console handler unavailable',12:'Unexpected console members',
+         13:'Windows declined Ctrl+C',14:'Cannot open process for identity check',15:'Cannot read creation times',16:'Process identity changed'}
+    need(status==0,why.get(status,'Console verification error '+str(status)))
+
+def preflight(home,state):
+    need(b'Unlock My AI Cloud' in a.page(),'Unexpected local listener')
+    pairs=inventory(home,state)
+    console(pairs,'inspect')
+    print('Dedicated console verified before tests. No signal sent.',flush=True)
+    return pairs
+
+def stop(home,state,prior):
+    need(prior and inventory(home,state)==prior,'Coordinator changed since preflight')
+    a.validate_host(home,state)
+    console(prior,'send')
+    print('Ctrl+C sent to verified console. Waiting for both locks and port.',flush=True)
+
 
 def host():
     home=a.HOST
@@ -143,12 +218,13 @@ def host():
         need(b'v0.3.2.2 preview' in a.page(),'Existing server version mismatch')
         print(a.MARK,flush=True)
         return 0
+    prior=preflight(home,old) if a.up.listening(47844) else None
     new=candidate(home,old,False)
     a.up.probe()
     a.validate_host(home,old)
     if a.up.listening(47844):
         need(b'Unlock My AI Cloud' in a.page(),'Unexpected listener')
-        stop(home,old)
+        stop(home,old,prior)
     for _ in range(90):
         if not a.up.listening(47844):
             try:lock=a.InstanceLock(home);break
@@ -206,6 +282,7 @@ if(Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'python.exe','pyth
             print('Private HTTPS verified.',flush=True)
         except Exception:print('HTTPS not confirmed. Check the private URL.',flush=True)
         try:a.worker_install(old,new)
+        except RuntimeError as e:print('Worker switch blocked:',str(e),'Keep this window open.',flush=True)
         except Exception as e:print('Worker switch blocked:',type(e).__name__,'Keep this window open.',flush=True)
     return child.wait()
 
