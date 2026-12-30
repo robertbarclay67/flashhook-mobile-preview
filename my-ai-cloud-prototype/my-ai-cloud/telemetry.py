@@ -80,3 +80,27 @@ def sample():
             except Exception:
                 pass
         return dict(_cache)
+
+
+def power():
+    """Report only charge percent and whether the machine is plugged in."""
+    try:
+        if os.name=='nt':
+            import ctypes
+            buf=(ctypes.c_ubyte*12)()
+            if ctypes.windll.kernel32.GetSystemPowerStatus(buf):
+                out={'ac':bool(buf[0])} if buf[0] in (0,1) else {}
+                if 0<=buf[2]<=100:out['battery']=buf[2]
+                return out
+        else:
+            from pathlib import Path
+            batteries=list(Path('/sys/class/power_supply').glob('BAT*'))
+            if batteries:
+                state=[(b/'status').read_text().strip() for b in batteries]
+                level=min(int((b/'capacity').read_text()) for b in batteries)
+                out={'battery':level} if 0<=level<=100 else {}
+                if 'Discharging' in state:out['ac']=False
+                elif all(s in ('Charging','Full') for s in state):out['ac']=True
+                return out
+    except (OSError,ValueError,AttributeError):pass
+    return {}

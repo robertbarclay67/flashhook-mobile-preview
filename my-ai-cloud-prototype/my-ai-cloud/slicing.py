@@ -157,6 +157,8 @@ class Handoffs:
                 ready=caps.get('ready',False)
                 if client.status()=='Offline':
                     ready,message=False,'Laptop offline. Resume sharing on the paired laptop.'
+                elif getattr(client,'grants',None) is not None and 'studio' not in client.grants:
+                    ready,message=False,'Studio access was not approved during enrollment.'
                 elif self.hub.release and getattr(client,'revision',None)!=self.hub.release:
                     ready,message=False,'Update My AI Cloud Agent on the laptop to match the coordinator.'
                 elif client.pending or client.slicing:
@@ -345,6 +347,10 @@ class Handoffs:
                 approved[-1].update(mode=r['mode'],plate=r['plate'],batch=r['batch'])
         out=dict(approved=approved[:100])
         if not offer or not ready or client.pending or node in self.active:
+            return out
+        rules=getattr(self.server.coordinator,'sharing',None)
+        if rules and (reason:=rules.reason(node,'studio')):
+            client.studio.update(ready=False,message=reason)
             return out
         opening=self.batches.take_open(node,client,out['approved'])
         if opening:

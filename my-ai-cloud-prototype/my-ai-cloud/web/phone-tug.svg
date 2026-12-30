@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" role="img" aria-label="Red harbor tug with an ivory wheelhouse and black funnel">
+  <defs>
+    <linearGradient id="tugRed" x1="0" x2="1" y1=".5" y2=".35">
+      <stop stop-color="#8b2926"/><stop offset=".09" stop-color="#ed5240"/><stop offset=".24" stop-color="#ff6951"/><stop offset=".5" stop-color="#df4336"/><stop offset=".88" stop-color="#ae2625"/><stop offset="1" stop-color="#70232a"/>
+    </linearGradient>
+    <linearGradient id="tugBlack">
+      <stop stop-color="#252f38"/><stop offset=".11" stop-color="#51606a"/><stop offset=".25" stop-color="#35434c"/><stop offset=".57" stop-color="#1d2a33"/><stop offset=".9" stop-color="#0f161c"/><stop offset="1" stop-color="#25333b"/>
+    </linearGradient>
+    <linearGradient id="tugIvory">
+      <stop stop-color="#efe1c3"/><stop offset=".22" stop-color="#fff9e9"/><stop offset=".47" stop-color="#fff8da"/><stop offset=".52" stop-color="#deceac"/><stop offset="1" stop-color="#b9a684"/>
+    </linearGradient>
+    <linearGradient id="tugGlass" x1=".3" y1="0" x2=".5" y2="1"><stop stop-color="#0c2230"/><stop offset=".6" stop-color="#234651"/><stop offset="1" stop-color="#417181"/></linearGradient>
+    <linearGradient id="tugGold" x1="0" x2="1" y1="1" y2=".2"><stop stop-color="#ffc23c"/><stop offset=".54" stop-color="#ffe184"/><stop offset="1" stop-color="#ffb62a"/></linearGradient>
+    <radialGradient id="tugShadow"><stop stop-color="#01161a" stop-opacity=".8"/><stop offset=".68" stop-color="#01161a" stop-opacity=".5"/><stop offset="1" stop-color="#01161a" stop-opacity="0"/></radialGradient>
+    <g id="tugWheel">
+      <path d="M-4-14l1-6m8 6-2-6" stroke="#ebd797" stroke-width="2.8"/>
+      <ellipse cx="2" cy="1.5" rx="12" ry="15" fill="none" stroke="#0b1216" stroke-width="8"/>
+      <ellipse rx="12" ry="15" fill="none" stroke="#263339" stroke-width="8"/>
+      <path d="M-14 3A14 17 0 0 1 5-16" fill="none" stroke="#516068" stroke-width="2.7" stroke-linecap="round"/>
+      <path d="M-8-1A8 11 0 0 0 7 6" fill="none" stroke="#44525b" stroke-width="1.4"/>
+    </g>
+    <g id="tugCleat">
+      <ellipse rx="7" ry="2.7" fill="#192129"/>
+      <path d="M-4 0V-7H4V0Q0 2-4 0" fill="url(#tugBlack)"/>
+      <ellipse cy="-7" rx="6" ry="2.5" fill="#222c33"/><ellipse cy="-8" rx="6" ry="2" fill="#62717a"/>
+    </g>
+  </defs>
+  <ellipse transform="rotate(-10 162 163)" cx="162" cy="163" rx="145" ry="26" fill="url(#tugShadow)"/>
+  <path d="M21 117Q27 171 66 184Q88 191 133 182L263 153Q288 145 298 91Z" fill="url(#tugBlack)"/>
+  <path d="M20 116Q27 164 65 175Q85 184 128 175L263 145Q293 138 299 88Z" fill="url(#tugRed)"/>
+  <path d="M30 136Q41 159 63 165Q89 175 128 165L256 138" fill="none" stroke="#ff8d60" stroke-opacity=".4" stroke-width="1.3"/>
+  <path d="M20 116Q24 153 99 149Q129 148 270 117Q296 112 299 99V85Z" fill="#751e20" opacity=".8"/>
+  <path d="M19 111Q38 91 105 84L220 67Q274 58 299 83Q308 105 272 113L126 143Q55 158 22 127Q14 118 19 111" fill="url(#tugBlack)"/>
+  <path d="M19 111Q34 91 112 82L223 65Q268 58 296 78Q312 96 270 105L125 135Q51 149 19 118Z" fill="#445059"/>
+  <path d="M26 111Q52 92 117 86L225 69Q264 62 290 80Q302 92 266 100L124 131Q51 143 26 116Z" fill="#f5a04a"/>
+  <path d="M30 111Q52 94 120 87L224 70Q267 63 288 83Q294 91 264 98L124 128Q51 141 29 115Z" fill="#ae4329"/>
+  <path d="M24 119Q50 145 125 132L269 101Q296 95 296 87" fill="none" stroke="#ee6040" stroke-width="4"/>
+  <path d="M25 118Q49 145 126 131L269 100Q296 94 296 86" fill="none" stroke="#ffac73" stroke-width="1.3"/>
+  <path d="M22 121Q46 154 127 138L271 108" stroke="#56626a" stroke-width="1.3" fill="none"/>
+  <g fill="none" stroke-width="2" stroke-linejoin="round">
+    <path d="M222 71V56Q272 45 289 66V86M249 53V68M271 56V72M221 63Q272 52 289 73" stroke="#b1721b"/>
+    <path d="M222 70V55Q272 44 289 65" stroke="#ffce58"/>
+  </g>
+  <use href="#tugCleat" x="269" y="84"/>
+  <use href="#tugCleat" x="253" y="88"/>
+  <path d="M184 88L216 82L245 88V99L203 109L184 104Z" fill="#73261a"/>
+  <path d="M184 86L213 80L245 87V96L203 106L184 99Z" fill="url(#tugIvory)"/>
+  <path d="M184 85L213 79L245 86L204 95Z" fill="#ffe195"/>
+  <g transform="rotate(5 213 85)">
+    <path d="M195 82V21H231V82C231 92 195 92 195 82" fill="url(#tugBlack)"/>
+    <ellipse cx="213" cy="22" rx="18" ry="6" fill="#121921"/>
+    <path d="M193 22V16H233V22C233 31 193 31 193 22" fill="url(#tugBlack)"/>
+    <ellipse cx="213" cy="16" rx="20" ry="6.1" fill="#68737b"/>
+    <ellipse cx="213" cy="16" rx="16.5" ry="4.1" fill="#0d171e"/>
+    <path d="M195 38C195 47 231 47 231 38V48C231 57 195 57 195 48Z" fill="url(#tugRed)"/>
+    <path d="M201 44L201 51M201 33V36M201 57V76" stroke="#fff" stroke-opacity=".15" stroke-width="1.6"/>
+  </g>
+  <path d="M81 109L140 128L218 110V100L184 95Z" fill="#722821"/>
+  <path d="M84 67L140 79L200 66L205 105Q204 109 199 110L143 123Q138 124 133 123L85 111Q81 110 81 107Z" fill="url(#tugIvory)"/>
+  <path d="M84 68L141 80L200 66V76L141 89L83 75Z" fill="#866634" opacity=".44"/>
+  <path d="M81 104L137 118Q141 119 144 118L204 104V110L142 124Q139 125 134 124L80 111Z" fill="#d63827"/>
+  <path d="M81 104L137 118Q141 119 144 118L204 104" fill="none" stroke="#fff0ce" stroke-width="1.5"/>
+  <g fill="url(#tugGlass)" stroke="#182e3a" stroke-width="2" stroke-linejoin="round">
+    <path d="M87 75L99 78V94L86 91Z"/>
+    <path d="M105 79L118 82V99L105 95Z"/>
+    <path d="M124 84L136 87V103L124 100Z"/>
+    <path d="M146 86L159 83L160 99L146 102Z"/>
+    <path d="M166 81L178 79L179 95L167 98Z"/>
+    <path d="M184 78L196 75L197 91L185 94Z"/>
+  </g>
+  <path d="M87 86L96 78L93 77L87 82ZM106 90L115 82L112 81L106 86ZM125 95L133 87L130 86L125 91ZM147 95L155 85L152 86L147 91Z" fill="#c0ebf5" opacity=".26"/>
+  <path d="M164 113L162 80L181 76L183 109" fill="none" stroke="#836e4a" stroke-width="1.2"/>
+  <path d="M177 100L180 99" stroke="#464332" stroke-width="2" stroke-linecap="round"/>
+  <path d="M73 60L208 55V65Q208 69 201 70L146 83Q139 85 133 83L78 70Q73 69 73 65Z" fill="#a66014"/>
+  <path d="M73 60L208 55V62Q208 66 201 67L146 80Q139 82 133 80L78 67Q73 66 73 62Z" fill="#efa41f"/>
+  <path d="M77 56L136 44Q140 43 148 44L203 54Q215 57 201 61L145 74Q138 76 131 74L78 62Q69 59 77 56" fill="url(#tugGold)" stroke="#ffe38d" stroke-width="1.3"/>
+  <path d="M122 54L145 59L170 54L147 49Z" fill="#d6891e" opacity=".58"/>
+  <path d="M147 53V24M136 31L157 36" stroke="#3b4b55" stroke-width="3" stroke-linecap="round"/>
+  <path d="M147 53V24M136 31L157 36" stroke="#ffdb7a" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M148 24L176 28L148 34Z" fill="#f84d37"/>
+  <circle cx="147" cy="23" r="2.8" fill="#ffdc80"/>
+  <use href="#tugCleat" x="107" y="59"/>
+  <path d="M104 53V50Q107 46 110 50V53" fill="#effaf9"/>
+  <g stroke="#ffca5e" fill="none" stroke-width="2" stroke-linejoin="round">
+    <path d="M221 109V89L270 79V99M244 104V84M221 98L270 88"/>
+    <path d="M220 89L269 79" stroke="#ffe79d" stroke-width="1.4"/>
+  </g>
+  <g stroke="#f5be64" fill="none" stroke-width="2">
+    <path d="M47 121V107L75 100L85 103V117M47 114L75 107L85 110M75 100V114"/>
+  </g>
+  <use href="#tugCleat" x="62" y="117"/>
+  <use href="#tugCleat" x="80" y="120"/>
+  <path d="M59 111Q68 115 83 114L86 115Q68 119 59 113" fill="#f3d8a0"/>
+  <use href="#tugWheel" transform="translate(99 151) rotate(8)"/>
+  <use href="#tugWheel" transform="translate(251 121) rotate(10) scale(.91)"/>
+  <use href="#tugWheel" transform="translate(37 142) rotate(-14) scale(.76 .9)"/>
+</svg>

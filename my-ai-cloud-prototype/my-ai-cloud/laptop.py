@@ -1,4 +1,5 @@
 """Outbound Qwen and optional local Bambu Studio worker. No printer connection."""
+import discovery
 import http.client
 import os
 from pathlib import Path
@@ -66,7 +67,8 @@ from telemetry import sample as device_load
 # A slow or unavailable GPU driver must not delay worker polling or inference.
 _gpu_sample = None
 def sample():
-    result=device_load()
+    from telemetry import power
+    result=dict(device_load(),**power())
     current=_gpu_sample
     if current and 0<=time.monotonic()-current[0]<10:
         result['vram']=current[1]
@@ -93,24 +95,28 @@ def heartbeat(origin, secret, task_id, done):
             pass  # Monitoring must never retry inference or interfere with results.
 
 
-def share(folder, origin, code, stop, report, follow=None, studio=None, agent=None):
+def share(folder, origin, code, stop, report, follow=None, studio=None, agent=None, inventory=None):
     file = folder/'pair.dpapi'
     if not file.exists():
         name = re.sub('[^a-zA-Z0-9_.-]','-',socket.gethostname())[:63]
         reply = post(origin,'pair',name=name,code=code)
         secret = dict(id=reply['id'],token=reply['token'],origin=origin)
+        if 'scopes' in reply:secret['scopes']=reply['scopes']
         atomic(file,protect(canonical(secret).encode()))
     else:
         secret = strict_json(protect(file.read_bytes(),True))
         if origin != secret['origin']:
             raise ValueError('Origin mismatch')
+    scopes=secret.get('scopes',['studio','inventory','qwen'])
+    if 'studio' not in scopes:studio=None
+    if 'inventory' not in scopes:inventory=None
     if studio:
         studio.bind(secret)
         report(('paired',studio.enabled.is_set(),studio.phone.is_set()))
     worker = Worker(folder, secret['id'], ['qwen'], LocalTransport())
     while not stop.is_set():
         try:
-            ready = worker.handle(dict(nodeId=worker.node_id,protocol=PROTOCOL,
+            ready = 'qwen' in scopes and worker.handle(dict(nodeId=worker.node_id,protocol=PROTOCOL,
                 operation='health'))['result']['capabilities']['qwen']['ready']
         except Exception:
             ready = False
@@ -121,6 +127,7 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
             caps=studio.capability() if studio else None
             started=time.monotonic()
             reply=post(origin,'poll',secret,ready=ready,revision=revision,studio=caps,
+                       inventory=inventory.report() if inventory else None,
                        follow=bool(follow and follow.is_set() and revision),agent=agent() if agent else None,**sample())
             if not isinstance(reply,dict) or 'task' not in reply:
                 raise ValueError('Invalid poll response')
@@ -157,7 +164,8 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
                 except ValueError:
                     post(origin,'finish',secret,task=task['id'],result=None)
                 continue
-            report('Connected · Qwen ready' if ready else 'Connected · start Ollama and check qwen3:4b')
+            report('Connected · Qwen ready' if ready else 'Connected · Qwen disabled by owner'
+                   if 'qwen' not in scopes else 'Connected · start Ollama and check qwen3:4b')
             stop.wait(3)
         except Problem as e:
             if e.status in (401,403):
@@ -217,7 +225,7 @@ def main():
     address.insert(0,os.environ.get('FLASHHOOK_ORIGIN',''))
     code_label = ttk.Label(box,text='One-time pairing code from Settings → AI Directory')
     pin = ttk.Entry(box,show='*')
-    label('Shares Qwen 3 · 4B and device load. Pause stops new work until you resume.')
+    label('Shares Qwen 3 · 4B, load and battery status. Pause stops new work until you resume.')
     managed = bool(os.environ.get('FLASHHOOK_WORKER_REVISION'))
     prefs = Preferences(folder)
     login = LoginEntry(folder)
@@ -260,6 +268,17 @@ def main():
         label('Could not verify the existing Windows sign-in entry.')
     auto = ttk.Checkbutton(box,text='Resume sharing automatically',variable=automatic,command=resume_change)
     auto.pack(anchor='w')
+    inventory = discovery.Permission(folder)
+    shareTools = tk.BooleanVar(value=inventory.enabled())
+    def toggle_inventory():
+        try:
+            inventory.set(shareTools.get())
+        except (OSError, ValueError):
+            shareTools.set(inventory.enabled())
+            messagebox.showerror('My AI Cloud Agent','Could not save inventory sharing for this pairing.')
+    inventoryCheck = ttk.Checkbutton(box,text='Share hardware and supported tool inventory',
+                                     variable=shareTools,command=toggle_inventory)
+    inventoryCheck.pack(anchor='w')
     stop = threading.Event()
     events = queue.Queue()
     follow=threading.Event()
@@ -370,6 +389,8 @@ def main():
 
     def reset():
         automatic.set(prefs.resume)
+        shareTools.set(inventory.enabled())
+        inventoryCheck.config(state='normal' if file.exists() else 'disabled')
         check.config(state='disabled')
         phone_check.config(state='disabled')
         phoneOpt.set(False)
@@ -407,7 +428,7 @@ def main():
         done=threading.Event()
         threading.Thread(target=sample_gpu,args=(done,),daemon=True).start()
         try:
-            if share(folder,origin,code,stop,events.put,follow,studio,flags.copy):
+            if share(folder,origin,code,stop,events.put,follow,studio,flags.copy,inventory):
                 events.put('switch-release')
                 return
             events.put('Paused')
@@ -448,6 +469,7 @@ def main():
         if messagebox.askyesno('Forget laptop pairing','Revoke this device on DAMIEN as well. Forget the local credential now?'):
             try:
                 studio.forget()
+                inventory.set(False)
                 prefs.forget()
                 automatic.set(False)
                 update_flags()
@@ -467,6 +489,8 @@ def main():
                     status.set(value[1])
                     show()
                 if value[0]=='paired':
+                    shareTools.set(inventory.enabled())
+                    inventoryCheck.config(state='normal')
                     auto.config(state='normal')
                     check.config(state='normal')
                     studioOpt.set(value[1])

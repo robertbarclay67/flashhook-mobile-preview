@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from maintenance import atomic
 
-VERSION = '0.3.5'
+VERSION = '0.5.0'
 ENTRY = 'My AI Cloud Agent'
 RUN = r'Software\Microsoft\Windows\CurrentVersion\Run'
 

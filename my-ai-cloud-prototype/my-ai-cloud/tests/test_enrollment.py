@@ -1,0 +1,125 @@
+"""Synthetic owner session and worker connection over the existing loopback test transport."""
+from concurrent.futures import ThreadPoolExecutor
+import unittest
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+import discovery
+import test_outbound
+from common import Problem
+
+
+class EnrollmentTests(unittest.TestCase):
+    def setUp(self):
+        self.f=f=test_outbound.OutboundTests()
+        self.addCleanup(f.doCleanups);f.setUp()
+        self.enable()
+
+    def enable(self):
+        f=self.f
+        def verify(value):
+            if value!='1234':raise Problem(403,'Invalid code')
+        f.server.pin_mode=True
+        f.server.control=SimpleNamespace(verify_desktop_pin=verify,info=lambda:{})
+        f.server.link_status=lambda:dict(transport='tailscale',state='connected')
+        self.invite=dict(action='invite',pin='1234',name='Laptop',scopes=['inventory'])
+
+    def issue(self,scopes):
+        result=self.f.ui('enrollment',**dict(self.invite,scopes=scopes))
+        self.assertEqual(result['expiresIn'],300)
+        return result['code']
+
+    def pair(self,scopes):
+        f=self.f
+        code=self.issue(scopes)
+        result=f.agent('pair',name='LAPTOP',code=code)
+        self.assertEqual(result['scopes'],sorted(scopes))
+        f.nid,f.token=result['id'],result['token']
+        return code
+
+    def test_requires_owner_csrf_private_and_pin(self):
+        f=self.f
+        self.assertEqual(f.request('/api/cloud/enrollment',self.invite)[0],401)
+        self.assertEqual(f.request('/api/cloud/enrollment',self.invite,dict(f.auth, Origin='https://wrong.test'))[0],403)
+        self.assertEqual(f.request('/api/cloud/enrollment',self.invite,{'Cookie':f.auth['Cookie']})[0],403)
+        f.ui('enrollment',403,**dict(self.invite,pin='2222'))
+        f.server.pin_mode=False
+        f.ui('enrollment',403,**self.invite)
+        self.assertIsNone(f.server.paired.code)
+
+    def test_rejected_requests_never_create_a_code(self):
+        f=self.f
+        for bad in [dict(scopes=['admin']),dict(scopes='qwen'),dict(scopes=['studio','studio']),
+                    dict(scopes=[{}]),dict(name='Laptop\n'),dict(extra='ignored')]:
+            f.ui('enrollment',400,**dict(self.invite,**bad))
+            self.assertIsNone(f.server.paired.code)
+
+    def test_bound_single_use_expiry_cancel_and_legacy_collision(self):
+        f=self.f
+        code=self.issue([])
+        f.ui('pairing',409,action='issue')
+        f.agent('pair',403,name='Other',code=code)
+        f.server.paired.deadline=0
+        f.agent('pair',403,name='Laptop',code=code)
+        code=self.issue([])
+        f.ui('enrollment',action='cancel',pin='1234')
+        f.agent('pair',403,name='Laptop',code=code)
+        code=self.pair([])
+        f.agent('pair',403,name='Laptop',code=code)
+        f.ui('enrollment',409,**self.invite)
+
+    def test_parallel_invite_has_one_winner(self):
+        f=self.f
+        code=self.issue(['qwen'])
+        def redeem(i):
+            try:return f.server.paired.pair(dict(code=code,name='Laptop'))['id']
+            except Problem:return None
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(sum(bool(x) for x in pool.map(redeem,range(16))),1)
+        self.assertEqual(len(f.server.paired.workers),1)
+
+    def test_report_does_not_authorize_tasks_or_disclose_secret(self):
+        f=self.f;code=self.pair(['inventory'])
+        f.agent('poll',ready=True,inventory=discovery.fixture('laptop'),studio={'ready':True})
+        network=f.ui('snapshot')['network']
+        self.assertNotIn(code,json.dumps(network))
+        self.assertNotIn(f.token,json.dumps(network))
+        self.assertEqual(network['members'][0]['scopes'],['inventory'])
+        self.assertFalse(f.ui('snapshot')['devices'][f.nid]['inventory']['tools']['qwen']['shared'])
+        self.assertIsNone(f.ui('nodes')['split'])
+        f.server.paired.slicing=Mock()
+        f.agent('poll',ready=True,studio={'ready':True})
+        f.server.paired.slicing.poll.assert_not_called()
+        f.agent('slice-download',403)
+        f.server.paired.slicing.request.assert_not_called()
+
+    def test_reconnect_and_revoke_persistent_restricted_without_legacy_route(self):
+        f=self.f;self.pair(['qwen'])
+        with f.store.connection() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM paired_qwen').fetchone()[0],0)
+        f.close();f.launch();f.auth=f.unlock();self.enable()
+        f.agent('poll',ready=True,inventory=discovery.fixture('laptop'))
+        self.assertEqual(f.ui('nodes')['split']['textNode'],f.nid)
+        self.assertIsNone(f.ui('snapshot')['devices'][f.nid]['inventory'])
+        f.ui('pairing',403,id=f.nid,action='revoke')
+        f.ui('enrollment',403,id=f.nid,action='revoke',pin='2222')
+        f.ui('enrollment',id=f.nid,action='revoke',pin='1234')
+        f.agent('poll',403,ready=True)
+        self.assertEqual(f.ui('snapshot')['network']['members'],[])
+        f.close();f.launch()
+        f.agent('poll',403,ready=True)
+
+    def test_network_status_never_guarantees_an_agent_heartbeat(self):
+        f=self.f;self.pair(['qwen'])
+        snap=f.ui('snapshot')
+        self.assertEqual(snap['devices'][f.nid]['status'],'Offline')
+        self.assertEqual(snap['network']['state'],'connected')
+        f.server.link_status=lambda:dict(transport='tailscale',state='unknown')
+        f.agent('poll',ready=True)
+        self.assertEqual(f.ui('snapshot')['devices'][f.nid]['status'],'Ready')
+
+    def test_legacy_reconnect_after_new_enrollment(self):
+        f=self.f;f.pair()
+        self.assertTrue(f.ui('snapshot')['network']['members'][0]['legacy'])
+        f.ui('enrollment',id=f.nid,action='revoke',pin='1234')
+        f.agent('poll',403,ready=True)

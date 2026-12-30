@@ -189,7 +189,10 @@ class PhoneStudioTests(unittest.TestCase):
             host.probe.join(3)
             self.assertTrue(f.ui('snapshot')['slicing']['localStudio']['ready'])
             f.ui('slicing', **send)
-            f.jobs.tick()
+            # Host.tick intentionally yields to the scheduler if it owns the gate.
+            # Mirror the periodic host loop without submitting a second request.
+            from test_cloud import wait_for
+            wait_for(lambda:(f.jobs.tick(),host.thread)[1],lambda t:t is not None,timeout=3)
             self.assertIsNotNone(host.thread)
             host.thread.join(5)
             self.assertFalse(host.thread.is_alive())

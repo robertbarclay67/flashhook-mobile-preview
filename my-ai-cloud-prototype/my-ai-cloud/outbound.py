@@ -1,5 +1,8 @@
 """Owner-enrolled pull workers. Slice transfers require an extra, explicit opt-in."""
+import discovery
 import hashlib
+import json
+import enrollment
 import hmac
 import re
 import secrets
@@ -8,7 +11,7 @@ import socket
 import unicodedata
 import time
 
-from common import Problem, text, validate_plan
+from common import Problem, WorkerRefusal, text, validate_plan
 
 VERSION = 'qwen-pull/1'
 
@@ -18,7 +21,16 @@ def agent_status(value):
     if (isinstance(value,dict) and isinstance(value.get('version'),str)
             and re.fullmatch(r'[0-9]{1,3}(?:[.][0-9]{1,3}){2,3}',value['version'])
             and all(type(value.get(k)) is bool for k in ('resume','startup','tray'))):
-        return {k:value[k] for k in ('version','resume','startup','tray')}
+        status = {k:value[k] for k in ('version','resume','startup','tray')}
+        if value.get('platform') == 'linux':
+            reason = value.get('reason')
+            if reason not in ('memory','backend','model','owner','arm64','hardware','ready'):
+                return None
+            mode = 'qwen' if reason == 'ready' else 'telemetry'
+            if value.get('mode') != mode or status['tray']:
+                return None
+            status.update(platform='linux', mode=mode, reason=reason)
+        return status
 
 
 def worker_memory(value):
@@ -35,6 +47,7 @@ class PullClient:
         self.hub = hub
         self.spec = dict(id=node, label=label, transport='outbound', capabilities=['qwen'])
         self.digest = digest
+        self.grants = None
         self.last = None
         self.load = {}
         self.sampled = None
@@ -42,6 +55,9 @@ class PullClient:
         self.ready = False
         self.slicing = False
         self.pending = None
+
+    def permits(self,cap):
+        return self.grants is None or cap in self.grants
 
     def status(self):
         age = None if self.last is None else int(time.monotonic() - self.last)
@@ -53,6 +69,10 @@ class PullClient:
             return 'Working' if self.pending['taken'] else 'Waiting for pickup'
         if age is None or age >= 15:
             return 'Offline'
+        if not self.permits('qwen'):
+            return 'Qwen sharing not approved'
+        if not self.ready and (getattr(self, 'agent', None) or {}).get('mode') == 'telemetry':
+            return 'Telemetry only'
         return 'Ready' if self.ready else 'Ollama or qwen3:4b unavailable'
 
     def call(self, operation, **data):
@@ -64,6 +84,8 @@ class PullClient:
             if operation not in fields or set(data) != fields[operation]:
                 raise Problem(403, 'Outbound workers only support Qwen planning and writing.')
             if status != 'Ready':
+                if self.digest:
+                    raise WorkerRefusal('Worker unavailable before pickup.', 'busy')
                 raise Problem(409, 'Paired worker unavailable. No fallback.')
             job = dict(id=secrets.token_hex(16), operation=operation, data=data, taken=False,
                        done=threading.Event(), result=None)
@@ -78,6 +100,10 @@ class PullClient:
                     if not job['taken'] and time.monotonic() - self.last > 15:
                         break
             with self.hub.lock:
+                if self.digest and not job['taken']:
+                    # Unpublish under the same lock as poll, before deferring.
+                    self.pending=None
+                    raise WorkerRefusal('No claim was issued.', 'busy')
                 if not self.digest or job['result'] is None:
                     self.ready = False
                     raise Problem(502, 'Qwen worker disconnected, timed out or failed. No retry.')
@@ -93,6 +119,7 @@ class Directory:
         self.lock = threading.RLock()
         self.code = None
         self.release = None
+        self.invitation = None
         self.slicing = None
         self.workers = {}
         with cloud.store.connection() as db:
@@ -102,6 +129,9 @@ class Directory:
             db.execute('CREATE TABLE IF NOT EXISTS paired_qwen (id TEXT PRIMARY KEY, label TEXT, digest TEXT)')
             for row in db.execute('SELECT id,label,digest FROM paired_qwen'):
                 self.attach(*row)
+            db.execute('CREATE TABLE IF NOT EXISTS private_agents (id TEXT PRIMARY KEY, label TEXT NOT NULL, digest TEXT NOT NULL, grants TEXT NOT NULL)')
+            for node,label,digest,grants in db.execute('SELECT id,label,digest,grants FROM private_agents'):
+                self.attach(node,label,digest,enrollment.approved(json.loads(grants)))
 
     def display(self, spec):
         original = spec['label']
@@ -136,33 +166,43 @@ class Directory:
         self.cloud.config['nodes'] = [dict(n,label=label) if n['id']==node else n for n in nodes]
         return dict(label=label)
 
-    def attach(self, node, label, digest):
+    def attach(self, node, label, digest, grants=None):
         if node in self.cloud.clients:
             raise ValueError('Duplicate paired worker identifier.')
         client = PullClient(self, node, label, digest)
+        client.grants=None if grants is None else frozenset(grants)
+        if not client.permits('qwen'):client.spec['capabilities']=[]
         self.workers[node] = client
         self.cloud.clients[node] = client
         self.cloud.node_locks[node] = threading.Lock()
         self.cloud.config['nodes'] = self.cloud.config['nodes'] + [self.display(client.spec)]
 
-    def manage(self, data):
+    def manage(self, data, *, verified=False):
         with self.cloud._gate, self.lock:
             action = data.get('action')
             if action == 'rename':
                 return self.rename(data)
+            if (action in ('issue','cancel') and self.invitation is not None and self.code and
+                    self.deadline>time.monotonic() and not verified):
+                raise Problem(409,'Cancel the active device invitation with your PIN first.')
             if action == 'issue':
+                self.invitation=None
                 self.code = secrets.token_hex(6).upper()
                 self.deadline = time.monotonic() + 300
                 self.tries = 6
                 return dict(code=self.code)
             if action == 'cancel':
+                self.invitation=None
                 self.code = None
             elif action == 'revoke':
                 node = data.get('id')
                 if node not in self.workers:
                     raise Problem(404, 'Unknown paired worker.')
                 client = self.workers[node]
+                if client.grants is not None and not verified:
+                    raise Problem(403,'Use the device permissions panel to revoke this agent.')
                 with self.cloud.store.connection() as db:
+                    db.execute('DELETE FROM private_agents WHERE id=?', (node,))
                     db.execute('DELETE FROM paired_qwen WHERE id=?', (node,))
                     db.execute('DELETE FROM device_names WHERE id=?', (node,))
                 self.aliases.pop(node,None)
@@ -177,7 +217,7 @@ class Directory:
             elif action != 'list':
                 raise Problem(400, 'Unknown pairing action.')
             return dict(workers=[dict(id=node, label=self.aliases.get(node,c.spec['label']), status=c.status(), load=c.load if c.status() != 'Offline' else {})
-                                 for node,c in self.workers.items()],
+                                 for node,c in self.workers.items() if c.grants is None],
                         active=bool(self.code and time.monotonic() < self.deadline))
 
     def pair(self, data):
@@ -193,6 +233,11 @@ class Directory:
             name = data.get('name')
             if not isinstance(name,str) or not re.fullmatch('[a-zA-Z0-9_.-]{1,63}', name):
                 raise Problem(400, 'Invalid device name.')
+            grants=None
+            if self.invitation is not None:
+                bound,grants=self.invitation
+                if name.casefold()!=bound:
+                    raise Problem(403,'Pairing code belongs to another device name.')
             if len(self.cloud.config['nodes']) >= 16:
                 raise Problem(409, 'Directory full.')
             if any(name.casefold() in (n['original'].casefold(), n['label'].casefold()) for n in self.cloud.config['nodes']):
@@ -201,15 +246,23 @@ class Directory:
             secret = secrets.token_hex(32)
             digest = hashlib.sha256(secret.encode()).hexdigest()
             with self.cloud.store.connection() as db:
-                db.execute('INSERT INTO paired_qwen VALUES (?,?,?)', (node,name,digest))
-            self.code = None
-            self.attach(node,name,digest)
-            return dict(id=node, token=secret)
+                if grants is None:
+                    db.execute('INSERT INTO paired_qwen VALUES (?,?,?)', (node,name,digest))
+                else:
+                    db.execute('INSERT INTO private_agents VALUES (?,?,?,?)',
+                               (node,name,digest,json.dumps(grants)))
+            self.code=None
+            self.invitation=None
+            self.attach(node,name,digest,grants)
+            result=dict(id=node,token=secret)
+            if grants is not None:result['scopes']=grants
+            return result
 
     def telemetry(self):
         with self.lock:
             now = time.monotonic()
             return {node: dict(status=c.status(),revision=getattr(c,'revision',None),
+                               inventory=discovery.worker_inventory(c, now, self.release),
                                age=int(now-c.sampled) if c.sampled is not None else None,
                                load=c.load if c.sampled is not None and now-c.sampled < 15 else {},
                                vram=c.vram if c.sampled is not None and now-c.sampled < 15 else None,
@@ -227,6 +280,7 @@ class Directory:
                     not hmac.compare_digest(client.digest, hashlib.sha256(auth[7:].encode()).hexdigest())):
                 raise Problem(403, 'Worker pairing rejected.')
             if self.slicing and str(data.get('action','')).startswith('slice-'):
+                if not client.permits('studio'):raise Problem(403,'Studio sharing not approved.')
                 return self.slicing.request(data['id'],client,data)
             job = client.pending
             if data.get('action') in ('poll','telemetry'):
@@ -234,24 +288,36 @@ class Directory:
                 if beat and (not job or not job['taken'] or job['id'] != data.get('task') or job['done'].is_set()):
                     raise Problem(409, 'No matching active request.')
                 client.vram=worker_memory(data.get('vram'))
+                client.power={}
+                if type(data.get('ac')) is bool:client.power['ac']=data['ac']
+                if type(data.get('battery')) is int and 0<=data['battery']<=100:
+                    client.power['battery']=data['battery']
                 client.sampled = time.monotonic()
                 client.last = time.monotonic()
                 client.load = {k:data[k] for k in ('cpu','memory','gpu')
                                if type(data.get(k)) is int and 0 <= data[k] <= 100}
                 if beat: return dict(received=True)
+                client.inventory_at = client.sampled
+                client.inventory = discovery.sanitize(data.get('inventory')) if client.permits('inventory') else None
                 client.agent = agent_status(data.get('agent'))
                 revision=data.get('revision')
                 client.revision=revision if isinstance(revision,str) and re.fullmatch('[a-f0-9]{40}',revision) else None
-                client.ready = data.get('ready') is True
+                client.ready = client.permits('qwen') and data.get('ready') is True
+                if isinstance(data.get('agent'), dict) and data['agent'].get('platform') == 'linux':
+                    client.ready &= (client.agent or {}).get('mode') == 'qwen'
                 if not job and not client.slicing and self.release and client.revision and self.release!=client.revision and data.get('follow') is True:
                     from maintenance import idle
                     if idle(self.cloud.store):
                         client.ready=False
                         return dict(task=None,release=self.release)
-                if self.slicing:
+                if self.slicing and client.permits('studio'):
                     extra=self.slicing.poll(data['id'],client,data.get('studio'),not job)
                     if not job:return dict(task=None,**extra)
-                if job and client.ready and not job['taken']:
+                if job and not job['taken']:
+                    rules=getattr(self.cloud,'sharing',None)
+                    if job['done'].is_set() or not client.ready or (rules and rules.reason(data['id'],'qwen')):
+                        job['done'].set()
+                        return dict(task=None)
                     job['taken'] = True
                     return dict(task={k:job[k] for k in ('id','operation','data')})
                 return dict(task=None)

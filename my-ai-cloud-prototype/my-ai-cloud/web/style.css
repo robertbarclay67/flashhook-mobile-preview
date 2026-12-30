@@ -238,3 +238,5 @@ label.gpuRow {cursor:pointer}
 #sourceChoices [aria-pressed=true]{border-color:var(--green);background:#1f3025;color:var(--green)}
 #sourceChoices [aria-pressed=true] strong::after{content:'  ✓'}
 #batchAutoOptions,#batchQueueAll{margin:14px 0}
+
+.phone-link{display:inline-flex;align-items:center;min-height:44px;color:#96d9ff;font-weight:700}

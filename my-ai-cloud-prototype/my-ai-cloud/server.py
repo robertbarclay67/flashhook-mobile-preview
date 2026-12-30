@@ -1,5 +1,6 @@
 """My AI Cloud local web coordinator. Inherits the bridge's origin/auth boundary."""
 import argparse
+import discovery
 import telemetry
 from references import References
 import getpass
@@ -139,6 +140,15 @@ class CloudHandler(Handler):
                         and self.server.pin_mode and not getattr(cloud,'demo',False)):
                     raise Problem(403,'GPU app controls require a private managed Windows coordinator.')
                 result=self.server.gpu_apps.handle(data,session,owner,self.server.control)
+            elif route == 'enrollment':
+                import enrollment
+                result=enrollment.manage(self.server,data)
+            elif route == 'sharing':
+                if not (self.server.control and self.server.secure_browser and self.server.pin_mode
+                        and not getattr(cloud,'demo',False)):
+                    raise Problem(403,'Managed private HTTPS required.')
+                self.server.control.verify_desktop_pin(data.get('pin'))
+                result=cloud.sharing.save(data.get('node'),data.get('rule'))
             elif route == 'priority':
                 result=cloud.set_priority(data.get('node'),data.get('enabled'))
             elif route == 'recover-image':
@@ -163,6 +173,11 @@ class CloudHandler(Handler):
                 for nid,monitor in cloud.resources.items():
                     devices[nid]['vram']=monitor.current
                 result['devices'] = devices
+                if (self.server.paired and self.server.control and self.server.pin_mode and not result['demo']):
+                    import enrollment
+                    probe=getattr(self.server,'link_status',None)
+                    link=probe() if probe else dict(transport='tailscale',state='unknown')
+                    result['network']=dict(link,members=enrollment.member_summary(self.server.paired))
                 if self.server.slicing:
                     try:result['slicing']=self.server.slicing.snapshot()
                     except Exception:result['slicing']=dict(enabled=False)
@@ -171,6 +186,8 @@ class CloudHandler(Handler):
                     except Exception:
                         result['deviceApps']=dict(enabled=False,reason='GPU app status unavailable.')
                 if self.server.control:result['updates']=self.server.control.info()
+                if not result['demo']:
+                    discovery.include_host(result, getattr(self.server, 'inventory_probes', {}))
             elif route == 'nodes':
                 result = cloud.directory()
             elif route == 'create':
@@ -334,6 +351,10 @@ class CloudHandler(Handler):
 
     def get(self):
         files = {'/': ('index.html', 'text/html; charset=utf-8'),
+                 '/phone.html': ('phone.html', 'text/html; charset=utf-8'),
+                 '/phone.css': ('phone.css', 'text/css; charset=utf-8'),
+                 '/phone.js': ('phone.js', 'text/javascript; charset=utf-8'),
+                 '/phone-tug.svg': ('phone-tug.svg', 'image/svg+xml'),
                  '/print-source.js': ('print-source.js', 'text/javascript; charset=utf-8'),
                  '/print-review.css': ('print-review.css', 'text/css; charset=utf-8'),
                  '/print-batch.js': ('print-batch.js', 'text/javascript; charset=utf-8'),
@@ -343,7 +364,7 @@ class CloudHandler(Handler):
         if self.path in files:
             filename, mime = files[self.path]
             content = (WEB / filename).read_bytes()
-            if self.path == '/' and self.server.pin_mode:
+            if self.path in ('/', '/phone.html') and self.server.pin_mode:
                 content = (content.replace(b'Session passphrase', b'4-digit PIN')
                            .replace(b'Enter the session passphrase from the coordinator launch window.', b'Enter the PIN you set on the AI PC.')
                            .replace(b'minlength="12" maxlength="256"', b'inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4"'))
@@ -406,6 +427,13 @@ def main():
                     from slicing import Handoffs
                     from coordinator_agent import CoordinatorAgent
                     server.coordinator_agent=CoordinatorAgent(args.managed_dir)
+                    import private_link
+                    server.link_status=private_link.snapshot
+                    if server.secure_browser and not getattr(cloud,'demo',False):
+                        server.inventory_probes = {
+                            n['id']: discovery.Cache(lambda nid=n['id']: discovery.host_probe(cloud, nid))
+                            for n in config['nodes'] if n['transport']=='local'
+                        }
                     server.slicing=Handoffs(server)
                     server.slicing.start()
             threading.Thread(target=server.control.watch,args=(server,),daemon=True).start()

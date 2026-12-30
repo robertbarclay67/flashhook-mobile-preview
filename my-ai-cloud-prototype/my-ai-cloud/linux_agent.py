@@ -1,0 +1,345 @@
+"""Owner-approved headless Linux worker. Outbound HTTPS, no shell or listener."""
+import argparse
+from contextlib import contextmanager
+import getpass
+import http.client
+import os
+from pathlib import Path
+import platform
+import re
+import signal
+import stat
+import sys
+import tempfile
+import threading
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from common import LocalTransport, MODEL, Problem, canonical, strict_json
+from laptop import origin_for, post, process
+from worker import Worker
+
+VERSION = '0.5.0'
+PROFILE = 'pairing.json'
+HOME = Path.home() / '.local/state/my-ai-cloud/linux-agent'
+UNIT = 'my-ai-cloud-agent.service'
+DIGEST = r'[a-f0-9]{64}'
+
+
+def private(home):
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = home.lstat()
+    if not stat.S_ISDIR(info.st_mode) or (os.name == 'posix' and
+            (info.st_uid != os.getuid() or info.st_mode & 0o077)):
+        raise ValueError('Unsafe agent state directory')
+
+
+@contextmanager
+def exclusive(home, purpose):
+    import fcntl
+    private(home)
+    fd = os.open(home / (purpose + '.lock'), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def checked(data):
+    if (not isinstance(data, dict) or data.get('origin') != origin_for(data['origin'])
+            or not re.fullmatch('pull-[a-f0-9]{20}', data['id'])
+            or not re.fullmatch(DIGEST, data['token'])
+            or any(type(data[k]) is not bool for k in ('inventory', 'paused'))
+            or (data['digest'] is not None and not re.fullmatch(DIGEST, data['digest']))):
+        raise ValueError('Invalid pairing')
+    return data
+
+
+def load(home):
+    private(home)
+    path = home / PROFILE
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or info.st_nlink != 1
+            or (os.name == 'posix' and (info.st_uid != os.getuid() or info.st_mode & 0o077))):
+        raise ValueError('Unsafe pairing file')
+    with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)), 'rb') as src:
+        return checked(strict_json(src.read(4097)))
+
+
+def save(home, data):
+    raw = canonical(checked(data)).encode()
+    with tempfile.NamedTemporaryFile(dir=home, delete=False) as out:
+        temp = Path(out.name)
+        try:
+            out.write(raw)
+            out.flush()
+            os.fsync(out.fileno())
+        except BaseException:
+            out.close()
+            temp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(temp, home / PROFILE)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def enroll(home, origin, name, code, *, share_inventory=False, post=post):
+    private(home)
+    origin = origin_for(origin)
+    if os.path.lexists(home / PROFILE):
+        raise ValueError('Already paired')
+    if not re.fullmatch('[A-Z0-9_.-]{1,63}', name, re.I | re.ASCII) or not re.fullmatch('[A-F0-9]{12}', code):
+        raise ValueError('Check device name and code')
+    pair = post(origin, 'pair', code=code, name=name)
+    save(home, dict(origin=origin, id=pair['id'], token=pair['token'], paused=True,
+                    digest=None, inventory=share_inventory,scopes=pair.get('scopes',['inventory','qwen'])))
+
+
+def memory():
+    try:
+        m = {k: int(v.split()[0]) // 1024 for k, v in
+             (line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
+             if k in ('MemTotal', 'MemAvailable')}
+        return m['MemTotal'], m['MemAvailable']
+    except (OSError, KeyError, ValueError, IndexError):
+        return 0, 0
+
+
+class Sample:
+    def __init__(self, ram):
+        self.previous = None
+        self.ram = ram
+
+    def __call__(self):
+        total, free = self.ram()
+        load = {}
+        if 0 <= free <= total and total:
+            load['memory'] = round(100 * (total - free) / total)
+        try:
+            with Path('/proc/stat').open() as f:
+                counters = list(map(int, f.readline().split()[1:9]))
+            total, idle = sum(counters), sum(counters[3:5])
+            t, i = self.previous or (total, idle)
+            if total > t and 0 <= idle - i <= total - t:
+                load['cpu'] = round(100 * (1 - (idle - i) / (total - t)))
+            self.previous = total, idle
+        except (OSError, ValueError):
+            pass
+        return load
+
+
+def resident():
+    conn = http.client.HTTPConnection('127.0.0.1', 11434, timeout=2)
+    try:
+        conn.request('GET', '/api/ps')
+        response = conn.getresponse()
+        if response.status != 200 or response.getheader('Content-Type', '').split(';')[0] != 'application/json':
+            raise ValueError('Unexpected local model response')
+        raw = response.read(65537)
+        if len(raw) > 65536:
+            raise ValueError('Oversized local model response')
+        return strict_json(raw)
+    finally:
+        conn.close()
+
+
+def inspect_backend(arch, ram, models):
+    if arch in ('aarch64', 'arm64'):
+        return 'arm64', None
+    if arch not in ('x86_64', 'amd64'):
+        return 'hardware', None
+    total, available = ram()
+    if not (total >= 6144 and 1536 <= available <= total):
+        return 'memory', None
+    try:
+        (entry,) = [m for m in models()['models'] if m['name'] == MODEL]
+        size, vram = entry['size'], entry['size_vram']
+        if type(size) is not int or type(vram) is not int or not (0 < size <= vram):
+            return 'backend', None
+        if re.fullmatch(DIGEST, entry['digest']):
+            return 'ready', entry['digest']
+    except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
+        pass
+    return 'model', None
+
+
+def startup():
+    # This reports registration in the standard user-unit directory only.
+    folder = Path.home() / '.config/systemd/user'
+    try:
+        return (folder / 'default.target.wants' / UNIT).samefile(folder / UNIT)
+    except OSError:
+        return False
+
+
+def change(home, command, *, arch=None, ram=memory, models=resident):
+    data = load(home)
+    if command == 'allow-qwen':
+        reason, digest = inspect_backend(arch or platform.machine().lower(), ram, models)
+        if not digest:
+            raise ValueError(reason)
+        data['digest'] = digest
+    else:
+        key, value = {'deny-qwen': ('digest', None), 'pause': ('paused', True),
+                      'resume': ('paused', False), 'share-inventory': ('inventory', True),
+                      'hide-inventory': ('inventory', False)}[command]
+        data[key] = value
+    save(home, data)
+
+
+class Agent:
+    def __init__(self, home, *, post=post, arch=None, ram=memory, models=resident,
+                 inventory=None, sample=None, transport=None, registered=startup):
+        self.home, self.post = home, post
+        self.arch, self.ram, self.models = arch or platform.machine().lower(), ram, models
+        self.inventory, self.sample, self.registered = inventory, sample or Sample(ram), registered
+        self.transport = transport or LocalTransport()
+        self.worker = Worker(home, load(home)['id'], ['qwen'], transport=self.infer)
+        self.stop = threading.Event()
+        self.failures = 0
+
+    def mode(self, data):
+        if not data['paused'] and 'qwen' not in data.get('scopes',['qwen']):return 'owner'
+        if data['paused'] or self.stop.is_set():
+            return 'paused'
+        if self.arch in ('aarch64', 'arm64'):
+            return 'arm64'
+        if not data['digest']:
+            return 'owner'
+        reason, current = inspect_backend(self.arch, self.ram, self.models)
+        if current and current != data['digest']:
+            return 'model'
+        return reason
+
+    def infer(self, service, path, **kwargs):
+        if service != 'ollama' or path not in ('/api/tags', '/api/chat'):
+            raise ValueError('Unsupported request')
+        if path == '/api/chat':
+            if self.mode(load(self.home)) != 'ready':
+                raise ValueError('Sharing unavailable')
+            # Keep a locally preloaded model warm between plan and write.
+            kwargs['body'] = dict(kwargs['body'], keep_alive='5m')
+        reply = self.transport(service, path, **kwargs)
+        if path == '/api/tags':
+            matches = [m['digest'] for m in reply['models'] if m['name'] == MODEL]
+            if matches != [load(self.home)['digest']]:
+                raise ValueError('Reapprove changed model locally')
+        return reply
+
+    def step(self):
+        data = load(self.home)
+        if data['id'] != self.worker.node_id:
+            raise ValueError('Pairing changed')
+        reason = self.mode(data)
+        if reason == 'paused':
+            return
+        ready = reason == 'ready'
+        agent = dict(version=VERSION, resume=True, startup=self.registered(), tray=False,
+                     platform='linux', mode='qwen' if ready else 'telemetry', reason=reason)
+        from telemetry import power
+        extra = dict(self.sample(),**power())
+        if data['inventory'] and 'inventory' in data.get('scopes',['inventory']):
+            if self.inventory is None:
+                from discovery import Cache
+                self.inventory = Cache().get
+            extra['inventory'] = self.inventory()
+        reply = self.post(data['origin'], 'poll', data, ready=ready, agent=agent, **extra)
+        task = reply.get('task')
+        if not task:
+            return
+        if not ready or not re.fullmatch('[a-f0-9]{32}', task['id']):
+            raise ValueError('Invalid task assignment')
+        finished = threading.Event()
+
+        def heartbeat():
+            while not finished.wait(3):
+                try:
+                    self.post(data['origin'], 'telemetry', data, task=task['id'], **self.sample())
+                except (OSError, ValueError, Problem, http.client.HTTPException):
+                    pass
+
+        result = None
+        try:
+            with self.worker.connect() as db:
+                db.execute('CREATE TABLE IF NOT EXISTS linux_claims (id TEXT PRIMARY KEY)')
+                claimed = db.execute('INSERT OR IGNORE INTO linux_claims VALUES (?)', (task['id'],)).rowcount
+            if claimed and self.mode(load(self.home)) == 'ready':
+                threading.Thread(target=heartbeat, daemon=True).start()
+                result = process(self.worker, task)
+        except Exception:
+            # Do not send exception contents or replay an ambiguous request.
+            pass
+        finally:
+            finished.set()
+        self.post(data['origin'], 'finish', data, task=task['id'], result=result)
+
+    def tick(self):
+        try:
+            self.step()
+            self.failures = 0
+            return 3
+        except (Problem, OSError, ValueError, http.client.HTTPException) as exc:
+            if isinstance(exc, Problem) and exc.status in (401, 403):
+                raise
+            self.failures = min(6, self.failures + 1)
+            if self.failures == 1:
+                print('Agent temporarily unavailable. Retrying privately.', flush=True)
+            return min(60, 3 * 2**(self.failures - 1))
+
+    def run(self):
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, lambda *_: self.stop.set())
+        while not self.stop.is_set():
+            self.stop.wait(self.tick())
+
+
+def main():
+    if sys.platform != 'linux' or os.getuid() == 0 or platform.machine().lower() not in ('x86_64', 'amd64', 'aarch64', 'arm64'):
+        print('Run as a regular user on 64-bit ARM or x86 Linux.')
+        return 64
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    subs = parser.add_subparsers(dest='command', required=True)
+    pair = subs.add_parser('pair')
+    pair.add_argument('--origin', required=True)
+    pair.add_argument('--name', required=True)
+    pair.add_argument('--share-telemetry', action='store_true', required=True)
+    pair.add_argument('--share-inventory', action='store_true')
+    for command in ('check', 'run', 'pause', 'resume', 'allow-qwen', 'deny-qwen', 'share-inventory', 'hide-inventory'):
+        subs.add_parser(command)
+    args = parser.parse_args()
+    try:
+        with exclusive(HOME, 'agent' if args.command == 'run' else 'settings'):
+            if args.command == 'pair':
+                if not sys.stdin.isatty():
+                    raise ValueError('Use an interactive terminal')
+                enroll(HOME, args.origin, args.name, getpass.getpass('Pairing code: ').strip().upper(),
+                       share_inventory=args.share_inventory)
+                print('Paired and paused. Run resume when ready.')
+            elif args.command == 'run':
+                Agent(HOME).run()
+            elif args.command == 'check':
+                data = load(HOME)
+                reason, _ = inspect_backend(platform.machine().lower(), memory, resident)
+                print('Linux agent', VERSION, '| Registered', startup(), '| Mode', Agent(HOME).mode(data),
+                      '| Inventory', data['inventory'], '| Qwen preflight', reason)
+            else:
+                change(HOME, args.command)
+                print('Saved', args.command)
+    except Problem:
+        print('Coordinator rejected the request. Check pairing and private HTTPS.')
+        return 77
+    except BlockingIOError:
+        print('Another instance holds the lock.')
+        return 64
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        print('Check private pairing, file permissions and local model readiness.')
+        return 64
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -57,6 +57,12 @@ class QueuedAgentTest(unittest.TestCase):
         with patch('bambu_slice.detect', return_value=f.caps), \
              patch('studio_color.run', side_effect=f.run_fixture) as studio, \
              patch('subprocess.Popen') as launch:
+            from sharing import DEFAULT
+            f.ui('sharing',node=f.nid,rule=dict(DEFAULT,paused=True),pin='1234')
+            self.assertNotIn('slice',poll())
+            self.assertEqual(f.batch()['variants'],queued)
+            self.assertIn('paused',f.ui('snapshot')['sharing'][f.nid]['holds']['studio'])
+            f.ui('sharing',node=f.nid,rule=DEFAULT,pin='1234')
             task = poll()['slice']
             self.assertEqual((task['mode'], task['id'], task['sha256']),
                              ('ams', plate['id'], plate['inputSha256']))

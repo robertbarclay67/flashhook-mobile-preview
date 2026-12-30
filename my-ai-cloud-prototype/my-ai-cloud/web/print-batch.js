@@ -266,6 +266,18 @@ globalThis.PrintBatch=(()=>{
     }
     root.append(palette);
     const seen=new Map(),actions=el('div'),openers=[],retry=canRetry(v);
+    const blocked=plates.filter(p=>p.stage==='blocked');
+    if (blocked.length || v.stage==='blocked') {
+      const box=el('div',null,'node batchBlocked');
+      box.setAttribute('role','status');
+      box.append(el('strong','Slicing blocked'));
+      for (const p of blocked.length ? blocked : [v]) {
+        const label=p.node ? waitingFor(c,p)[0] : 'Check the saved plate';
+        box.append(el('p',(p.plate?'Plate '+p.plate+' · ':'')+label),
+          el('p',p.message||v.message||'No reason reported. Check the device before retrying.','warning'));
+      }
+      root.append(box);
+    }
     const queued=plates.find(p=>p.stage==='queued');
     if(queued){
       const box=el('div',null,'node batchWaiting'),name=el('strong'),message=el('p');

@@ -18,10 +18,16 @@ test('agent directory and queued AMS status follow the saved destination on a ph
   const ams={stage:'queued',plates:[plate],colors,dimensions:[150,60,80],notes:[],sha256:'file'};
   const batch={id:'files',jobId:'vessel',stage:'prepared',printer:'x1c',sizeMm:150,
     recipe:{method:'bands',colors,cuts:[45,75]},message:'Prepared',variants:{ams}};
+  let saved;
+  const rule={paused:false,prefer:false,minBattery:0,maxRam:100,maxCpu:100,minFreeMiB:0,start:0,end:0};
   const snap={
+    sharing:{host:{rule,holds:{}},pc2:{rule,holds:{studio:'Battery below sharing limit.'}}},
     nodes:[{id:'host',label:'Workshop',transport:'local',capabilities:['shapecast']},
       {id:'pc2',label:worker.label,transport:'outbound',capabilities:['qwen']}],
-    demo:false,reservations:[],devices:{pc2:{age:25,status:'Offline'}},
+    demo:false,reservations:[],devices:{pc2:{age:25,status:'Offline'},host:{inventory:{
+      platform:'windows',arch:'x86_64',cpuThreads:12,ramMiB:32768,
+      gpu:'nvidia',vramMiB:8192,freeVramMiB:5632,
+      tools:{shapecast:{detected:true,shared:true,available:true},resolve:{detected:true}}}}},
     workflows:[{id:'boat',brief:'Sample boat',state:'completed',dispatchId:'known',
       tasks:{asset:{state:'completed',engine:'shapecast',nodeId:'host',jobId:'vessel'},
         writing:{state:'completed',nodeId:'pc2',output:'Sample text'}}}],
@@ -42,6 +48,7 @@ test('agent directory and queued AMS status follow the saved destination on a ph
       return route.fulfill({path:path.join(__dirname,'../web',p==='/'?'index.html':p.slice(1))});
     if(p==='/favicon.ico')return route.fulfill({status:204});
     if(p==='/api/session')return route.fulfill({json:{authorized:true,csrf:'sample'}});
+    if(p==='/api/cloud/sharing'){saved=req.postDataJSON();return route.fulfill({json:{saved:true}});}
     if(p==='/api/cloud/snapshot')return route.fulfill({json:snap});
     if(p==='/api/preview/info/boat')return route.fulfill({json:{attached:true,bytes:1024}});
     if(p==='/api/print/info/boat')return route.fulfill({json:{projects:[]}});
@@ -61,10 +68,27 @@ test('agent directory and queued AMS status follow the saved destination on a ph
   await page.locator('#settingsPanel > summary').click();
   assert.match(await info.innerText(),/Workshop[\s\S]*Startup task registered/);
   assert.match(await info.innerText(),/Study laptop[\s\S]*Offline[\s\S]*Last reported/);
+  const inventory=info.locator('details[data-node=host]');
+  await inventory.locator('summary').click();
+  await poll();
+  assert.match(await inventory.innerText(),/5632 MiB free at scan/);
+  assert.match(await inventory.innerText(),/Shapecast · Available/);
+  assert.match(await inventory.innerText(),/DaVinci Resolve · Detected only/);
   assert.ok(await info.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
   assert.ok(await info.evaluate(e=>e.clientWidth>=window.innerWidth-70));
   assert.ok(await page.evaluate(()=>document.querySelector('#settingsPanel > summary').getBoundingClientRect().right<=
       document.getElementById('lock').getBoundingClientRect().left));
+  await page.locator('#sharePanel > summary').click();
+  await page.selectOption('#shareNode','pc2');
+  assert.match(await page.innerText('#shareHold'),/Battery/);
+  await page.fill('#shr-start','22:00');
+  await page.fill('#shr-end','07:15');
+  await page.fill('#shr-minBattery','40');
+  await page.fill('#sharePin','1234');
+  await page.click('#shareApply');
+  await page.getByText('Rules saved for new tasks.').waitFor();
+  assert.deepEqual(saved,{node:'pc2',pin:'1234',rule:{...rule,minBattery:40,start:1320,end:435}});
+  assert.equal(await page.inputValue('#sharePin'),'');
   pc.startup='unverified';agent.online=true;snap.devices.pc2={age:0,status:'Ready'};
   worker.message='Update the laptop agent.';
   await poll();
@@ -95,6 +119,15 @@ test('agent directory and queued AMS status follow the saved destination on a ph
   assert.equal(await card.locator('.badge').innerText(),'Retry available');
   assert.equal(await waiting.count(),0);
   assert.equal(await card.getByRole('button',{name:'Retry slicing'}).count(),1);
+  plate.node=worker.id; ams.retryable=false; ams.stage=plate.stage='blocked';
+  plate.message='No compatible X1C preset. <img src=invalid>';
+  await poll();
+  const block=card.locator('.batchBlocked');
+  assert.match(await block.innerText(), /Plate 1 · Study laptop[\s\S]*No compatible X1C preset/);
+  assert.equal(await block.locator('img').count(),0);
+  assert.ok(await card.evaluate(e=>e.querySelector('.batchBlocked').getBoundingClientRect().bottom<=
+    e.querySelector('[data-action=download]').getBoundingClientRect().top));
+  assert.equal(await card.getByRole('button',{name:'Retry slicing'}).count(),0);
   await page.evaluate(()=>clearSlices());
   assert.ok(await info.isHidden());
   assert.equal(await info.textContent(),'');

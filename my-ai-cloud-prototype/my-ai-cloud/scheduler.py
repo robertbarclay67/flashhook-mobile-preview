@@ -61,6 +61,8 @@ class Coordinator:
                 if not store.reserve_gpu(w['tasks']['asset']['nodeId'], w['id'], 'reconciling'):
                     self.scheduler_error = 'Conflicting persisted GPU ownership. Resolve the state before dispatch.'
         self.resources={}
+        from sharing import Sharing
+        self.sharing=Sharing(self)
         self.print_active=False
         self.text_running={}
         with store.connection() as db:
@@ -124,8 +126,15 @@ class Coordinator:
     def directory(self):
         rows = self.nodes()
         def ready(cap):
-            return [r['id'] for r in rows if r['available'] and r['capabilities'].get(cap, {}).get('ready')]
-        pairs = [(a,t) for a in ready('shapecast') for t in ready('qwen') if a != t]
+            candidates=[]
+            for r in rows:
+                if not (r['available'] and r['capabilities'].get(cap, {}).get('ready')):continue
+                reason=self.sharing.reason(r['id'],cap)
+                if reason:r.setdefault('holds',{})[cap]=reason
+                else:candidates.append(r['id'])
+            return sorted(candidates,key=lambda node:self.sharing.rank(node,cap))
+        assets,writers=ready('shapecast'),ready('qwen')
+        pairs = [(a,t) for a in assets for t in writers if a != t]
         return dict(nodes=rows, split=dict(assetNode=pairs[0][0], textNode=pairs[0][1]) if pairs else None)
 
     def create(self, brief, constraints, asset_node, text_node, split=False):
@@ -189,6 +198,10 @@ class Coordinator:
                     current.update(plan=plan, state='awaiting_review')
                     for task in current['tasks'].values(): task['state'] = 'awaiting_review'
             self.store.change(wid, finish)
+        except WorkerRefusal as e:
+            if e.code=='busy':
+                self.store.change(wid,lambda current:current.update(planCheck=time.time()+self.retry_delay))
+            else:self._problem(wid,None,'Qwen plan was refused.')
         except Exception:
             self._problem(wid, None, 'Qwen could not produce a valid two-task plan. No generation was submitted.')
 
@@ -608,7 +621,7 @@ class Coordinator:
                 w['review'] = {k: review[k] for k in ('id', 'payload', 'schemaHash', 'expires')} if review['owner'] == owner else {'otherSession': True}
         return {'workflows': rows, 'nodes': [{k:n[k] for k in ('id','label','capabilities','transport','original') if k in n} for n in self.config['nodes']], 'director': self.config['director'],
                 'reservations':reservations,'priority':priority,'prototype': '0.2', 'demo': getattr(self, 'demo', False),
-                'schedulerError': self.scheduler_error,
+                'schedulerError': self.scheduler_error, 'sharing':self.sharing.view(),
                 'diagnostic': 'FIFO admission is integrated. Status has separate capacity. No automatic retry of uncertain generation.'}
 
     def _tick(self):
@@ -630,6 +643,7 @@ class Coordinator:
                 if not pending or pending.get('owner') is None or w['state'] != 'queued_for_capacity' or node in seen: continue
                 seen.add(node)
                 if pending.get('nextCheck', 0) > now or node in self._busy or len(self._busy) >= 8: continue
+                if self.sharing.reason(node,'shapecast'):continue
                 if node in self.priority and self.print_active:continue
                 if self.store.reserve_gpu(node, w['id'], 'validating'):
                     self.store.change(w['id'], lambda current: current.update(state='preparing'))
@@ -638,18 +652,19 @@ class Coordinator:
             for w in sorted(rows, key=lambda w: (w['tasks']['asset'].get('queuedAt', w['created']), w['id'])):
                 task = w['tasks']['asset']
                 if w.get('approved') and task['state'] in ('queued', 'busy') and task.get('nextCheck', 0) <= now:
+                    if self.sharing.reason(task['nodeId'],'shapecast'):continue
                     if task['nodeId'] in self.priority and self.print_active:continue
                     if self.store.owns_gpu(task['nodeId'], w['id']): self._launch(task['nodeId'], self._asset, w['id'])
             held=self.holds(rows,self.store.reservations()) if self.resources else set()
             for w in sorted(rows, key=lambda w: (w['tasks']['writing'].get('queuedAt', w['created']), w['id'])):
                 task = w['tasks']['writing']
                 if w['state'] != 'cancelled' and task['state'] == 'queued' and task.get('nextCheck', 0) <= now:
-                    if task['nodeId'] in held:continue
+                    if task['nodeId'] in held or self.sharing.reason(task['nodeId'],'qwen'):continue
                     self._launch(task['nodeId'], self._write, w['id'])
             for w in sorted(rows, key=lambda w: (w['created'], w['id'])):
-                if w['state'] == 'planning':
+                if w['state'] == 'planning' and w.get('planCheck',0)<=now:
                     planner=w.get('planner',self.config['director'])
-                    if planner in held:continue
+                    if planner in held or self.sharing.reason(planner,'qwen'):continue
                     self._launch(planner, self._plan, w['id'])
             # Polling has its own bounded executor and never shares the engine
             # queue. Rotate by last-poll time so more nodes do not starve one.

@@ -102,6 +102,8 @@ class HostStudio:
                     return
                 spec = self._spec()
                 node = spec.get('id')
+                rules=getattr(cloud,'sharing',None)
+                if rules and rules.reason(node,'studio'):return
                 if not node or cloud.node_locks[node].locked():
                     return
                 if 'shapecast' in spec['capabilities']:

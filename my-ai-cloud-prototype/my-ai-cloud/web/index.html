@@ -17,11 +17,11 @@
   <span class="environment"><span class="dot"></span> <span id="hostName">Coordinator</span></span>
 </header>
 <main>
-  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.3.5 preview</small><p class="muted">Personal Distributed AI · Your devices work together.</p></div></div>
+  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.5.0 preview</small><p class="muted">Personal Distributed AI · Your devices work together.</p><a class="phone-link" href="/phone.html">Open phone view →</a></div></div>
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.3.5 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.5.0 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -30,12 +30,57 @@
       <details id="settingsPanel" class="settings card">
         <summary>⚙ Settings &amp; connections</summary>
         <div class="settings-body">
+          <details class="advanced" id="sharePanel" hidden>
+            <summary>Device sharing rules</summary>
+            <p>Applies to new work. Running tasks finish on their current device. Times use the coordinator clock. Equal times mean all day.</p>
+            <label>Device<select id="shareNode"></select></label>
+            <p id="shareHold" role="status"></p>
+            <label class="check"><input type="checkbox" id="shr-paused"> Pause new work</label>
+            <label class="check"><input type="checkbox" id="shr-prefer"> Prefer for suggested split</label>
+            <label>Start<input type="time" id="shr-start"></label>
+            <label>End<input type="time" id="shr-end"></label>
+            <label>Minimum charge on battery (%)<input type="number" min="0" max="100" id="shr-minBattery"></label>
+            <label>Maximum CPU (%)<input type="number" min="1" max="100" id="shr-maxCpu"></label>
+            <label>Maximum RAM (%)<input type="number" min="1" max="100" id="shr-maxRam"></label>
+            <label id="shareMem">Minimum free VRAM for Shapecast (MiB)<input type="number" min="0" max="262144" id="shr-minFreeMiB"></label>
+            <p class="muted">0 disables the extra charge or VRAM minimum. 100 disables a load limit. Shapecast still checks actual memory before it runs. Missing readings hold work when a limit is enabled.</p>
+            <label>Workspace PIN<input id="sharePin" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+            <button type="button" id="shareApply">Save sharing rules</button>
+            <p id="shareAnswer" role="status"></p>
+          </details>
           <section id="priorityPanel" hidden>
             <h3 id="priorityTitle">Shapecast priority</h3>
             <label class="check"><input id="priorityEnabled" type="checkbox"><span>Reserve this host’s AI capacity on demand</span></label>
             <p class="muted">Let current work finish. Hold new local Qwen tasks while Shapecast waits or runs. Paired devices keep working. New print builds must wait. Use VRAM by app under Live activity to approve individual app closures.</p>
             <p id="priorityResult" role="status"></p>
           </section>
+          <details class="advanced" id="invitePanel" hidden>
+            <summary>Private connection &amp; device invitations</summary>
+            <p id="inviteLink" class="muted" role="status"></p>
+            <h3>Invite a device</h3>
+            <p class="muted">Use this private coordinator address on the new device.</p>
+            <p id="inviteAddress"></p>
+            <label for="inviteName">Agent name</label>
+            <input id="inviteName" maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false"
+                   placeholder="PI" aria-describedby="inviteNameHint">
+            <p class="muted" id="inviteNameHint">Match the name entered on the agent. Use letters A–Z, numbers, dots, dashes or underscores.</p>
+            <p>Each device can report basic activity. Choose any extra permissions.</p>
+            <label class="check"><input type="checkbox" id="invite-qwen"><span>Qwen planning and writing</span></label>
+            <label class="check"><input type="checkbox" id="invite-studio"><span>Bambu Studio slicing</span></label>
+            <label class="check"><input type="checkbox" id="invite-inventory"><span>Hardware and software inventory</span></label>
+            <p class="muted">Permissions still require sharing on the device. Printing stays manual.</p>
+            <div id="inviteReview" class="node" aria-live="polite"></div>
+            <label for="invitePin">4-digit workspace PIN for each action</label>
+            <input type="password" autocomplete="off" id="invitePin" inputmode="numeric" maxlength="4">
+            <div class="actions">
+              <button type="button" id="inviteIssue">Create one-time code</button>
+              <button type="button" id="inviteCancel" class="secondary">Cancel pending invitation</button>
+            </div>
+            <p><strong id="inviteCode"></strong></p>
+            <p id="inviteResult" role="status"></p>
+            <h3>Paired devices</h3>
+            <div class="nodes" id="inviteMembers"></div>
+          </details>
           <details class="advanced" id="maintPanel">
             <summary>Updates &amp; remote maintenance</summary>
             <p id="updatePolicy" class="muted"></p>

@@ -1,0 +1,15 @@
+[Unit]
+Description=My AI Cloud Linux agent
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I -B "%h/.local/share/my-ai-cloud/my-ai-cloud/linux_agent.py" run
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartPreventExitStatus=64 77
+RestartSec=15s
+TimeoutStopSec=230s
+
+[Install]
+WantedBy=default.target

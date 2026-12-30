@@ -8,7 +8,7 @@ async function api(route, data = {}) {
     headers: { 'Content-Type': 'application/json', 'X-FlashHook-CSRF': csrf }, body: JSON.stringify(data) });
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 401) { clearSlices(); clearGpuApps(); if(snapshot?.updates && route==='/api/cloud/snapshot'){location.reload();throw Error('Reloading after session ended.');} clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { resetInvitation(); clearSlices(); clearGpuApps(); if(snapshot?.updates && route==='/api/cloud/snapshot'){location.reload();throw Error('Reloading after session ended.');} clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
     throw new Error(result.error || 'Coordinator request failed.');
   }
   return result;
@@ -597,6 +597,7 @@ function renderActivity(s) {
       const recent=s.deviceApps.items?.[0];
       if (recent) add(card,'small',recent.name+' · '+statusText(recent.status)+' · View app activity','muted');
     }
+    for (const hold of new Set(Object.values(s.sharing?.[n.id]?.holds||{})))add(card,'p',hold,'warning');
     const active=rows.filter(r=>r.id===n.id && r.live);
     const busySlicing=s.slicing?.enabled && Object.values(s.slicing.jobs||{}).some(j=>j.node===n.id && j.stage==='slicing');
     if (!active.length && !busySlicing) add(card,'small','No active project tasks','muted');
@@ -622,10 +623,47 @@ function renderActivity(s) {
 function renderAgents(s) {
   const list=$('agentList'), info=s.slicing;
   if(!list)return;
+  const expanded=new Set(Array.from(list.querySelectorAll?.('details[open]')||[],el=>el.dataset.node));
   list.replaceChildren();
   list.hidden=true;
   if(!info?.enabled || s.demo || location.protocol!=='https:')return;
-  function card(label,online,role,lines){
+  function addInventory(tile,id){
+    const d=s.devices?.[id]?.inventory;
+    if(!d?.tools)return;
+    const details=document.createElement('details'), summary=document.createElement('summary');
+    details.dataset.node=id;
+    details.open=expanded.has(id);
+    summary.textContent='Hardware & tools';
+    details.append(summary);
+    function line(text){
+      const p=document.createElement('p'); p.textContent=text; details.append(p);
+    }
+    const cpu=[d.platform==='windows'?'Windows':d.platform==='linux'?'Linux':'Other', d.arch];
+    if(d.cpuThreads)cpu.push(d.cpuThreads+' threads');
+    if(d.ramMiB)cpu.push((d.ramMiB/1024).toFixed(1)+' GiB RAM');
+    line(cpu.join(' · '));
+    if(d.gpu && d.gpu!=='unknown'){
+      const gpu=[d.gpu.toUpperCase()+' GPU'];
+      if(d.vramMiB)gpu.push(d.vramMiB+' MiB VRAM');
+      if(d.freeVramMiB!=null)gpu.push(d.freeVramMiB+' MiB free at scan');
+      line(gpu.join(' · '));
+    }
+    const labels={qwen:'Qwen 3 · 4B',shapecast:'Shapecast',bambu:'Bambu Studio',
+                  ollama:'Ollama',orca:'OrcaSlicer',resolve:'DaVinci Resolve'};
+    let count=0;
+    for(const [key,label] of Object.entries(labels)){
+      const t=d.tools[key];
+      if(!t?.detected)continue;
+      const status=t.available?'Available':t.shared?'Shared · unavailable':
+        t.compatible?'Compatible · not shared':'Detected only';
+      line(label+' · '+status);
+      count++;
+    }
+    if(!count)line('No supported tools detected');
+    line('Inventory refreshes about once a minute. Sharing and job approval are separate.');
+    tile.append(details);
+  }
+  function card(label,online,role,lines,id){
     const tile=document.createElement('div'), head=document.createElement('div');
     tile.className='node'; head.className='agentHeading';
     const name=document.createElement('strong'), badge=document.createElement('span');
@@ -638,6 +676,7 @@ function renderAgents(s) {
       if(line!==role)p.className='muted';
       tile.append(p);
     }
+    if(online)addInventory(tile,id);
     list.append(tile);list.hidden=false;
   }
   const host=s.nodes.find(n=>n.transport==='local'), coordinator=info.coordinatorAgent;
@@ -645,7 +684,7 @@ function renderAgents(s) {
     const startup=coordinator.startup==='registered'?'Startup task registered':
       coordinator.startup==='disabled'?'Startup disabled':'Startup unverified';
     card(host.label,true,'Coordinator · v'+coordinator.version,
-      [coordinator.managed?'Managed · '+startup:startup]);
+      [coordinator.managed?'Managed · '+startup:startup],host.id);
   }
   for(const worker of info.workers||[]){
     const node=s.nodes.find(n=>n.id===worker.id && n.transport==='outbound');
@@ -653,6 +692,15 @@ function renderAgents(s) {
     const agent=worker.agent, age=s.devices?.[node.id]?.age;
     const online=agent ? agent.online===true && !(age>=15) : age!=null && age<15;
     const lines=[];
+    if(agent?.platform==='linux'){
+      const reasons={arm64:'ARM64 · telemetry only',hardware:'Unsupported hardware',
+        owner:'Qwen sharing off',memory:'Low available memory',model:'Check the approved local model',
+        backend:'GPU acceleration unverified',ready:'Qwen sharing enabled'};
+      lines.push((online?'':'Last reported · ')+(agent.startup?'User service registered':'Manual start'));
+      lines.push(online?reasons[agent.reason]||'Telemetry only':'Check the Linux service or resume sharing.');
+      card(node.label,online,'Linux agent · v'+agent.version,lines,node.id);
+      continue;
+    }
     if(agent){
       lines.push((online?'':'Last reported · ')+
         (agent.startup?'Starts at sign-in':'Manual start')+' · '+
@@ -661,7 +709,7 @@ function renderAgents(s) {
     }else lines.push('Startup settings unavailable. Check the laptop agent version.');
     if(online)lines.push(worker.ready?'Bambu Studio ready':worker.message||'Slicing unavailable');
     else lines.push('Check the laptop and its private connection. Resume sharing if paused.');
-    card(node.label,online,agent?'My AI Cloud Agent · v'+agent.version:'Paired laptop',lines);
+    card(node.label,online,agent?'My AI Cloud Agent · v'+agent.version:'Paired laptop',lines,node.id);
   }
 }
 
@@ -673,7 +721,8 @@ async function refresh() {
     const next = await api('/api/cloud/snapshot');
     if ($('workspace').hidden) return;
     snapshot=next; received=true; sliceNotices(snapshot); globalThis.PrintBatch?.notify(snapshot); showPriority(snapshot); updateGpuApps(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
-    renderAgents(snapshot);
+    renderAgents(snapshot); renderSharing(snapshot);
+    renderInvitations(snapshot);
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');
@@ -698,7 +747,7 @@ async function refresh() {
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
   } catch (error) {
-    clearSlices(); clearGpuApps();
+    clearInvitation(); clearSlices(); clearGpuApps();
     if ($('activityStamp')) $('activityStamp').textContent=received ? 'Connected · display error' : 'Disconnected · readings paused';
     throw error;
   } finally { polling = false; }
@@ -724,7 +773,7 @@ async function modelRequest(action, id, file = null) {
     body: file || '{}'
   });
   if (!response.ok) {
-    if (response.status === 401) { clearSlices(); clearGpuApps(); clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { resetInvitation(); clearSlices(); clearGpuApps(); clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
     const result = await response.json(); throw new Error(result.error || 'Model request failed.');
   }
   return action === 'view' ? response.arrayBuffer() : response.json();
@@ -852,7 +901,7 @@ async function printRequest(action,id,data={},file=null,mode=null){
   if(file)headers['X-FlashHook-Print-Mode']=mode;
   const response=await fetch('/api/print/'+action+'/'+id,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,body:file||JSON.stringify(data)});
   if(!response.ok){
-    if(response.status===401){clearSlices();clearGpuApps();clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
+    if(response.status===401){resetInvitation();clearSlices();clearGpuApps();clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
     const result=await response.json();throw new Error(result.error||'Print preparation failed.');
   }
   return ['generate','download','preview','native-image','coupon','assembly-preview','assembly-download'].includes(action)?response.arrayBuffer():response.json();
@@ -1089,7 +1138,7 @@ $('newProject').addEventListener('click', () => {
   if (!snapshot) return;
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
 });
-$('lock').addEventListener('click', () => attempt(async () => { importSequence++; clearSlices(); clearGpuApps(); clearModel(); await api('/api/lock'); location.reload(); }));
+$('lock').addEventListener('click', () => attempt(async () => { resetInvitation(); importSequence++; clearSlices(); clearGpuApps(); clearModel(); await api('/api/lock'); location.reload(); }));
 function loadName(){
   const n=snapshot?.nodes.find(n=>n.id===$('nameDevice').value);
   $('friendly').value=n && n.label!==n.original ? n.label : '';
@@ -1141,7 +1190,10 @@ $('issueCode').addEventListener('click',()=>attempt(async()=>{
   clearTimeout(pairingTimer); pairingTimer=setTimeout(hideCode,300000);
 }));
 $('cancelCode').addEventListener('click',()=>attempt(async()=>{await pairApi('cancel'); hideCode();}));
-$('settingsPanel').addEventListener('toggle',()=>attempt(showWorkers));
+$('settingsPanel').addEventListener('toggle',()=>{
+  if(!$('settingsPanel').open)clearInvitation();
+  else attempt(showWorkers);
+});
 setInterval(()=>{if (!document.hidden) attempt(showWorkers);},5000);
 $('findPair').addEventListener('click', () => attempt(async () => {
   $('findPair').disabled = true;
@@ -1618,3 +1670,178 @@ $('sliceArm').addEventListener('click',()=>decideSlice('arm'));
 $('sliceCancel').addEventListener('click',()=>decideSlice('cancel'));
 $('sliceApprove').addEventListener('click',()=>decideSlice('approve'));
 $('sliceReject').addEventListener('click',()=>decideSlice('reject'));
+
+function renderSharing(s,reset=false) {
+  const panel=$('sharePanel'),choose=$('shareNode');
+  if(!panel)return;
+  panel.hidden=!s?.sharing || s.demo || !s.nodes?.length;
+  if(panel.hidden)return;
+  const key=JSON.stringify(s.nodes.map(n=>[n.id,n.label]));
+  if(key!==choose.dataset.nodes){
+    const previous=choose.value;
+    choose.dataset.nodes=key;
+    choose.replaceChildren(...s.nodes.map(n=>new Option(n.label,n.id)));
+    if(s.nodes.some(n=>n.id===previous))choose.value=previous;
+    reset=true;
+  }
+  const n=s.nodes.find(n=>n.id===choose.value),state=s.sharing[n.id];
+  if(!state)return;
+  $('shareHold').textContent=[...new Set(Object.values(state.holds))].join(' ')||'No sharing hold';
+  if(!reset)return;
+  $('sharePin').value=''; $('shareAnswer').textContent='';
+  $('shareMem').hidden=!n.capabilities.includes('shapecast');
+  for(const [k,v] of Object.entries(state.rule)){
+    const input=$('shr-'+k); if(!input)continue;
+    if(input.type==='checkbox')input.checked=v;
+    else if(input.type==='time')input.value=[Math.floor(v/60),v%60].map(x=>String(x).padStart(2,'0')).join(':');
+    else input.value=v;
+  }
+}
+$('shareNode')?.addEventListener('change',()=>renderSharing(snapshot,true));
+$('shareApply')?.addEventListener('click',async()=>{
+  const node=$('shareNode').value,rule={},out=$('shareAnswer'),pin=$('sharePin').value;
+  $('sharePin').value='';$('shareApply').disabled=true;
+  try{
+    for(const k of Object.keys(snapshot.sharing[node].rule)){
+      const i=$('shr-'+k);
+      if(i.type==='checkbox')rule[k]=i.checked;
+      else{
+        if(!i.value || !i.checkValidity())throw Error('Check the sharing limits.');
+        rule[k]=i.type==='time'?i.valueAsNumber/60000:i.valueAsNumber;
+      }
+    }
+    await api('/api/cloud/sharing',{node,rule,pin});await refresh();
+    if(node===$('shareNode').value)out.textContent='Rules saved for new tasks.';
+  }catch(e){if(node===$('shareNode').value)out.textContent=e.message;}
+  finally{$('shareApply').disabled=false;}
+});
+// Coordinator-bound invitations. Keep the one-time code in the visible panel only.
+const inviteScopeLabels={qwen:'Qwen planning and writing',studio:'Bambu Studio slicing',inventory:'Hardware and software inventory'};
+const inviteChecks=Object.keys(inviteScopeLabels);
+const inviteView={generation:0,timer:null,pending:false,members:'',expires:0};
+
+function inviteSummary(scopes){
+  const labels=inviteChecks.filter(k=>scopes?.includes(k)).map(k=>inviteScopeLabels[k]);
+  return labels.length ? ['Basic activity',...labels].join(' · ') : 'Basic activity only';
+}
+function invitation(){
+  const name=$('inviteName').value;
+  const scopes=inviteChecks.filter(k=>$('invite-'+k).checked);
+  return {name,scopes,valid:/^[a-zA-Z0-9._-]{1,63}$/.test(name)};
+}
+function syncInvitation(){
+  const {name,scopes,valid}=invitation();
+  const freeze=inviteView.pending || inviteView.expires>0;
+  $('inviteName').disabled=freeze;
+  for(const k of inviteChecks)$('invite-'+k).disabled=freeze;
+  $('inviteReview').textContent=valid ? name+' · '+inviteSummary(scopes) :
+    (name?'Check the agent name. Use only the characters listed above.':'Enter an agent name to review access.');
+  $('inviteIssue').disabled=freeze||!valid;
+  $('inviteCancel').disabled=inviteView.pending;
+  $('invitePin').disabled=inviteView.pending;
+  for(const b of $('inviteMembers').querySelectorAll?.('button')||[])b.disabled=inviteView.pending;
+}
+function clearInvitation(message=''){
+  inviteView.generation++;
+  if(inviteView.timer!==null)clearTimeout(inviteView.timer);
+  inviteView.timer=null;
+  inviteView.expires=0;
+  $('invitePin').value='';
+  $('inviteCode').textContent='';
+  $('inviteResult').textContent=message;
+  syncInvitation();
+}
+function resetInvitation(){
+  $('inviteName').value='';
+  for(const k of inviteChecks)$('invite-'+k).checked=false;
+  $('inviteMembers').replaceChildren();
+  inviteView.members='';
+  clearInvitation();
+}
+function renderInvitations(s){
+  const panel=$('invitePanel'), net=s.network;
+  const enabled=location.protocol==='https:' && !s.demo && net?.transport==='tailscale' && Array.isArray(net.members);
+  if(!enabled){
+    if(!panel.hidden)resetInvitation();
+    panel.hidden=true;
+    return;
+  }
+  panel.hidden=false;
+  $('inviteAddress').textContent=location.origin;
+  const statuses={connected:'Coordinator connected to Tailscale. Check each agent separately.',
+    offline:'Coordinator reports Tailscale offline. Check its private connection.',
+    checking:'Checking Tailscale on the coordinator…'};
+  $('inviteLink').textContent=statuses[net.state]||'Tailscale status unavailable on the coordinator.';
+  if(inviteView.expires && Date.now()>=inviteView.expires)clearInvitation('Code expired. Request a new code.');
+  if(inviteView.expires && net.members.some(m=>m.label?.toLowerCase()===$('inviteName').value.toLowerCase()))
+    clearInvitation('Device paired. Check its activity below.');
+  const key=JSON.stringify(net.members);
+  if(key!==inviteView.members){
+    inviteView.members=key;
+    const list=$('inviteMembers');
+    list.replaceChildren();
+    if(!net.members.length)list.textContent='No paired devices yet.';
+    for(const m of net.members){
+      const row=document.createElement('div'), title=document.createElement('strong');
+      row.className='node';
+      title.textContent=m.label;
+      const permissions=document.createElement('p');
+      permissions.textContent=m.legacy?'Legacy pairing · Check permissions on the device.':inviteSummary(m.scopes);
+      const revoke=document.createElement('button');
+      revoke.type='button'; revoke.className='secondary'; revoke.textContent='Revoke access';
+      revoke.setAttribute('aria-label','Revoke access for '+m.label);
+      revoke.addEventListener('click',()=>sendInvitation('revoke',m));
+      row.append(title,permissions,revoke); list.append(row);
+    }
+  }
+  syncInvitation();
+}
+async function sendInvitation(action,member){
+  if(inviteView.pending || $('invitePanel').hidden || !$('invitePanel').open ||
+     !$('settingsPanel').open || $('workspace').hidden || document.hidden)return;
+  const {name,scopes,valid}=invitation(),pin=$('invitePin').value;
+  $('invitePin').value='';
+  if(action==='invite' && (!valid || inviteView.expires))return;
+  if(!/^[0-9]{4}$/.test(pin)){
+    $('inviteResult').textContent='Enter your four-digit workspace PIN for this action.';
+    $('invitePin').focus();return;
+  }
+  if(action==='revoke' && !confirm('Revoke access for '+member.label+'? Active work may be interrupted.'))return;
+  const body={action,pin};
+  if(action==='invite')Object.assign(body,{name,scopes});
+  if(action==='revoke')body.id=member.id;
+  inviteView.pending=true;
+  clearInvitation('Contacting coordinator…');
+  const generation=inviteView.generation, started=Date.now();
+  try{
+    const result=await api('/api/cloud/enrollment',body);
+    if(generation!==inviteView.generation || $('workspace').hidden || document.hidden ||
+       !$('invitePanel').open || !$('settingsPanel').open)return;
+    if(action==='invite'){
+      if(typeof result.code!=='string'||!/^[A-F0-9]{12}$/.test(result.code)||
+         !Number.isInteger(result.expiresIn)||result.expiresIn<1||result.expiresIn>300)throw Error();
+      const expires=started+result.expiresIn*1000;
+      if(expires<=Date.now()){clearInvitation('Code expired. Request a new code.');return;}
+      inviteView.expires=expires;
+      $('inviteCode').textContent=result.code;
+      $('inviteResult').textContent='Enter this code on '+name+' by '+new Date(expires).toLocaleTimeString()+'. Keep it private.';
+      inviteView.timer=setTimeout(()=>clearInvitation('Code expired. Request a new code.'),expires-Date.now());
+    }else{
+      if(result.ok!==true)throw Error();
+      $('inviteResult').textContent=action==='cancel'?'Pending invitation cancelled.':'Device access revoked.';
+      if(action==='revoke')await attempt(refresh);
+    }
+  }catch{
+    if(generation===inviteView.generation)
+      clearInvitation('Action unconfirmed. Check the PIN and connection, then refresh device status.');
+  }finally{
+    inviteView.pending=false;syncInvitation();
+  }
+}
+for(const id of ['inviteName',...inviteChecks.map(k=>'invite-'+k)])
+  $(id).addEventListener('input',()=>clearInvitation());
+$('inviteIssue').addEventListener('click',()=>sendInvitation('invite'));
+$('inviteCancel').addEventListener('click',()=>sendInvitation('cancel'));
+$('invitePanel').addEventListener('toggle',()=>{if(!$('invitePanel').open)clearInvitation();});
+document.addEventListener?.('visibilitychange',()=>{if(document.hidden)clearInvitation();});
+globalThis.addEventListener?.('pagehide',()=>clearInvitation());
