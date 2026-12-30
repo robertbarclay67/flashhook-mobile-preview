@@ -52,7 +52,7 @@ globalThis.PrintBatch=(()=>{
   }
   async function submit(c,out,button,pin,data){
     if(!current(c)||!button.isConnected||button.closest('[hidden]')||button.disabled||c.busy)return;
-    if((data.action==='batch-send'||data.autoSend)&&!data.node){
+    if((data.action==='batch-send'||data.action==='batch-retry'||data.autoSend)&&!data.node){
       msg(out,'Choose a slicing device.',true);D('batchNode').focus();return;
     }
     if(!normal(pin)){msg(out,'Enter your four-digit workspace PIN.',true);pin.focus();return;}
@@ -200,13 +200,17 @@ globalThis.PrintBatch=(()=>{
     active.syncSend?.();
     if(preview)active.preview?.();
   }
+  function canRetry(v){
+    return v.retryable===true&&v.stage==='cancelled'&&v.plates?.length>0&&
+      v.plates.every(p=>p.stage==='cancelled'&&typeof p.id==='string'&&p.id.length>0);
+  }
   function tabFor(c,mode,v){
     const tab=el('button',null,'secondary'),plates=v.plates||[];
     tab.type='button';tab.dataset.mode=mode;
     tab.id='batchTab-'+mode;
     tab.setAttribute('role','tab');tab.setAttribute('aria-controls','batchVariant-'+mode);
     const status=(!v.sha256?'Blocked':v.stage==='ready'?plates.length+(plates.length===1?' plate':' plates'):
-      v.stage==='queued'?'Queued':sliceStates[v.stage]||'Check status');
+      canRetry(v)?'Retry available':v.stage==='queued'?'Queued':sliceStates[v.stage]||'Check status');
     tab.append(el('b',shortNames[mode]),el('span',status));
     if(plates.length&&plates.every(p=>p.stats))tab.append(el('small',totals(plates)));
     tab.addEventListener('click',()=>setMode(c,mode,true));
@@ -243,6 +247,9 @@ globalThis.PrintBatch=(()=>{
       tag.append(swatch,document.createTextNode(color));palette.append(tag);
     }
     root.append(palette);
+    const seen=new Map(),actions=el('div'),openers=[],retry=canRetry(v);
+    // The phone opens a tall 3D scene on tab change. Keep the retry controls above it.
+    if(retry)root.append(actions,out);
     const tools=el('div',null,'batchButtons'),scene=el('div',null,'batchScene');
     root.append(tools,scene);
     if(v.modelSha)modelControl(c,item,mode,tools,scene,out);
@@ -251,11 +258,10 @@ globalThis.PrintBatch=(()=>{
     const info=el('details');info.append(el('summary','Preparation notes'));
     for(const note of v.notes||[])info.append(el('p',note,'muted'));
     root.append(info);
-    if(plates[0]?.node)root.append(el('p','Slicing device · '+plates[0].label,'muted'));
-    const seen=new Map(),actions=el('div'),openers=[];
+    if(!retry&&plates[0]?.node)root.append(el('p','Slicing device · '+plates[0].label,'muted'));
     let syncApproval=()=>{};
     for(const plate of plates){
-      if(plate.stage==='ready')continue;
+      if(retry||plate.stage==='ready')continue;
       const block=el('div',null,'batchPlate'),s=plate.stats;
       block.append(el('strong','Plate '+plate.plate+' · '+plate.colors.join(' / ')));
       if(s)block.append(el('p',s.time+' · '+s.filament+' · '+s.layers+' layers','muted'));
@@ -284,20 +290,23 @@ globalThis.PrintBatch=(()=>{
       block.append(switches,display);
       if(approved)openers.push([block,plate]);
     }
-    root.append(actions);
-    if(v.stage==='ready'){
+    if(!retry)root.append(actions,out);
+    if(v.stage==='ready'||retry){
       item.destination=el('div',null,'batchDestination');actions.append(item.destination);
       const pin=pinBox(actions);
-      const send=btn(actions,'Slice '+shortNames[mode]+' in Bambu Studio','send',()=>{
+      const title=retry?'Retry slicing':'Slice '+shortNames[mode]+' in Bambu Studio';
+      const send=btn(actions,title,retry?'retry':'send',()=>{
         if(!live())return;
         if(!D('batchNode').value){msg(out,'Choose a slicing device above.',true);return;}
-        submit(c,out,send,pin,{action:'batch-send',mode,node:D('batchNode').value});
+        const request=retry?{action:'batch-retry',plateIds:plates.map(p=>p.id)}:{action:'batch-send'};
+        submit(c,out,send,pin,{...request,mode,node:D('batchNode').value});
       },true);
       item.syncSend=()=>{
         send.disabled=c.busy||!live()||!normal(pin)||!D('batchNode').value||!c.workers.length;
       };
       pin.addEventListener('input',item.syncSend);
-      actions.append(el('p','This sends one version for slicing. Printing stays manual.','muted'));
+      actions.append(el('p',retry?'Only this saved version goes to Bambu Studio. Printing stays manual.':
+        'This sends one version for slicing. Printing stays manual.','muted'));
     }else if(review){
       const label=el('label',null,'check'),check=el('input');check.type='checkbox';
       const line=mode==='ams'?'All colors are available together on one printer’s AMS.':mode==='no-ams'?'I have the listed filament for each separate plate.':'I have the single filament for this model.';
@@ -322,7 +331,6 @@ globalThis.PrintBatch=(()=>{
         if(plate.openStatus)block.append(el('p',plate.openStatus,'muted'));
       }
     }
-    root.append(out);
     return item;
   }
   function sync(c){

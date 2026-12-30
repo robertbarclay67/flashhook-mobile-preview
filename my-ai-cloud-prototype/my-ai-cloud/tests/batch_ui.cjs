@@ -73,13 +73,12 @@ function transition(v,stage) {
   }
 }
 
-test('phone prepares three files, downloads independently and approves only the reviewed variant',
-  {skip,timeout:45000},async t=>{
+async function mobile(t,snap) {
     const browser = await chromium.launch({executablePath,headless:true});
     t.after(()=>browser.close());
     const page = await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true,acceptDownloads:true});
     page.setDefaultTimeout(4200);
-    const snap = fixture(), calls = [], errors = [];
+    const calls = [], errors = [];
     const origin = 'https://flashhook.test';
     const png = await page.evaluate(()=>{
       const c=document.createElement('canvas');
@@ -118,6 +117,10 @@ test('phone prepares three files, downloads independently and approves only the 
           case 'batch-send':
             transition(v,'review');
             return route.fulfill({json:{stage:'queued'}});
+          case 'batch-retry':
+            transition(v,'queued');
+            v.retryable=false;
+            return route.fulfill({json:{stage:'queued'}});
           case 'batch-preview':
             return route.fulfill({json:{png,samples:[{layer:175,png}],sha256:hash(data.mode==='ams'?'stale':data.plate)}});
           case 'batch-approve':
@@ -130,6 +133,58 @@ test('phone prepares three files, downloads independently and approves only the 
       return route.fulfill({status:400,json:{error:'Unexpected request'}});
     });
     await page.goto(origin);
+    return {page,calls,errors};
+}
+
+test('phone retries only the cancelled AMS version on the chosen laptop, without preparing files or printing',
+  {skip,timeout:45000},async t=>{
+    const snap=fixture();
+    const batch=snap.slicing.batches.boat=prepare({
+      printer:'x1c',sizeMm:150,color:'#B73129',
+      recipe:{method:'bands',cuts:[45,75],colors:['#B73129','#F4F1DC','#272933']}
+    });
+    for(const v of Object.values(batch.variants))transition(v,'cancelled');
+    batch.variants.ams.retryable=true;
+    batch.variants['no-ams'].retryable=false;
+    const {page,calls,errors}=await mobile(t,snap);
+    const $=s=>page.locator(s), ams=$('#batchVariant-ams');
+    const retry=ams.getByRole('button',{name:'Retry slicing',exact:true});
+    const pin=ams.locator('input[type=password]:not(#batchHostPin)');
+    await $('#batchTab-ams').click();
+    await ams.locator('.batchScene canvas').waitFor({state:'visible'});
+    // Neither a cancelled stage alone nor a denied retry gets this control.
+    assert.equal(await $('#batchCards [data-action=retry]').count(),1);
+    assert.ok(await retry.isDisabled());
+    assert.ok(await ams.evaluate(root=>root.querySelector('[data-action=retry]').getBoundingClientRect().bottom
+      <=root.querySelector('.batchScene').getBoundingClientRect().top));
+    assert.ok(await $('#batchPanel').evaluate(p=>p.scrollWidth<=p.clientWidth+1));
+    await pin.fill('1234');
+    await $('#batchNode').selectOption('laptop');
+    assert.equal(await pin.inputValue(),'');
+    await pin.fill('12X4');
+    assert.ok(await retry.isDisabled());
+    await pin.fill('0123');
+    await $('#batchTab-no-ams').click();
+    assert.equal(await pin.inputValue(),'');
+    await $('#batchTab-ams').click();
+    assert.ok(await retry.isDisabled());
+    await pin.fill('0123');
+    assert.ok(await retry.isEnabled());
+    await retry.evaluate(btn=>{btn.click();btn.click();});
+    await ams.getByText('Queued',{exact:true}).first().waitFor();
+    assert.equal(await ams.locator('[data-action=retry]').count(),0);
+    assert.deepEqual(calls.filter(c=>c.action!=='batch-model'),[{
+      workflowId:'boat',id:'batch1',action:'batch-retry',mode:'ams',node:'laptop',
+      plateIds:['ams-0'],pin:'0123'
+    }]);
+    assert.equal(await $('#batchCount').textContent(),'3 / 3 files');
+    for(const mode of ['stl','no-ams'])assert.equal(batch.variants[mode].stage,'cancelled');
+    assert.deepEqual(errors,[]);
+  });
+
+test('phone prepares three files, downloads independently and approves only the reviewed variant',
+  {skip,timeout:45000},async t=>{
+    const snap=fixture(), {page,calls,errors}=await mobile(t,snap);
     const $ = selector=>page.locator(selector);
     const panel=$('#batchPanel');
     try {

@@ -36,6 +36,21 @@ def _stage(plates):
     return 'blocked'
 
 
+def _retryable(batch, mode, plates):
+    # Cancellation is only possible before pickup. Never replay unknown,
+    # partially collected, reviewed or approved work, even after a restart.
+    variant = batch['variants'][mode]
+    return bool(batch['stage'] == 'prepared' and batch['profile'] == PROFILE
+                and variant.get('sha256') and plates
+                and len(plates) == len(variant['plates']) == len(set(variant['plates']))
+                and all(p['stage'] == 'cancelled' and 'stats' not in p and 'previewSha256' not in p
+                        and p['plate'] == i and p['id'] == variant['plates'][i-1]
+                        and p['storageId'] == 'plate_' + p['id'] and p['mode'] == mode
+                        and p['batch'] == batch['id'] and p.get('inputSha256')
+                        and all(p[k] == batch[k] for k in ('workflowId','jobId','printer','sizeMm','profile'))
+                        for i, p in enumerate(plates, 1)))
+
+
 def _preview_model(parts, dims, mode, printer):
     from print_previews import scenes_for_parts
     try:
@@ -193,11 +208,11 @@ class Batches:
         result = {}
         plates = {r['id']: r for r in rows if 'storageId' in r}
         for b in self._list():
-            for v in b['variants'].values():
+            for mode, v in b['variants'].items():
                 if not v.get('plates'):
                     continue
                 current = [plates[i] for i in v['plates']]
-                v.update(plates=current, stage=_stage(current))
+                v.update(plates=current, stage=_stage(current), retryable=_retryable(b, mode, current))
             result[b['workflowId']] = b
         enabled = self.host._enabled()
         return dict(batches=result,studioHost=enabled,localStudio=self.host.capability() if enabled else None)
@@ -246,6 +261,8 @@ class Batches:
             return dict(sources=sources,attached=not sources)
         if action not in ('batch-preview','batch-download','batch-model'):
             self.jobs.server.control.verify_desktop_pin(data.get('pin'))
+        if action == 'batch-retry':
+            return self._retry(wid, data)
         choice = None
         if action=='generate-all' and 'sourceKey' in data:
             choice = self._select_source(wid,data,session)
@@ -353,6 +370,72 @@ class Batches:
         views[plate['id']] = (sha, now + 900)
         session['batchViews'] = views
         return dict(result, sha256=sha)
+
+    def _retry_selection(self, wid, data):
+        b = self._get(wid)
+        mode = data.get('mode')
+        require(b and b['id'] == data.get('id') and mode in MODES and mode in b['variants'])
+        require(self._ready(b))
+        ids = b['variants'][mode]['plates']
+        require(ids and ids == data.get('plateIds'), 'The plates changed. Refresh before retrying.')
+        rows = [r for r in self._rows(b) if r['mode'] == mode]
+        by_id = {r['id']:r for r in rows}
+        require(len(rows) == len(ids) and set(by_id) == set(ids))
+        plates = [by_id[p] for p in ids]
+        require(_retryable(b, mode, plates), 'Only a fully cancelled, unclaimed version can be retried.')
+        return b, plates
+
+    def _retry(self, wid, data):
+        from retry_inputs import recover
+        node, mode = identifier(data.get('node')), data.get('mode')
+        with self.lock:
+            batch, original = self._retry_selection(wid, data)
+            self.destination(node)
+        # v0.3.4.1 discarded the delivery buffer on cancellation. Decode the
+        # saved, hash-checked file outside the worker lock. Never rebuild from
+        # a GLB, contact Shapecast, or accept replacement bytes from the phone.
+        server = self.jobs.server
+        require(server.print_slot.acquire(False), 'Another print operation is running. Try again when idle.')
+        try:
+            server.coordinator.begin_print()
+            try:
+                saved = self._download(batch, 'parts' if mode == 'no-ams' else mode)
+                try:
+                    buffers = recover(mode, saved)
+                except ValueError:
+                    raise Problem(409, 'Cannot recover the saved plate geometry. Nothing was queued.') from None
+                require(len(buffers) == len(original) and all(
+                    0 < len(raw) <= MAX_INPUT and digest(raw) == row['inputSha256']
+                    for raw,row in zip(buffers,original)),
+                    'Saved geometry does not match the original slicing request. Nothing was queued.')
+            finally:
+                server.coordinator.end_print()
+        finally:
+            server.print_slot.release()
+
+        # Recheck after decoding. Fresh plate IDs invalidate double taps, old
+        # worker messages and a stale browser even if this retry is cancelled.
+        with self.lock:
+            b, rows = self._retry_selection(wid, data)
+            require(rows == original and b['variants'][mode] == batch['variants'][mode])
+            label, allowed = self.destination(node)
+            now = time.time()
+            ids = []
+            with self.store.connection() as db:
+                for row, raw in zip(rows, buffers):
+                    pid = secrets.token_hex(16)
+                    fresh = dict(row, id=pid, storageId='plate_'+pid, stage='queued', node=node,
+                                 label=label, allowed=allowed, created=now, updated=now,
+                                 message=self.waiting(node))
+                    changed = db.execute('UPDATE batch_plates SET wid=?,data=?,model=? '
+                                         'WHERE wid=? AND data=? AND png IS NULL',
+                                         (fresh['storageId'],canonical(fresh),raw,row['storageId'],canonical(row)))
+                    require(changed.rowcount == 1)
+                    ids.append(pid)
+                b['variants'][mode]['plates'] = ids
+                b['message'] = 'Review each version separately. Printing stays manual.'
+                self._save(db, b)
+        return dict(stage='queued', message='Slicing retry queued on '+label+'.')
 
     def _cancel(self, b):
         rows = self._rows(b)

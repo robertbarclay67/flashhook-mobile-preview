@@ -92,7 +92,7 @@
   border-radius:10px;
 }
 #batchPanel #batchNode {max-width:100%;font-size:16px}
-#batchPanel [data-action=send] {width:100%;min-height:48px;font-size:16px}
+#batchPanel :is([data-action=send],[data-action=retry]) {width:100%;min-height:48px;font-size:16px}
 #batchPanel #batchAvailability {color:var(--blue)}
 #batchPanel #batchSummary {margin-top:16px}
 #batchPanel #batchAll {color:var(--text);background:transparent;border:1px solid #536779}

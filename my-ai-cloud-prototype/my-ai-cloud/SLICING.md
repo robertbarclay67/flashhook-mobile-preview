@@ -1,10 +1,10 @@
-# My AI Cloud v0.3.4.1 · Print files
+# My AI Cloud v0.3.4.2 · Print files
 
 Open a project with a local Shapecast asset in the private coordinator. The **Print files** section works from the existing phone page. The phone controls the job and downloads are optional. A compatible Windows machine runs Bambu Studio. The printer stays on its existing network.
 
 ## Generate and compare
 
-1. Update the coordinator when idle. Allow the paired worker to follow it if using the laptop. For the new controls check for v0.3.4.1 on both devices. Coordinator geometry work uses the existing manufacturing requirements.
+1. Update the coordinator when idle. Allow the paired worker to follow it if using the laptop. For the new controls check for v0.3.4.2 on both devices. Coordinator geometry work uses the existing manufacturing requirements.
 2. Select the completed project and tap **Review print files**. If no model is attached, tap **Check Shapecast files**. Compare the labels and byte counts, then select the GLB you want. A **Final GLB** label comes from the job metadata and is not a printability verdict. The phone receives only the choices. The coordinator checks the selected file when preparing the reviews. This leaves the project attachment unchanged. A selection expires after 15 minutes. If the files or session change, check again.
 3. Select the printer and longest assembled dimension. The default is X1 Carbon, 150 mm, Generic PLA, 0.4 mm nozzle, Standard 0.20 mm layers and Textured PEI. An A1 mini profile is also available.
 4. Choose two to four **Horizontal bands** with explicit heights and colors, or **Original solid colors** for closed parts with solid materials. Bands start at the bottom of the print. The three default bands are a suggested red, ivory and charcoal scheme, with cuts at 45% and 75%. They omit surface paint, UV textures and details printed across a band. Check orientation in the 3D preview.
@@ -21,6 +21,16 @@ Open a project with a local Shapecast asset in the private coordinator. The **Pr
 
 **Download all three** gives a ZIP with those three editable files. **Individual parts ZIP** also offers a separate 3MF for each No-AMS part and an assembly reference. These downloads are unsliced. Studio handoffs use the same checked geometry in a bounded binary transfer with locally constructed profiles. Studio must support the assembly-list CLI for AMS. The app checks returned parts, relative placement, filament colors and extrusion paths before releasing a slice for approval. Unsupported geometry or slicer output can block one version independently. A failed check never triggers another generation.
 
+## Retry a cancelled slice
+
+1. Open **Review print files** on the original project. If the set already shows **3 / 3 files**, keep it. Choose the **Single STL**, **AMS** or **No AMS** tab marked **Retry available**.
+2. Above the 3D preview, choose your paired laptop in **Send for slicing on**. Select the laptop by name if you want only that machine to receive the work. Leave the updated worker sharing with **Allow Bambu Studio slicing** enabled.
+3. Enter the workspace PIN and tap **Retry slicing** once. A queued request waits for the selected worker to be ready. Use **Review layers** for each plate when slicing finishes. Approval and **Open in Studio** remain separate steps. Printing is manual.
+
+This works with saved v0.3.4.1 sets after an update. The coordinator reads the selected version's saved print file, verifies its checksum, and matches every recovered plate against the original transfer checksum before queuing any of them. The other versions, original GLB and writing stay unchanged. No connection to the original generator is needed.
+
+Retry is available only when every plate of that version was cancelled before pickup. If a plate was already claimed or its result is uncertain, inspect the slicing computer first. A missing or mismatched file stops the retry. Refresh the project after an interrupted request to check the queue before taking further action.
+
 ## Slicing devices
 
 - **Any available device** selects the first eligible idle Studio instance from the computers authorized at the time of the request. The selected computer holds all plates of one version. Different versions can go to different computers. A chosen device can be offline while the request waits. Cancel unclaimed work before replacing a set. An interrupted slice needs inspection and is never silently replayed.
@@ -34,7 +44,7 @@ An enrolled Windows laptop can slice a single copy of a local Shapecast prop. Th
 
 ## First use
 
-1. Let existing work finish. In the private coordinator, use **Settings & connections → Updates & remote maintenance → Check for updates → Install when idle** if needed. Check that the coordinator is on v0.3.4.1. The previously enabled laptop auto-update follows the coordinator on idle polls. Keep the paired worker running. Check the laptop title and revision in Live activity.
+1. Let existing work finish. In the private coordinator, use **Settings & connections → Updates & remote maintenance → Check for updates → Install when idle** if needed. Check that the coordinator is on v0.3.4.2. The previously enabled laptop auto-update follows the coordinator on idle polls. Keep the paired worker running. Check the laptop title and revision in Live activity.
 2. On the laptop, use the standard Windows installation of Bambu Studio, including bundled BBL profiles. Allow at least 1 GiB of free disk space. In the paired worker, choose **Resume sharing** if paused, then **Allow Bambu Studio slicing**. This choice is saved for the current pairing only. It permits receiving a geometry copy and returning review data. It does not authorize a print. The Qwen and Studio workers share one task slot.
 3. On the phone, open the existing project. Under **Single STL handoff**, match the reference and current job ID. Select the paired device, printer model and longest dimension. Defaults are X1 Carbon, 150 mm, Textured PEI Plate, 0.4 mm nozzle, 0.20 mm Standard and single-color Generic PLA. A1 mini also works as a selectable target. No physical printer or AMS slot is chosen.
 4. Enter the workspace PIN and tap **Slice once when ready** for active work, or **Slice this model once** for a completed job. The request persists if the selected laptop goes offline. Cancel a waiting or queued handoff from this project. If an in-flight transfer times out, inspect the laptop before retrying. A lost reply never causes an automatic second slice.

@@ -170,7 +170,7 @@ class Handoffs:
     def handle(self,data,session):
         action=data.get('action')
         if action in ('studio-host','batch-sources','batch-open','batch-model','generate-all','batch-send','batch-preview','batch-download','batch-approve',
-                      'batch-reject','batch-cancel'):
+                      'batch-reject','batch-cancel','batch-retry'):
             return self.batches.handle(data,session)
         wid=identifier(data.get('workflowId'))
         require(action in ('arm','cancel','preview','approve','reject'),'Unknown slice action.',400)
