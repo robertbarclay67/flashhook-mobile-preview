@@ -17,11 +17,11 @@
   <span class="environment"><span class="dot"></span> <span id="hostName">Coordinator</span></span>
 </header>
 <main>
-  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.3.4.2 preview</small><p class="muted">Plan, approve and track work on your own machines.</p></div></div>
+  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.3.5 preview</small><p class="muted">Personal Distributed AI · Your devices work together.</p></div></div>
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.3.4.2 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.3.5 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -57,7 +57,8 @@
               <p class="muted">Re-enter your workspace PIN for each action. A restart signs you out. Save work and check other apps before restarting Windows.</p>
             </div>
           </details>
-          <div class="titleRow"><div><h2>AI Directory</h2><p class="muted">Read-only checks for the installed engines. No generation is submitted.</p></div><button id="checkNodes" class="secondary">Discover approved apps</button></div>
+          <div class="titleRow"><div><h2>AI Directory</h2><p class="muted">Check the tools on your devices without starting a job.</p></div><button id="checkNodes" class="secondary">Discover approved apps</button></div>
+          <div class="nodes" id="agentList" role="group" aria-label="Agent status" hidden></div>
           <div id="nodeList" class="nodes"><p class="muted">Check workers to see current availability and diagnostics.</p></div>
           <section id="workerPanel">
             <h3>Device names</h3>
@@ -68,8 +69,13 @@
             <button type="button" id="saveName">Save name</button>
             <button type="button" id="resetName" class="secondary">Use original name</button>
             <p id="nameResult" role="status"></p>
-            <h3>Pair a Qwen laptop</h3>
-            <p class="muted">Run the laptop worker and enter this private address and a one-time code. The laptop receives planning and writing prompts for projects routed to it. To share Bambu Studio too, enable slicing in the laptop worker.</p>
+            <h3>Pair a laptop with My AI Cloud Agent</h3>
+            <p class="muted">On a new laptop, enter this private address and a one-time code in the agent. Qwen receives planning and writing prompts for tasks you send there. Allow Bambu Studio slicing separately.</p>
+            <details class="advanced">
+              <summary>Keep a paired laptop connected</summary>
+              <p class="muted">On the laptop, enable <strong>Start at Windows sign-in</strong> and <strong>Resume sharing automatically</strong>. The agent reconnects when your private connection returns. A pause stays in effect until you resume sharing.</p>
+              <p class="muted">With the tray icon available, closing the window keeps the agent running. Use the tray menu to reopen or exit the agent.</p>
+            </details>
             <p id="pairOrigin"></p>
             <button id="issueCode" type="button">Get pairing code</button>
             <button id="cancelCode" type="button" class="secondary" hidden>Cancel code</button>

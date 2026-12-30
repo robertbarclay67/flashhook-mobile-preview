@@ -13,6 +13,14 @@ from common import Problem, text, validate_plan
 VERSION = 'qwen-pull/1'
 
 
+def agent_status(value):
+    # Display-only settings. Never accept commands, paths or policy from a poll.
+    if (isinstance(value,dict) and isinstance(value.get('version'),str)
+            and re.fullmatch(r'[0-9]{1,3}(?:[.][0-9]{1,3}){2,3}',value['version'])
+            and all(type(value.get(k)) is bool for k in ('resume','startup','tray'))):
+        return {k:value[k] for k in ('version','resume','startup','tray')}
+
+
 def worker_memory(value):
     if not isinstance(value,dict):return None
     numbers=[value.get(k) for k in ('totalMiB','usedMiB','freeMiB')]
@@ -231,6 +239,7 @@ class Directory:
                 client.load = {k:data[k] for k in ('cpu','memory','gpu')
                                if type(data.get(k)) is int and 0 <= data[k] <= 100}
                 if beat: return dict(received=True)
+                client.agent = agent_status(data.get('agent'))
                 revision=data.get('revision')
                 client.revision=revision if isinstance(revision,str) and re.fullmatch('[a-f0-9]{40}',revision) else None
                 client.ready = data.get('ready') is True

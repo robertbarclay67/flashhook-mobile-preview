@@ -153,18 +153,23 @@ class Handoffs:
             workers=[]
             for node,client in self.hub.workers.items():
                 caps=getattr(client,'studio',{})
-                message=caps.get('message','Enable Allow Bambu Studio slicing on the updated laptop.')
+                message=caps.get('message','Turn on “Allow Bambu Studio slicing” in My AI Cloud Agent.')
                 ready=caps.get('ready',False)
                 if client.status()=='Offline':
                     ready,message=False,'Laptop offline. Resume sharing on the paired laptop.'
                 elif self.hub.release and getattr(client,'revision',None)!=self.hub.release:
-                    ready,message=False,'Update the laptop worker to the coordinator revision.'
+                    ready,message=False,'Update My AI Cloud Agent on the laptop to match the coordinator.'
                 elif client.pending or client.slicing:
                     ready,message=False,'Laptop is finishing another task.'
                 workers.append(dict(id=node,label=self.hub.aliases.get(node,client.spec['label']),
                                     ready=ready,message=message,printers=caps.get('printers',[])))
+                if getattr(client,'agent',None):
+                    online = client.last is not None and time.monotonic()-client.last < 15
+                    workers[-1]['agent']=dict(client.agent,online=online)
             rows=self.rows()
-            return dict(enabled=True,workers=workers,jobs={r['workflowId']:r for r in rows if 'storageId' not in r},
+            host=getattr(self.server,'coordinator_agent',None)
+            return dict(enabled=True,workers=workers,coordinatorAgent=host.snapshot() if host else None,
+                        jobs={r['workflowId']:r for r in rows if 'storageId' not in r},
                         **self.batches.snapshot(rows))
 
     def handle(self,data,session):

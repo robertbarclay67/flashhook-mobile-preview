@@ -404,6 +404,8 @@ def main():
                 server.paired.release=state['commit']
                 if server.pin_mode:
                     from slicing import Handoffs
+                    from coordinator_agent import CoordinatorAgent
+                    server.coordinator_agent=CoordinatorAgent(args.managed_dir)
                     server.slicing=Handoffs(server)
                     server.slicing.start()
             threading.Thread(target=server.control.watch,args=(server,),daemon=True).start()

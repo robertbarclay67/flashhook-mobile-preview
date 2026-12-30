@@ -204,6 +204,24 @@ globalThis.PrintBatch=(()=>{
     return v.retryable===true&&v.stage==='cancelled'&&v.plates?.length>0&&
       v.plates.every(p=>p.stage==='cancelled'&&typeof p.id==='string'&&p.id.length>0);
   }
+  // A queued plate keeps its original routing even if a different device is
+  // selected for another version. Listen to the latest report from its agent.
+  function waitingFor(c,plate){
+    const any=plate.node==='any-studio';
+    const devices=c.workers.filter(w=>any ? plate.allowed?.includes(w.id) : w.id===plate.node);
+    const label=any?'Any available device':devices[0]?.label||plate.label||'Selected device';
+    function reason(w){
+      if(w.agent?.online===false)return 'Agent offline. Check the laptop and Tailscale. Resume sharing if paused.';
+      if(!w.ready)return w.message||'Waiting for Bambu Studio to become available.';
+      if(!w.printers?.includes(c.batch.printer))return 'Check the printer profile in Bambu Studio.';
+      return '';
+    }
+    const issues=devices.map(reason);
+    const message=!devices.length?'No eligible device is reporting. Check AI Directory.':
+      issues.some(line=>!line)?'Waiting for an idle device to pick up the plate.':
+      any?devices.map((w,i)=>w.label+' · '+issues[i]).join('\n'):issues[0];
+    return [label,message];
+  }
   function tabFor(c,mode,v){
     const tab=el('button',null,'secondary'),plates=v.plates||[];
     tab.type='button';tab.dataset.mode=mode;
@@ -231,7 +249,7 @@ globalThis.PrintBatch=(()=>{
     const live=()=>current(c)&&item.active&&mode===c.mode;
     const plates=v.plates||[],review=v.stage==='review',approved=v.stage==='approved';
     const stats=totals(plates);
-    const stage=v.stage==='ready'?'File ready':v.stage==='queued'?'Queued':sliceStates[v.stage]||v.stage;
+    const stage=v.stage==='ready'?'File ready':canRetry(v)?'Retry available':v.stage==='queued'?'Queued':sliceStates[v.stage]||v.stage;
     head.append(el('h3',titles[mode]),el('span',stage,'badge'));
     root.append(head);
     if(!v.sha256){root.append(el('p',v.message||'Check the source model.','warning'));return item;}
@@ -248,6 +266,16 @@ globalThis.PrintBatch=(()=>{
     }
     root.append(palette);
     const seen=new Map(),actions=el('div'),openers=[],retry=canRetry(v);
+    const queued=plates.find(p=>p.stage==='queued');
+    if(queued){
+      const box=el('div',null,'node batchWaiting'),name=el('strong'),message=el('p');
+      box.setAttribute('role','status');box.append(name,message);root.append(box);
+      item.syncQueue=()=>{
+        const [device,reason]=waitingFor(c,queued),label='Queued · '+device;
+        if(name.textContent!==label)name.textContent=label;
+        if(message.textContent!==reason)message.textContent=reason;
+      };
+    }
     // The phone opens a tall 3D scene on tab change. Keep the retry controls above it.
     if(retry)root.append(actions,out);
     const tools=el('div',null,'batchButtons'),scene=el('div',null,'batchScene');
@@ -258,14 +286,14 @@ globalThis.PrintBatch=(()=>{
     const info=el('details');info.append(el('summary','Preparation notes'));
     for(const note of v.notes||[])info.append(el('p',note,'muted'));
     root.append(info);
-    if(!retry&&plates[0]?.node)root.append(el('p','Slicing device · '+plates[0].label,'muted'));
+    if(!retry&&!queued&&plates[0]?.node)root.append(el('p','Slicing device · '+plates[0].label,'muted'));
     let syncApproval=()=>{};
     for(const plate of plates){
-      if(retry||plate.stage==='ready')continue;
+      if(retry||plate.stage==='ready'||(plate.stage==='queued'&&plates.length===1))continue;
       const block=el('div',null,'batchPlate'),s=plate.stats;
       block.append(el('strong','Plate '+plate.plate+' · '+plate.colors.join(' / ')));
       if(s)block.append(el('p',s.time+' · '+s.filament+' · '+s.layers+' layers','muted'));
-      else block.append(el('p',plate.message,plate.stage==='blocked'?'warning':'muted'));
+      else block.append(el('p',plate.stage==='queued'?'Queued':plate.message,plate.stage==='blocked'?'warning':'muted'));
       root.append(block);
       if(!s||!(review||approved))continue;
       const display=el('div',null,'batchLayers'),switches=el('div',null,'batchButtons');
@@ -426,7 +454,9 @@ globalThis.PrintBatch=(()=>{
       if(old){old.root.replaceWith(obj.root);old.tab.replaceWith(obj.tab);}
       else{D('batchCards').append(obj.root);overview.append(obj.tab);}
     }
+    for(const item of c.cards.values())item.syncQueue?.();
     setMode(c,c.cards.has(c.mode)?c.mode:modes.find(m=>variants[m]?.stage==='review')||
+      modes.find(m=>variants[m]?.stage==='queued')||
       modes.find(m=>variants[m]?.sha256)||c.cards.keys().next().value);
     sync(c);
   }

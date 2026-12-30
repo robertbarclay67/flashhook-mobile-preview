@@ -62,6 +62,11 @@ button.new-project{margin:0;padding:5px 12px;min-height:34px}
 .nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:10px;margin:12px 0}
 .node{border:1px solid var(--line);border-left:3px solid var(--blue);padding:10px 12px;border-radius:7px;background:var(--sub);font-size:13px;overflow-wrap:anywhere}
 .node strong{display:block;margin-bottom:4px}
+#agentList .agentHeading{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:5px 10px}
+#agentList strong{margin:0;font-size:14px;min-width:0}
+#agentList p{margin:5px 0 0}
+#agentList .agentOnline{color:var(--green);background:#203126;border-color:#445738}
+#agentList .agentOffline{color:var(--orange);background:#33251c;border-color:#795735}
 .mono{font:13px/1.6 Consolas,monospace;overflow-wrap:anywhere}
 .advanced{border:1px solid var(--line);border-radius:8px;margin:12px 0 4px;padding:12px;background:var(--sub)}
 summary{cursor:pointer;color:var(--blue);font-size:13px}
@@ -96,6 +101,13 @@ footer{padding:12px 0 18px}
 
 #planError{padding:12px;border-left:4px solid #ef8d7e;background:#351e21;color:#ffd0c9;overflow-wrap:anywhere}
 #workerPanel,#nameDevice,.settings-body,.node{min-width:0;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:580px){
+  .workspace-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .workspace-toolbar .settings{grid-area:1/1/2/3}
+  .workspace-toolbar .lock{grid-area:1/2/2/3;z-index:1;margin:4px!important}
+  .settings>summary{margin-right:11em;min-height:50px}
+  .settings-body{padding:4px 12px 12px}
+}
 #workerPanel button{margin-top:8px}
 .environment{white-space:normal;overflow-wrap:anywhere;min-width:0}
 .activity{margin-bottom:18px;overflow-wrap:anywhere}

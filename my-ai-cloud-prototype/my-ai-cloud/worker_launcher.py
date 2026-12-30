@@ -5,6 +5,7 @@ import subprocess
 import sys
 from maintenance import stage, git, write, read, SHA
 from server import InstanceLock
+from common import Problem
 
 
 def previous(state):
@@ -72,6 +73,14 @@ def run(home):
 if __name__=='__main__':
     home=Path(os.environ['LOCALAPPDATA'])/'FlashHookQwen'
     home.mkdir(exist_ok=True)
-    lock=InstanceLock(home)
+    try:
+        lock=InstanceLock(home)
+    except Problem as exc:
+        if exc.status != 409:
+            raise
+        # Request a reveal from the existing local agent. No second poller.
+        if os.environ.get('FLASHHOOK_SIGNIN') != '1':
+            (home/'agent-show').touch()
+        sys.exit(0)
     try:sys.exit(run(home))
     finally:lock.close()

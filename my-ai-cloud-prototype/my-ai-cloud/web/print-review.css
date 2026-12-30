@@ -42,6 +42,9 @@
 #batchPanel .batchVariant p:empty {display:none}
 #batchPanel .batchVariant .batchTotal {margin:6px 0;font-size:14px}
 #batchPanel .batchPalette {gap:4px 12px}
+#batchPanel .batchWaiting {margin:12px 0}
+#batchPanel .batchWaiting strong {color:var(--blue)}
+#batchPanel .batchWaiting p {margin:0;white-space:pre-line}
 #batchPanel .batchButtons {gap:6px}
 #batchPanel .batchButtons button {flex:1 1 auto;padding:9px 8px;margin:0}
 #batchPanel [data-action=model] {

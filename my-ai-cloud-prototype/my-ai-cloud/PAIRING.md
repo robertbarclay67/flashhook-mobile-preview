@@ -1,5 +1,7 @@
 # My AI Cloud pairing
 
+For v0.3.5, see [My AI Cloud Agent](AGENT.md) for sign-in, reconnect, pause and upgrade instructions.
+
 For an existing managed v0.3.3 installation, keep the current pairing. See [Bambu Studio handoff](SLICING.md) to enable slicing separately. The legacy manual instructions below are for the earlier v0.2.9 preview.
 
 ## Coordinator on the existing Windows owner account

@@ -558,9 +558,9 @@ function renderActivity(s) {
     }
     if(n.transport==='outbound' && (!d || d.age==null || stale)){
       add(card,'div',d?.age==null?'No heartbeat since startup':'Worker stopped reporting','liveTask');
-      add(card,'small','Check laptop power and Tailscale. Open the worker and choose Resume sharing. Keep the current pairing.');
+      add(card,'small','Check power and Tailscale. Open My AI Cloud Agent on the laptop and choose Resume sharing if paused. Keep the existing pairing.');
     }
-    if(d?.revision)add(card,'small','Worker '+d.revision.slice(0,10),'muted');
+    if(d?.revision)add(card,'small','Revision '+d.revision.slice(0,10),'muted');
     if(s.slicing?.enabled && !s.demo && n.transport==='outbound'){
       const worker=s.slicing.workers?.find(item=>item.id===n.id);
       if(worker)add(card,'small','Bambu Studio · '+(worker.ready?'Ready for slicing':worker.message||'Unavailable'),'muted');
@@ -619,6 +619,52 @@ function renderActivity(s) {
   if (!history.length) add(log,'p','No task history yet.');
 }
 
+function renderAgents(s) {
+  const list=$('agentList'), info=s.slicing;
+  if(!list)return;
+  list.replaceChildren();
+  list.hidden=true;
+  if(!info?.enabled || s.demo || location.protocol!=='https:')return;
+  function card(label,online,role,lines){
+    const tile=document.createElement('div'), head=document.createElement('div');
+    tile.className='node'; head.className='agentHeading';
+    const name=document.createElement('strong'), badge=document.createElement('span');
+    name.textContent=label;
+    badge.className='badge '+(online?'agentOnline':'agentOffline');
+    badge.textContent=online?'Online':'Offline';
+    head.append(name,badge); tile.append(head);
+    for(const line of [role,...lines]){
+      const p=document.createElement('p'); p.textContent=line;
+      if(line!==role)p.className='muted';
+      tile.append(p);
+    }
+    list.append(tile);list.hidden=false;
+  }
+  const host=s.nodes.find(n=>n.transport==='local'), coordinator=info.coordinatorAgent;
+  if(host && coordinator){
+    const startup=coordinator.startup==='registered'?'Startup task registered':
+      coordinator.startup==='disabled'?'Startup disabled':'Startup unverified';
+    card(host.label,true,'Coordinator · v'+coordinator.version,
+      [coordinator.managed?'Managed · '+startup:startup]);
+  }
+  for(const worker of info.workers||[]){
+    const node=s.nodes.find(n=>n.id===worker.id && n.transport==='outbound');
+    if(!node)continue;
+    const agent=worker.agent, age=s.devices?.[node.id]?.age;
+    const online=agent ? agent.online===true && !(age>=15) : age!=null && age<15;
+    const lines=[];
+    if(agent){
+      lines.push((online?'':'Last reported · ')+
+        (agent.startup?'Starts at sign-in':'Manual start')+' · '+
+        (agent.resume?'Auto-resume on':'Auto-resume off'));
+      if(online)lines.push(agent.tray?'Tray icon available':'Tray icon unavailable');
+    }else lines.push('Startup settings unavailable. Check the laptop agent version.');
+    if(online)lines.push(worker.ready?'Bambu Studio ready':worker.message||'Slicing unavailable');
+    else lines.push('Check the laptop and its private connection. Resume sharing if paused.');
+    card(node.label,online,agent?'My AI Cloud Agent · v'+agent.version:'Paired laptop',lines);
+  }
+}
+
 async function refresh() {
   if (polling || $('workspace').hidden) return;
   polling = true;
@@ -627,6 +673,7 @@ async function refresh() {
     const next = await api('/api/cloud/snapshot');
     if ($('workspace').hidden) return;
     snapshot=next; received=true; sliceNotices(snapshot); globalThis.PrintBatch?.notify(snapshot); showPriority(snapshot); updateGpuApps(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
+    renderAgents(snapshot);
     const directoryKey = JSON.stringify(snapshot.nodes);
     if (populated !== directoryKey) {
       const host=snapshot.nodes.find(n=>n.transport==='local');
@@ -1320,6 +1367,8 @@ function clearSliceView(){
     $('slice'+name).textContent='';
 }
 function clearSlices(){
+  const list=$('agentList');
+  if(list){list.hidden=true;list.replaceChildren();}
   globalThis.PrintBatch?.clear(true);
   clearSliceView();
   sliceNoticeKey='';
@@ -1362,7 +1411,7 @@ function updateSlice(w){
     $('sliceCancel').hidden=!['waiting','queued'].includes(stage);
     $('sliceManual').textContent=stage==='approved'
       ? 'On the laptop, select the entry ending in '+String(same.stats?.sha256||'').slice(0,12)+
-        ' in the worker and choose Open approved slice. Open plate.gcode.3mf in Bambu Studio. Check every layer, supports, build plate and filament before starting a print manually.' : '';
+        ' in My AI Cloud Agent and choose Open approved slice. Open plate.gcode.3mf in Bambu Studio. Check every layer, supports, build plate and filament before starting a print manually.' : '';
     const stats=same?.stats;
     if(stats && !$('sliceReview').hidden){
       $('sliceLayers').textContent=String(stats.layers||'—');
@@ -1429,7 +1478,7 @@ function syncSlice(){
     !worker?(v.workers.length?'Choose the paired laptop.':'Pair a laptop in Settings & connections → AI Directory.') :
     unavailable?'This profile is unavailable on the laptop. Check the installed Bambu Studio presets.' :
     worker.ready?'Bambu Studio is ready on '+worker.label+'.' :
-      [worker.message,'This handoff waits for the laptop. Update its worker, choose Resume sharing, then enable Allow Bambu Studio slicing.'].filter(Boolean).join(' ')
+      [worker.message,'The handoff waits for the laptop. In My AI Cloud Agent, choose Resume sharing and enable Allow Bambu Studio slicing.'].filter(Boolean).join(' ')
   ) : '';
   $('sliceActions').hidden=!(v.setup && worker || review || canCancel);
   for(const id of ['sliceNode','slicePrinter','sliceSize','slicePin','sliceReviewed'])$(id).disabled=!canAct;

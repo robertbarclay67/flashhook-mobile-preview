@@ -1,5 +1,7 @@
 # My AI Cloud 0.3.0 preview
 
+For v0.3.5, see [My AI Cloud Agent](AGENT.md) for sign-in, reconnect, pause and upgrade instructions.
+
 ## One-time setup
 
 Wait for all work to finish, including manual reference review and uncertain dispatches. Keep the existing launchers available. Preserve private Tailscale Serve on DAMIEN port 47844. Leave Cortex Workshop and the separate bridge alone.
@@ -8,7 +10,7 @@ Use a separate clean checkout of the pinned review commit on each computer, incl
 
 1. On DAMIEN run preview_upgrade.py from my-ai-cloud with the existing CloudRuntime027 virtual environment. It checks the saved PIN, Shapecast contract, tests, projects, pairing, GLBs, queue and worker ledgers. At READY TO SWITCH, stop only the idle old preview gracefully. The script rechecks idle state under locks, backs up the configured package, config, management files and state, then creates a separate CloudRuntime027/ota-management home. Keep the prior preview checkout intact. A foreground SSH launch depends on the session. For independent startup, use Register-ManagedStartup.ps1 from the stable checkout with the new management home, after checking for competing tasks and stopping the foreground launcher when idle. No task registration, OS reboot, SSH changes or network publication occurs automatically.
 2. For subsequent starts run managed.py --home with the absolute ota-management directory using the same Python environment. Do not repeat setup. In Settings & connections open Updates & remote maintenance. Enable automatic updates once with your PIN if wanted. Check your Git credentials, Node and manufacturing dependencies before enabling. All coordinator tests must pass without skips on future upgrades.
-3. On the laptop pause the previous worker when idle and close it. Run Start-Managed-Worker.cmd from the new checkout. Check the saved pairing and select Resume sharing. Enable automatic updates on this worker separately. Do not run two copies. Close an idle worker and use Restore-Previous-Worker.cmd for manual rollback after a successful worker update.
+3. On the laptop pause the previous worker when idle and close it. Run Start-Managed-Worker.cmd from the new checkout. Check the saved pairing and select Resume sharing. Enable automatic updates on this worker separately. Do not run two copies. Choose Exit agent while idle and use Restore-Previous-Worker.cmd for manual rollback after a successful worker update.
 4. Reopen the private phone URL after the switch. Sign back in and verify project history, saved model, laptop revision and provider readiness.
 
 ## Publishing and recovery

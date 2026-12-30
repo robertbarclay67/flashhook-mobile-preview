@@ -15,6 +15,7 @@ from outbound import VERSION
 from worker import Worker
 from slice_client import StudioShare
 from slicing import MAX_INPUT
+from agent_settings import LoginEntry, Preferences, VERSION as AGENT_VERSION
 
 
 def origin_for(address):
@@ -92,7 +93,7 @@ def heartbeat(origin, secret, task_id, done):
             pass  # Monitoring must never retry inference or interfere with results.
 
 
-def share(folder, origin, code, stop, report, follow=None, studio=None):
+def share(folder, origin, code, stop, report, follow=None, studio=None, agent=None):
     file = folder/'pair.dpapi'
     if not file.exists():
         name = re.sub('[^a-zA-Z0-9_.-]','-',socket.gethostname())[:63]
@@ -120,7 +121,7 @@ def share(folder, origin, code, stop, report, follow=None, studio=None):
             caps=studio.capability() if studio else None
             started=time.monotonic()
             reply=post(origin,'poll',secret,ready=ready,revision=revision,studio=caps,
-                       follow=bool(follow and follow.is_set() and revision),**sample())
+                       follow=bool(follow and follow.is_set() and revision),agent=agent() if agent else None,**sample())
             if not isinstance(reply,dict) or 'task' not in reply:
                 raise ValueError('Invalid poll response')
             task=reply['task']
@@ -159,7 +160,7 @@ def share(folder, origin, code, stop, report, follow=None, studio=None):
             report('Connected · Qwen ready' if ready else 'Connected · start Ollama and check qwen3:4b')
             stop.wait(3)
         except Problem as e:
-            if e.status == 403:
+            if e.status in (401,403):
                 raise
             report('Coordinator unavailable. Reconnecting…')
             stop.wait(6)
@@ -174,43 +175,113 @@ def share(folder, origin, code, stop, report, follow=None, studio=None):
 def main():
     import tkinter as tk
     from tkinter import ttk, messagebox
+    from agent_tray import AgentTray
     folder = Path(os.environ['LOCALAPPDATA'])/'FlashHookQwen'
     folder.mkdir(exist_ok=True)
     file = folder/'pair.dpapi'
     app = tk.Tk()
-    app.title('My AI Cloud · Laptop worker 0.3.4.2')
-    box = ttk.Frame(app,padding=14)
-    box.pack(fill='both',expand=True)
+    app.withdraw()
+    app.title('My AI Cloud Agent · '+AGENT_VERSION)
+    app.resizable(True,True)
+    app.minsize(380,320)
+    header=tk.Frame(app,bg='#12212c',padx=16,pady=11)
+    header.pack(fill='x')
+    tk.Label(header,text='MY AI CLOUD AGENT     /     v'+AGENT_VERSION,font=('Segoe UI',9,'bold'),
+             bg='#12212c',fg='#bbf479').pack(anchor='w')
+    tk.Label(header,text='Personal Distributed AI',font=('Segoe UI',15,'bold'),
+             bg='#12212c',fg='white').pack(anchor='w')
+    tk.Label(header,text=socket.gethostname(),bg='#12212c',fg='#c2d6e2').pack(anchor='w')
+    # Keep the two main actions reachable on shorter laptop screens.
+    actions = ttk.Frame(app,padding=(14,8,14,12))
+    actions.pack(side='bottom',fill='x')
     def label(value):
-        ttk.Label(box,text=value,wraplength=420).pack(anchor='w',pady=5)
-    label('Share Qwen 3 · 4B on '+socket.gethostname())
+        ttk.Label(box,text=value,wraplength=415).pack(anchor='w',pady=2)
+    canvas = tk.Canvas(app,highlightthickness=0,width=465)
+    bar=ttk.Scrollbar(app,orient='vertical',command=canvas.yview)
+    canvas.configure(yscrollcommand=bar.set)
+    bar.pack(side='right',fill='y')
+    canvas.pack(fill='both',expand=True)
+    box = ttk.Frame(canvas,padding=(14,10,14,4))
+    frame=canvas.create_window((0,0),window=box,anchor='nw')
+    box.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+    canvas.bind('<Configure>',lambda e:canvas.itemconfigure(frame,width=e.width))
+    def scroll(event):
+        if canvas.yview()!=(0.,1.) and event.delta:
+            canvas.yview_scroll(-1 if event.delta>0 else 1,'units')
+    app.bind('<MouseWheel>',scroll)
+    status = tk.StringVar(value='Ready to pair')
+    ttk.Label(box,textvariable=status,wraplength=412,font=('Segoe UI',10,'bold')).pack(anchor='w',pady=(0,5))
     label('Private coordinator URL')
-    address = ttk.Entry(box,width=50)
+    address = ttk.Entry(box,width=49)
     address.pack(fill='x')
     address.insert(0,os.environ.get('FLASHHOOK_ORIGIN',''))
-    label('One-time pairing code from Settings → AI Directory')
+    code_label = ttk.Label(box,text='One-time pairing code from Settings → AI Directory')
     pin = ttk.Entry(box,show='*')
-    pin.pack(fill='x')
-    label('Shares Qwen planning, writing and device load. Pause or close to stop after current work finishes.')
-    status = tk.StringVar(value='Ready to pair')
-    ttk.Label(box,textvariable=status,wraplength=400).pack(anchor='w',pady=10)
+    label('Shares Qwen 3 · 4B and device load. Pause stops new work until you resume.')
+    managed = bool(os.environ.get('FLASHHOOK_WORKER_REVISION'))
+    prefs = Preferences(folder)
+    login = LoginEntry(folder)
+    startup = tk.BooleanVar(value=False)
+    automatic = tk.BooleanVar(value=prefs.resume)
+    flags = dict(version=AGENT_VERSION, startup=False, resume=False, tray=False)
+    def update_flags():
+        # Only the Tk thread reads widgets. The poller gets a plain data copy.
+        flags.update(startup=startup.get(),resume=prefs.resume and not prefs.paused,
+                     tray=tray.available)
+    def login_change():
+        try:
+            login.set(startup.get())
+        except (ValueError,OSError):
+            startup.set(not startup.get())
+            messagebox.showerror('My AI Cloud Agent','Could not change your Windows sign-in setting. '
+                                 'Check the managed installation and Windows Startup Apps.')
+        update_flags()
+    def resume_change():
+        try:
+            prefs.save(resume=automatic.get())
+        except (ValueError,OSError):
+            automatic.set(prefs.resume)
+            messagebox.showerror('My AI Cloud Agent','Could not save sharing preferences for this pairing.')
+        update_flags()
+    def section(title):
+        ttk.Separator(box).pack(fill='x',pady=(9,5))
+        ttk.Label(box,text=title,font=('Segoe UI',10,'bold')).pack(anchor='w')
+    section('On this device')
+    register = ttk.Checkbutton(box,text='Start at Windows sign-in',variable=startup,command=login_change)
+    register.pack(anchor='w')
+    try:
+        if managed:
+            startup.set(login.enabled())
+        else:
+            register.config(state='disabled')
+            label('Open Start-Managed-Worker.cmd to configure sign-in and OTA updates.')
+    except (ValueError,OSError):
+        register.config(state='disabled')
+        label('Could not verify the existing Windows sign-in entry.')
+    auto = ttk.Checkbutton(box,text='Resume sharing automatically',variable=automatic,command=resume_change)
+    auto.pack(anchor='w')
     stop = threading.Event()
     events = queue.Queue()
     follow=threading.Event()
     enabled=folder/'follow-releases'
-    if os.environ.get('FLASHHOOK_WORKER_REVISION'):
+    if managed:
         def toggle():
-            if option.get():
-                atomic(enabled,b'yes')
-                follow.set()
-            else:
-                enabled.unlink(missing_ok=True)
-                follow.clear()
+            try:
+                if option.get():
+                    atomic(enabled,b'yes')
+                    follow.set()
+                else:
+                    enabled.unlink(missing_ok=True)
+                    follow.clear()
+            except OSError:
+                option.set(follow.is_set())
+                messagebox.showerror('My AI Cloud Agent','Could not save the update setting.')
         option=tk.BooleanVar(value=enabled.exists())
         if option.get():follow.set()
         ttk.Checkbutton(box,text='Auto-update from GitHub after the coordinator updates',
                         variable=option,command=toggle).pack(anchor='w')
         if os.environ.get('FLASHHOOK_NOTICE'):label(os.environ['FLASHHOOK_NOTICE'])
+    section('Bambu Studio')
     studio=StudioShare(folder)
     studioOpt=tk.BooleanVar(value=False)
     phoneOpt=tk.BooleanVar(value=False)
@@ -257,7 +328,48 @@ def main():
     open_button=ttk.Button(box,text='Open approved slice',command=open_approved,state='disabled')
     open_button.pack(fill='x',pady=4)
     switching=False
+    exiting=False
+    def show():
+        if not exiting:
+            app.deiconify()
+            app.lift()
+    def exit_agent():
+        nonlocal exiting
+        exiting=True
+        stop.set()
+        if str(pause['state'])=='normal':
+            status.set('Finishing work before exiting…')
+            app.after(250,exit_agent)
+        else:
+            app.quit()
+    tray=AgentTray(app,show,exit_agent)
+    def pause_agent():
+        stop.set()
+        status.set('Pausing after current work…')
+        if file.exists():
+            try:
+                prefs.save(paused=True)
+            except (OSError,ValueError):
+                messagebox.showerror('My AI Cloud Agent','Could not save Pause. Disable automatic startup before signing out.')
+        update_flags()
+    def close_window():
+        if tray.available:
+            app.withdraw()
+        else:
+            app.iconify()
+    def check_window():
+        try:
+            (folder/'agent-show').unlink()
+        except OSError:
+            pass
+        else:
+            show()
+        update_flags()
+        tray.status(status.get())
+        app.after(1000,check_window)
+
     def reset():
+        automatic.set(prefs.resume)
         check.config(state='disabled')
         phone_check.config(state='disabled')
         phoneOpt.set(False)
@@ -271,33 +383,44 @@ def main():
         address.config(state='normal')
         pin.config(state='normal')
         pin.delete(0,'end')
+        auto.config(state='normal' if file.exists() else 'disabled')
+        readable=True
         if file.exists():
+            pin.pack_forget()
+            code_label.pack_forget()
             address.delete(0,'end')
             try:
                 address.insert(0,strict_json(protect(file.read_bytes(),True))['origin'])
             except Exception:
+                auto.config(state='disabled')
+                readable=False
                 status.set('Cannot open this pairing. Check your Windows account.')
             address.config(state='disabled')
             pin.config(state='disabled')
-        start.config(state='normal',text='Resume sharing' if file.exists() else 'Pair and share Qwen')
+        else:
+            code_label.pack(after=address,anchor='w',pady=(4,0))
+            pin.pack(after=code_label,fill='x')
+        start.config(state='normal' if readable else 'disabled',text='Resume sharing' if file.exists() else 'Pair and share Qwen')
         forget.config(state='normal' if file.exists() else 'disabled')
         pause.config(state='disabled')
     def run(origin,code):
         done=threading.Event()
         threading.Thread(target=sample_gpu,args=(done,),daemon=True).start()
         try:
-            if share(folder,origin,code,stop,events.put,follow,studio):
+            if share(folder,origin,code,stop,events.put,follow,studio,flags.copy):
                 events.put('switch-release')
                 return
             events.put('Paused')
         except Problem as e:
-            events.put('Pairing refused. Check code or revoke old pairing. HTTP '+str(e.status))
+            events.put(('attention','Pairing refused. Verify the saved pairing. HTTP '+str(e.status)))
         except Exception:
-            events.put('Connection failed. Check HTTPS address, Tailscale and pairing.')
+            events.put(('attention','Connection failed. Check the private address, Tailscale and pairing.'))
         finally:
             done.set()
             events.put(None)
     def connect():
+        if exiting or str(start['state'])=='disabled':
+            return
         try:
             origin = origin_for(address.get())
         except ValueError:
@@ -307,6 +430,13 @@ def main():
         if not file.exists() and not re.fullmatch('[0-9A-F]{12}',code):
             status.set('Enter the 12-character temporary pairing code.')
             return
+        if file.exists() and prefs.paused:
+            try:
+                prefs.save(paused=False)
+            except (OSError,ValueError):
+                status.set('Cannot save Resume. Check your pairing and profile folder.')
+                return
+        update_flags()
         pin.delete(0,'end')
         for control in (address,pin,start,forget):
             control.config(state='disabled')
@@ -318,6 +448,9 @@ def main():
         if messagebox.askyesno('Forget laptop pairing','Revoke this device on DAMIEN as well. Forget the local credential now?'):
             try:
                 studio.forget()
+                prefs.forget()
+                automatic.set(False)
+                update_flags()
                 file.unlink(missing_ok=True)
             except OSError:
                 messagebox.showerror('Laptop pairing','Could not remove all pairing files. Check the worker folder.')
@@ -330,7 +463,11 @@ def main():
         while not events.empty():
             value = events.get()
             if isinstance(value,tuple):
+                if value[0]=='attention':
+                    status.set(value[1])
+                    show()
                 if value[0]=='paired':
+                    auto.config(state='normal')
                     check.config(state='normal')
                     studioOpt.set(value[1])
                     phoneOpt.set(value[2])
@@ -353,33 +490,50 @@ def main():
                     open_button.config(state='normal' if fresh and approvals and studio.enabled.is_set() else 'disabled')
                 continue
             if value=='switch-release':
+                if stop.is_set() or not follow.is_set():
+                    events.put('Paused')
+                    continue
                 switching=True
-                app.destroy()
+                app.quit()
                 return
             if value is None:
                 reset()
             else:
                 status.set(value)
         app.after(200,tick)
-    start = ttk.Button(box,command=connect)
-    pause = ttk.Button(box,text='Pause sharing',command=lambda:(stop.set(),status.set('Pausing…')))
     forget = ttk.Button(box,text='Forget local pairing',command=remove)
-    for control in (start,pause,forget):
-        control.pack(fill='x',pady=3)
-    def close_window():
-        if str(pause['state'])=='normal':
-            stop.set()
-            status.set('Finishing current work before closing…')
-            app.after(300,close_window)
-        else:
-            app.destroy()
+    forget.pack(anchor='w',pady=(8,0))
+    start = ttk.Button(actions,command=connect)
+    pause = ttk.Button(actions,text='Pause sharing',command=pause_agent)
+    quit_button = ttk.Button(actions,text='Exit agent',command=exit_agent)
+    for control in (start,pause,quit_button):
+        control.pack(side='left',fill='x',expand=True,padx=2)
     app.protocol('WM_DELETE_WINDOW',close_window)
-    reset()
-    tick()
-    if os.environ.get('FLASHHOOK_WORKER_REVISION'):
-        atomic(folder/'worker-ready',b'yes')
-        if file.exists() and os.environ.get('FLASHHOOK_RESUME')=='1':connect()
-    app.mainloop()
+    try:
+        has_tray=tray.start()
+        label('Close to keep sharing in the Windows tray. Use Exit agent to stop.' if has_tray else
+              'Close minimizes to the taskbar. Use Exit agent to stop.')
+        if prefs.paused:
+            status.set('Paused · Choose Resume sharing to reconnect.')
+        elif file.exists():
+            status.set('Paired · Choose Resume sharing to connect.')
+        reset()
+        tick()
+        check_window()
+        app.update_idletasks()
+        canvas.configure(width=max(466, box.winfo_reqwidth()),
+                         height=min(box.winfo_reqheight()+4,max(220,app.winfo_screenheight()-246)))
+        if managed:
+            atomic(folder/'worker-ready',b'yes')
+        if str(start['state'])=='normal' and prefs.should_connect(managed and os.environ.get('FLASHHOOK_RESUME')=='1'):
+            connect()
+        if (not has_tray or os.environ.get('FLASHHOOK_SIGNIN')!='1'
+                or str(pause['state'])!='normal' or os.environ.get('FLASHHOOK_NOTICE')):
+            show()
+        app.mainloop()
+    finally:
+        tray.close()
+        app.destroy()
     if switching:raise SystemExit(73)
 
 
