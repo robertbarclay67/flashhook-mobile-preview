@@ -261,8 +261,10 @@ class Directory:
     def telemetry(self):
         with self.lock:
             now = time.monotonic()
+            inventory = {node: discovery.worker_inventory(c, now, self.release) for node,c in self.workers.items()}
             return {node: dict(status=c.status(),revision=getattr(c,'revision',None),
-                               inventory=discovery.worker_inventory(c, now, self.release),
+                               inventory=inventory[node],
+                               performance=getattr(c,'performance',None) if inventory[node] else None,
                                age=int(now-c.sampled) if c.sampled is not None else None,
                                load=c.load if c.sampled is not None and now-c.sampled < 15 else {},
                                vram=c.vram if c.sampled is not None and now-c.sampled < 15 else None,
@@ -296,9 +298,12 @@ class Directory:
                 client.last = time.monotonic()
                 client.load = {k:data[k] for k in ('cpu','memory','gpu')
                                if type(data.get(k)) is int and 0 <= data[k] <= 100}
+                if not beat or 'inventory' in data:
+                    client.inventory_at = client.sampled
+                    client.inventory = discovery.sanitize(data.get('inventory')) if client.permits('inventory') else None
+                    from hardware import performance
+                    client.performance = performance(data.get('performance')) if client.inventory is not None and client.permits('qwen') else None
                 if beat: return dict(received=True)
-                client.inventory_at = client.sampled
-                client.inventory = discovery.sanitize(data.get('inventory')) if client.permits('inventory') else None
                 client.agent = agent_status(data.get('agent'))
                 revision=data.get('revision')
                 client.revision=revision if isinstance(revision,str) and re.fullmatch('[a-f0-9]{40}',revision) else None

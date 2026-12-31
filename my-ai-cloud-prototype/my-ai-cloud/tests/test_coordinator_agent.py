@@ -79,7 +79,7 @@ class BootHealth(unittest.TestCase):
             for platform, home in [('win32', None), ('linux', self.home)]:
                 with patch.object(agent, 'sys', SimpleNamespace(platform=platform)):
                     self.assertEqual(agent.CoordinatorAgent(home).snapshot(), dict(
-                        version='0.5.0', managed=home is not None, startup='unverified'))
+                        version='0.5.1', managed=home is not None, startup='unverified'))
             probe.assert_not_called()
 
     def test_snapshot_nonblocking_cached_failure_after_success(self):
@@ -106,7 +106,7 @@ class BootHealth(unittest.TestCase):
             finally:
                 finish.set()
                 probes[0].join(3)
-            self.assertEqual(health.snapshot(), dict(version='0.5.0', managed=True, startup='registered'))
+            self.assertEqual(health.snapshot(), dict(version='0.5.1', managed=True, startup='registered'))
             probe.assert_called_once_with(self.home)
             self.assertGreater(health._next, agent.time.monotonic() + 270)
             probe.side_effect = subprocess.TimeoutExpired('fixture', 12)

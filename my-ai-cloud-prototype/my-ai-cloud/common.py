@@ -44,7 +44,7 @@ def validate_plan(plan):
             [('summary', 1000), ('assetPrompt', 1400), ('writingTask', 4000)]}
 
 
-def ollama(transport, instruction, structured=False):
+def ollama(transport, instruction, structured=False, measured=None):
     tags = transport('ollama', '/api/tags')
     if not any(isinstance(m, dict) and m.get('name') == MODEL for m in tags.get('models', [])):
         raise Problem(409, 'qwen3:4b is not installed on this Qwen node. No fallback is configured.')
@@ -67,8 +67,11 @@ def ollama(transport, instruction, structured=False):
         raise Problem(502, 'Qwen returned an empty or oversized response.')
     result = strict_json(content)
     if structured:
-        return validate_plan(result)
+        validated = validate_plan(result)
+        if measured: measured(reply, 'plan')
+        return validated
     if (not isinstance(result, dict) or set(result) != {'text'} or
             not isinstance(result['text'], str) or not result['text'].strip()):
         raise Problem(502, 'Qwen returned an unsupported writing response. Expected final text only.')
+    if measured: measured(reply, 'write')
     return result['text'].strip()

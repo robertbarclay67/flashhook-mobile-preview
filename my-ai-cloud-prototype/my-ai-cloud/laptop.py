@@ -87,10 +87,12 @@ def sample_gpu(done):
 
 
 
-def heartbeat(origin, secret, task_id, done):
+def heartbeat(origin, secret, task_id, done, inventory=None, worker=None):
     while not done.wait(3):
         try:
-            post(origin, 'telemetry', secret, task=task_id, **sample())
+            report = inventory.report() if inventory else None
+            post(origin, 'telemetry', secret, task=task_id, inventory=report,
+                 performance=worker.performance if report and worker else None, **sample())
         except Exception:
             pass  # Monitoring must never retry inference or interfere with results.
 
@@ -126,8 +128,9 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
             revision=os.environ.get('FLASHHOOK_WORKER_REVISION','')
             caps=studio.capability() if studio else None
             started=time.monotonic()
+            report_inventory=inventory.report() if inventory else None
             reply=post(origin,'poll',secret,ready=ready,revision=revision,studio=caps,
-                       inventory=inventory.report() if inventory else None,
+                       inventory=report_inventory, performance=worker.performance if report_inventory else None,
                        follow=bool(follow and follow.is_set() and revision),agent=agent() if agent else None,**sample())
             if not isinstance(reply,dict) or 'task' not in reply:
                 raise ValueError('Invalid poll response')
@@ -152,7 +155,7 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
                 if ready and not stop.is_set():
                     report('Running Qwen on this laptop…')
                     done = threading.Event()
-                    threading.Thread(target=heartbeat, args=(origin, secret, task['id'], done), daemon=True).start()
+                    threading.Thread(target=heartbeat, args=(origin, secret, task['id'], done, inventory, worker), daemon=True).start()
                     try:
                         result = process(worker,task)
                     except Exception:

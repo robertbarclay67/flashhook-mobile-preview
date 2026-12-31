@@ -31,6 +31,7 @@ class Worker:
         self.capabilities = set(capabilities)
         self.transport = transport or LocalTransport()
         self.resources = None
+        self.performance = None
         self.token_loader = token_loader or self.installed_token
         with self.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS dispatches (id TEXT PRIMARY KEY, ticket TEXT UNIQUE NOT NULL, state TEXT NOT NULL, job TEXT, hash TEXT, updated REAL NOT NULL)')
@@ -104,6 +105,10 @@ class Worker:
             if owner:
                 self.release(owner)
 
+    def measure(self, reply, operation):
+        from hardware import ollama_performance
+        self.performance = ollama_performance(reply, operation)
+
     def execute(self, op, req):
         if op == 'capacity':
             with self.connect() as db:
@@ -143,10 +148,10 @@ class Worker:
                 'Decompose this project into exactly two independent tasks: a Shapecast 3D prop prompt and a writing task you can complete while it generates. '
                 'Return JSON with only summary, assetPrompt, writingTask. assetPrompt at most 1400 characters; writingTask at most 4000. '
                 'Do not invent generation settings. Preserve locked constraints.\nPROJECT DATA:\n' + brief + '\nLOCKED CONSTRAINTS:\n' + constraints,
-                structured=True)
+                structured=True, measured=self.measure)
         if op == 'write':
             instruction = text(req.get('instruction'), 9000, 'Writing task')
-            return {'text': ollama(self.transport, 'Complete this project writing task. Return the usable text; do not claim a 3D asset is finished.\n' + instruction)}
+            return {'text': ollama(self.transport, 'Complete this project writing task. Return the usable text; do not claim a 3D asset is finished.\n' + instruction, measured=self.measure)}
         manager = self.manager()
         if op == 'prepare':
             schema, digest, doc = manager.schema()

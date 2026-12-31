@@ -157,9 +157,63 @@ function projectPage(){
 }
 
 
-const tools={qwen:'Qwen',ollama:'Ollama',shapecast:'Shapecast',bambu:'Bambu Studio',orca:'OrcaSlicer',resolve:'DaVinci Resolve'};
+const tools={qwen:'Qwen',ollama:'Ollama',shapecast:'Shapecast',meshy:'Meshy desktop',meshmixer:'Meshmixer',meshlab:'MeshLab',blender:'Blender',freecad:'FreeCAD',openscad:'OpenSCAD',bambu:'Bambu Studio',orca:'OrcaSlicer',prusa:'PrusaSlicer',cura:'UltiMaker Cura',resolve:'DaVinci Resolve',comfyui:'ComfyUI',ltxdesktop:'LTX Desktop',wan2gp:'Wan2GP',pinokio:'Pinokio',
+obs:'OBS Studio',ffmpeg:'FFmpeg',audacity:'Audacity',reaper:'REAPER',lmms:'LMMS',
+whisper:'Whisper CLI',piper:'Piper TTS',kdenlive:'Kdenlive',shotcut:'Shotcut',gimp:'GIMP',krita:'Krita',inkscape:'Inkscape',libreoffice:'LibreOffice',
+xtoolstudio:'xTool Studio',xcs:'xTool Creative Space (legacy)',lightburn:'LightBurn',cricut:'Cricut Design Space',
+kicad:'KiCad',arduino:'Arduino IDE',arduinocli:'Arduino CLI',platformio:'PlatformIO',espidf:'ESP-IDF'};
+const toolGroups={'AI planning & 3D generation':['qwen','ollama','shapecast','meshy'],'AI image & video':['comfyui','ltxdesktop','wan2gp'],'Mesh, modeling & CAD':['meshmixer','meshlab','blender','freecad','openscad'],'Slicing':['bambu','orca','prusa','cura'],'Video & capture':['resolve','obs','ffmpeg','kdenlive','shotcut'],'Audio & speech':['audacity','reaper','lmms','whisper','piper'],'Artwork & graphics':['gimp','krita','inkscape'],'Documents':['libreoffice'],
+'Laser & craft':['xtoolstudio','xcs','lightburn','cricut'],'Electronics & firmware':['kicad','arduino','arduinocli','platformio','espidf'],'Launchers':['pinokio']};
+const numeric=x=>Number.isFinite(x);
+const unit=(x,u)=>numeric(x)?esc(x)+u:'—';
+const localDate=x=>numeric(x)?esc(new Date(x*1000).toLocaleString()):'—';
+const uptime=x=>numeric(x)?Math.floor(x/86400)+'d '+Math.floor(x%86400/3600)+'h '+Math.floor(x%3600/60)+'m':'—';
+const pairMetric=(label,value)=>'<div class="row between"><span>'+label+'</span><b class="wrap">'+value+'</b></div>';
+function detailMetrics(d,on){
+  const h=d?.inventory?.hardware;
+  if(!h)return '<p class="caption">Detailed sensor report unavailable. Enable inventory sharing and update this agent.</p>';
+  const current=on&&numeric(h.sampledAt)&&Math.abs(Date.now()/1000-h.sampledAt)<90;
+  const value=(v,u)=>current?unit(v,u):'—';
+  return '<p class="caption">Hardware sample · '+localDate(h.sampledAt)+(current?'':' · stale or offline')+'</p>'+
+    pairMetric('CPU temperature',value(h.cpuTempC,' °C'))+
+    pairMetric('GPU temperature',value(h.gpuTempC,' °C'))+
+    pairMetric('GPU power',value(h.gpuPowerW,' W'))+
+    pairMetric('RAM available',current?gib(h.ramAvailableMiB):'—')+
+    pairMetric('GPU VRAM used',current&&numeric(h.vramUsedMiB)?gib(h.vramUsedMiB)+' / '+gib(h.vramTotalMiB):'—')+
+    (numeric(h.gttTotalMiB)?pairMetric('GPU GTT (shared)',current?gib(h.gttUsedMiB)+' / '+gib(h.gttTotalMiB):'—'):'')+
+    pairMetric('Home disk free',current&&numeric(h.diskFreeMiB)?gib(h.diskFreeMiB)+' / '+gib(h.diskTotalMiB):'—')+
+    pairMetric('Uptime',current?uptime(h.uptimeSeconds):'—');
+}
+function qwenMetrics(p){
+  if(!p)return '<p class="caption">No measured Qwen job since agent start.</p>';
+  return '<p class="caption">Last successful '+(p.operation==='plan'?'plan':'writing')+' · '+localDate(p.sampledAt)+'</p>'+
+    pairMetric('Generation',numeric(p.evalNs)&&p.evalNs>0?(p.evalCount/(p.evalNs/1e9)).toFixed(1)+' tokens/s':'—')+
+    pairMetric('Output tokens',unit(p.evalCount,''))+
+    pairMetric('Prompt tokens',unit(p.promptCount,''))+
+    pairMetric('Prompt processing',numeric(p.promptCount)&&numeric(p.promptNs)&&p.promptNs>0?(p.promptCount/(p.promptNs/1e9)).toFixed(1)+' tokens/s':'—')+
+    pairMetric('Ollama duration',numeric(p.totalNs)?(p.totalNs/1e9).toFixed(2)+' s':'—')+
+    pairMetric('Model load',numeric(p.loadNs)?(p.loadNs/1e9).toFixed(2)+' s':'—');
+}
+const workflowTools={
+  flash:{name:'Flash-Hook',summary:'Music, comedy, creator, venture and teleprompter',keys:['qwen','ollama','comfyui','ltxdesktop','wan2gp','pinokio','resolve','obs','ffmpeg','audacity','reaper','lmms','whisper','piper','kdenlive','shotcut','gimp','krita','inkscape','libreoffice','shapecast','meshy','blender']},
+  cortex:{name:'Cortex Workshop',summary:'3D printing, laser, vinyl and artwork preparation',keys:['qwen','shapecast','meshy','meshmixer','meshlab','blender','freecad','openscad','bambu','orca','prusa','cura','comfyui','gimp','krita','inkscape','xtoolstudio','xcs','lightburn','cricut']},
+  r2:{name:'R2 project',summary:'Droid CAD, electronics, firmware and voice',keys:['qwen','ollama','piper','whisper','shapecast','blender','freecad','openscad','meshlab','bambu','orca','kicad','arduino','arduinocli','platformio','espidf','inkscape']}
+};
+function assetTools(filter){
+  const view=workflowTools[filter], keys=view?.keys;
+  const chooser=view?group(item('asset-tools','back','All workflow tools','Compare the full fleet')):
+    group(...Object.entries(workflowTools).map(([k,v])=>item('tool-module:'+k,'grid',v.name,v.summary)));
+  modal(view?view.name+' · Tools':'AI Director · Tool inventory',chooser+
+    '<p>Available = approved, connected adapter. Detected tools require qualification before automatic dispatch. Meshy web/API access is not verified by a local installation scan. Pinokio is a launcher, not an engine.</p>'+
+    (filter==='cortex'?'<p>Laser and printer preparation only. The xTool M2 uses xTool Studio; LightBurn and legacy XCS are not M2 control adapters.</p>':'')+
+    (filter==='r2'?'<p>Firmware and electronics preparation only. No automatic flash, drive or actuator control.</p>':'')+
+    Object.entries(toolGroups).filter(([_,names])=>!keys||names.some(k=>keys.includes(k))).map(([category,names])=>'<h3>'+category+'</h3>'+group(...names.filter(k=>!keys||keys.includes(k)).map(k=>{
+      const reports=devices().map(n=>({n,t:data.devices?.[n.id]?.inventory?.tools?.[k]})).filter(x=>x.t?.detected);
+      return read('cube',tools[k],reports.length?reports.map(({n,t})=>esc(n.label)+' · '+toolLabel(t)).join(' · ')+(reports.filter(x=>x.t.available).length>1?' · Multiple ready devices':''):'No detection in shared inventory',reports.some(x=>x.t.available)?'green':'gray');
+    }))).join(''));
+}
 const gib=x=>Number.isFinite(x)?(x/1024).toFixed(1)+' GiB':'—';
-const toolLabel=t=>!t?.detected?'Not detected':!t.compatible?'Detected · compatibility unverified':!t.shared?'Detected · private':t.available?'Shared · available':'Shared · unavailable';
+const toolLabel=t=>!t?'Not reported':!t.detected?'Not detected':!t.compatible?(t.localApi?'Detected · local API responding · adapter not qualified':'Detected · adapter not qualified'):!t.shared?'Detected · private':t.available?'Shared · available':'Shared · unavailable';
 const agentFor=n=>local(n)?data.slicing?.coordinatorAgent:worker(n.id)?.agent;
 const version=a=>a?.version?' · v'+esc(a.version):'';
 const role=n=>local(n)?'Coordinator':agentFor(n)?.platform==='linux'?'Linux agent':'Cloud agent';
@@ -170,6 +224,7 @@ function deviceRow(n){
 }
 function devicesPage(){
   return bar()+head('Devices',count())+`<div class="stack">${group(...devices().map(deviceRow))}
+    ${item('asset-tools','cube','AI Director tool inventory','Compare software and available adapters')}
     ${item('settings','sliders','Device settings','Pairing, startup and updates')}</div>`;
 }
 function devicePage(){
@@ -184,14 +239,16 @@ function devicePage(){
     `${gib(vram.freeMiB)} free of ${gib(vram.totalMiB)}`:
     on&&Number.isFinite(inv?.freeVramMiB)?`${gib(inv.freeVramMiB)} free at discovery`:'No recent report';
   const startup=local(n)?({registered:'Startup task registered',disabled:'Disabled'}[a?.startup]||'Unverified'):
-    a?.startup!=null?`${a.startup?'Starts at sign-in':'Manual start'} · Auto-resume ${a.resume?'on':'off'}`:'Unverified';
+    a?.startup!=null?`${a.startup?(a.platform==='linux'?'User service registered':'Starts at sign-in'):'Manual start'} · Auto-resume ${a.resume?'on':'off'}`:'Unverified';
   const priority=data.priority?.[n.id];
   return bar('devices')+head(esc(n.label),role(n)+version(a),available(n))+`<div class="stack tight">
     ${!on?'<div class="caption warn">No recent heartbeat. Check the private connection and resume sharing on this device.</div>':''}
     <div class="card dashMetric">${metrics}<div class="row between"><b>VRAM</b><span>${memory}</span></div></div>
+    <div class="card dashMetric"><h3>Hardware performance</h3>${detailMetrics(d,on)}</div>
+    ${n.capabilities?.includes('qwen')?'<div class="card dashMetric"><h3>Qwen performance</h3>'+qwenMetrics(d?.performance)+'</div>':''}
     ${group(
       priority?read('zap','Shapecast priority',!priority.enabled?'Off':priority.active?'Active':priority.draining?'Waiting for idle':'Standby','green'):'',
-      w?read('layers','Bambu Studio',on?(w.ready?'Ready for slicing':esc(w.message||'Unavailable')):'Offline',on&&w.ready?'green':'gray'):'',
+      w&&a?.platform!=='linux'?read('layers','Bambu Studio',on?(w.ready?'Ready for slicing':esc(w.message||'Unavailable')):'Offline',on&&w.ready?'green':'gray'):'',
       a?.platform==='linux'?read('wire','Shared mode',a.mode==='qwen'?'Qwen':'Telemetry only'):'',
       read('power','Automatic startup',(on?'':'Last reported · ')+startup),
       item('hardware','grid','Hardware & tools',inv?`${esc(inv.platform)} · ${esc(inv.arch)} · ${gib(inv.ramMiB)} RAM`:'Waiting for discovery'),
@@ -200,12 +257,15 @@ function devicePage(){
     )}${window.phoneExtension?.device?.(data,n)||''}</div>`;
 }
 function hardware(){
-  const n=node(deviceId),inv=data.devices?.[n?.id]?.inventory;
-  if(!inv)return modal('Hardware & tools','<p>No hardware report yet.</p>');
+  const n=node(deviceId),inv=data.devices?.[n?.id]?.inventory,h=inv?.hardware||{};
+  if(!inv)return modal('Hardware & tools','<p>No hardware report yet. Check the agent inventory permission.</p>');
   modal('Hardware & tools',`<p class="wrap">${esc(n.label)} · ${connected(n)?'Last inventory':'Offline · Last known inventory'}</p>`+
-    group(read('grid',`${esc(inv.platform)} · ${esc(inv.arch)}`,`${esc(inv.cpuThreads??'—')} CPU threads · ${gib(inv.ramMiB)} RAM`),
-    read('desk',`${esc(inv.gpu?.toUpperCase()||'Unknown')} GPU`,`${gib(inv.vramMiB)} VRAM · ${gib(inv.freeVramMiB)} free at discovery`))+
-    group(...Object.entries(tools).map(([k,t])=>read('cube',t,toolLabel(inv.tools?.[k]),inv.tools?.[k]?.available?'green':'gray'))));
+    group(read('grid',esc(h.cpuModel||h.board||inv.platform+' · '+inv.arch),`${esc(inv.platform)} · ${esc(inv.arch)} · ${esc(h.physicalCores??'—')} physical cores · ${esc(inv.cpuThreads??'—')} threads · ${gib(inv.ramMiB)} RAM`),
+    read('desk',esc(h.gpuModel||inv.gpu?.toUpperCase()||'Unknown')+' GPU',`${gib(inv.vramMiB??h.vramTotalMiB)} VRAM · ${esc(h.gpuPciId||'PCI identity unavailable')}`),
+    numeric(h.activeCUs)?read('grid','Active GPU compute units',unit(h.activeCUs,' CUs')+' · '+esc(h.cuSource)):'',
+    numeric(h.cuWriteMode)?read('info','BC-250 driver mode',unit(h.cuWriteMode,'')+' · Configured mode, not a CU count'):'',
+    h.osRelease||h.kernel?read('info',esc(h.osRelease||inv.platform),esc(h.kernel||'Kernel unavailable')):'')+
+    Object.entries(toolGroups).map(([category,keys])=>'<h3>'+category+'</h3>'+group(...keys.map(k=>read('cube',tools[k],inv.tools?.[k]?toolLabel(inv.tools[k]):'Not reported by this agent',inv.tools?.[k]?.available?'green':'gray')))).join(''));
 }
 const grantNames={qwen:'Qwen planning and writing',studio:'Bambu Studio slicing',inventory:'Hardware and software inventory'};
 const memberList=()=>data.network?.members||[];
@@ -328,7 +388,7 @@ function createPage(){
     <label class="field">Constraints (optional)<input name="constraints" maxlength="500" placeholder="Size, style or audience"></label>
     ${pick('textNode','Qwen · Plan & write','qwen')}${pick('assetNode','Shapecast · Model','shapecast')}
     <button class="primary">Create plan${ic('arrow')}</button><p>This sends a planning request to Qwen. Review the plan in the classic workspace before starting generation.</p>
-  </form>`;
+  </form>${group(item('asset-tools','cube','AI Director tool inventory','See available and detected tools'))}`;
 }
 const pages={home,projects:projectsPage,project:projectPage,create:createPage,devices:devicesPage,device:devicePage,settings:settingsPage};
 function render(force=false){
@@ -526,6 +586,8 @@ async function dispatch(act){
   if(name==='layer')return layer(arg);
   if(act==='details')return details();
   if(act==='hardware')return hardware();
+  if(act==='asset-tools')return assetTools();
+  if(name==='tool-module'&&Object.hasOwn(workflowTools,arg))return assetTools(arg);
   if(act==='updates')return updates();
   if(act==='send')return send();
   if(act==='approval')return approval();

@@ -188,6 +188,10 @@ class CloudHandler(Handler):
                 if self.server.control:result['updates']=self.server.control.info()
                 if not result['demo']:
                     discovery.include_host(result, getattr(self.server, 'inventory_probes', {}))
+                    for nid, device in devices.items():
+                        if device.get('inventory') and nid in getattr(self.server, 'inventory_probes', {}):
+                            local_worker = getattr(cloud.clients.get(nid), 'worker', None)
+                            device['performance'] = getattr(local_worker, 'performance', None)
             elif route == 'nodes':
                 result = cloud.directory()
             elif route == 'create':
