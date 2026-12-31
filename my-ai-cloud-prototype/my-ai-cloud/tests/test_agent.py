@@ -195,6 +195,35 @@ class Agent(unittest.TestCase):
             self.assertFalse(perm.enabled())
             self.assertEqual(post.call_count,1)
 
+    def test_windows_reconnect_keeps_old_token_revoked_and_replaces_profile(self):
+        from recovery_identity import Identity
+        old=dict(id='pull-'+'1'*20,origin='https://demo.test.ts.net',token='a'*64,scopes=['inventory','qwen','studio'])
+        self.pair.write_bytes(json.dumps(old).encode())
+        stop=threading.Event();stop.wait=lambda _delay:False
+        events=[];claims=[]
+        identity=Identity(self.home,protect=lambda raw,decrypt=False:raw)
+        def post(origin,action,credentials=None,**kw):
+            if action=='recover':
+                self.assertIsNone(credentials)
+                self.assertNotIn(old['token'],str(kw))
+                claims.append(kw)
+                if len(claims)==1:return {'pending':True}
+                return dict(id='pull-'+'2'*20,scopes=['inventory','qwen','studio'])
+            self.assertEqual(action,'poll')
+            if credentials['id']==old['id']:
+                raise Problem(403,'Revoked')
+            self.assertNotEqual(credentials['token'],old['token'])
+            stop.set()
+            return dict(task=None)
+        with patch('laptop.protect',side_effect=lambda raw,decrypt=False:raw),patch('laptop.Worker'), \
+             patch('laptop.sample',return_value={}),patch('laptop.post',side_effect=post):
+            laptop.share(self.home,old['origin'],'',stop,events.append,recovery=identity)
+        saved=json.loads(self.pair.read_bytes())
+        self.assertEqual(saved['id'],'pull-'+'2'*20)
+        self.assertEqual(claims[0],claims[1])
+        self.assertNotIn(old['token'],str(events))
+        self.assertTrue(any('waiting for approval' in str(x) for x in events))
+
     def test_rejected_pairing_does_not_loop(self):
         secret=dict(origin='https://demo.test.ts.net',id='node',token='private')
         with patch('laptop.protect',return_value=json.dumps(secret).encode()), \
