@@ -86,6 +86,39 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(read(self.home/'request.json')['commit'],'b'*40)
         self.assertTrue(self.server.draining)
 
+    def test_latest_and_failed_checks_clear_previous_offer(self):
+        with patch('maintenance.available',return_value='b'*40):
+            status=self.call('check')
+        self.assertEqual(status['offer'],'b'*40)
+        self.assertEqual(status['installed'],'a'*40)
+        self.assertTrue(status['checked'])
+        with patch('maintenance.available',return_value=None):
+            status=self.call('check')
+        self.assertEqual(status['commit'],status['installed'])
+        self.assertIsNone(status['offer'])
+        self.assertEqual(status['note'],'')
+        with self.assertRaises(Problem):self.call('install',commit='b'*40)
+        with patch('maintenance.available',return_value='b'*40):self.call('check')
+        with patch('maintenance.available',side_effect=Problem(503,'Offline')):
+            with self.assertRaises(Problem):self.call('check')
+        status=self.call('status')
+        self.assertIsNone(status['offer'])
+        self.assertEqual(status['note'],'Offline')
+        self.assertFalse(status['checking'])
+        with self.assertRaises(Problem):self.call('install',commit='b'*40)
+        with patch('maintenance.available',return_value='b'*40):self.call('check')
+        with patch('maintenance.available',side_effect=OSError('fixture')):self.control.check()
+        self.assertIsNone(self.call('status')['offer'])
+        self.assertIn('GitHub check failed',self.call('status')['note'])
+        self.assertFalse(self.server.draining)
+
+    def test_install_held_while_check_is_running(self):
+        with patch('maintenance.available',return_value='b'*40):self.call('check')
+        self.control.checking=True
+        with self.assertRaises(Problem):self.call('check')
+        with self.assertRaises(Problem):self.call('install',commit='b'*40)
+        self.assertFalse(self.server.draining)
+
     def test_backup_and_rollback(self):
         root=self.home.parent
         (root/'new').mkdir()

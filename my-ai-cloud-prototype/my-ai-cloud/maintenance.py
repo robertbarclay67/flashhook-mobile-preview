@@ -195,10 +195,14 @@ class Control:
                 if target and self.policy['auto'] and not self.policy['pending'] and not self.action:
                     self.save(pending=dict(action='install',commit=target))
         except Exception as err:
-            self.note=err.message if isinstance(err,Problem) else 'GitHub check failed. Will retry.'
+            with self.lock:
+                self.offer=None
+                self.checked=time.time()
+                self.note=err.message if isinstance(err,Problem) else 'GitHub check failed. Will retry.'
         finally:
-            self.next_check=time.monotonic()+900
-            self.checking=False
+            with self.lock:
+                self.next_check=time.monotonic()+900
+                self.checking=False
 
     def dispatch(self,server,job):
         with server.activity:
@@ -254,10 +258,22 @@ class Control:
             if action not in (*ACTIONS,'check','enable','pause','cancel'):raise Problem(400,'Unknown maintenance action.')
             self._verify_pin(data.get('password'))
             if action=='check':
-                self.offer=available(self.home,state['commit'])
-                self.checked=time.time()
-                self.note=''
-                return dict(commit=self.offer or state['commit'],current=state['commit'])
+                if self.checking:raise Problem(409,'Update check already in progress. Refresh status.')
+                self.checking=True
+                self.current=state['commit']
+                try:
+                    self.offer=available(self.home,self.current)
+                    self.checked=time.time()
+                    self.note=''
+                except Exception as err:
+                    self.offer=None
+                    self.checked=time.time()
+                    self.note=err.message if isinstance(err,Problem) else 'GitHub check failed. Will retry.'
+                    if isinstance(err,Problem):raise
+                    raise Problem(503,self.note) from None
+                finally:
+                    self.checking=False
+                return dict(commit=self.offer or self.current,current=self.current,**self.info())
             if data.get('confirm')!=action.upper():raise Problem(400,'Confirm the selected action.')
             if action in ('pause','cancel','enable'):
                 if action=='enable' and self.policy['pending']:raise Problem(409,'A switch is queued.')
@@ -267,7 +283,8 @@ class Control:
             if self.policy['pending']:raise Problem(409,'Cancel queued maintenance first.')
             if action=='reboot' and not state.get('allowReboot'):raise Problem(403,'Windows reboot is disabled on this host.')
             if action=='rollback' and not state.get('previous'):raise Problem(409,'No previous managed version.')
-            if action=='install' and (not self.offer or self.offer==state['commit'] or data.get('commit')!=self.offer):
+            if action=='install' and (self.checking or self.note or not self.offer or
+                                      self.offer==state['commit'] or data.get('commit')!=self.offer):
                 raise Problem(409,'Check for a new revision first.')
             job=dict(action=action,commit=self.offer if action=='install' else None)
             if action in ('install','rollback'):

@@ -400,9 +400,19 @@ async function storeAccess(form,fields){
   closeModal();await refresh(true);notify(id==='rules'?'Rules saved.':id==='revoke'?'Device disconnected.':id==='recover'?'Reconnect approved.':id==='forget'||id==='block-reconnect'?'Device forgotten.':'Open invitation cancelled.');
 }
 
+function updateSummary(u){
+  if(!u)return 'Managed updates unavailable';
+  if(u.pending)return 'Queued · waiting for idle';
+  if(u.checking)return 'Checking for updates…';
+  if(u.note)return u.note;
+  if(!u.checked)return 'Waiting for update check';
+  if(!/^[0-9a-f]{40}$/.test(u.installed||''))return 'Installed revision unavailable';
+  if(!u.offer||u.offer===u.installed)return 'Up to date · latest version installed';
+  return /^[0-9a-f]{40}$/.test(u.offer)?'Update available':'Update revision unavailable';
+}
 function settingsPage(){
   const u=data.updates,a=data.slicing?.coordinatorAgent;
-  const updates=u?(u.pending?'Queued · waiting for idle':u.checking?'Checking…':u.offer?'Update available':esc(u.note||'No pending update')):'Managed updates unavailable';
+  const updates=esc(updateSummary(u));
   return bar()+head('Settings','Personal Distributed AI'+version(a))+`<div class="stack">
     ${group(item('devices','devices','Devices & startup',count()),item('updates','refresh','Software updates',updates))}
     ${privateControls()}${window.phoneExtension?.settings?.(data)||''}
@@ -470,9 +480,10 @@ function details(){
 }
 function updates(){
   const u=data.updates;
+  const status=updateSummary(u);
   modal('Software updates',group(read('refresh','Automatic updates',u?u.auto?'Enabled':'Disabled':'Unavailable'),
     read('history','Installed revision',esc(u?.installed?.slice(0,12)||'Unknown')),
-    read('clock','Status',u?.pending?'Queued for idle':esc(u?.note|| (u?.offer?'Update available':'No pending request'))))+
+    read('clock','Status',esc(status)))+
     '<p>Open Settings &amp; connections in the classic workspace for updates and rollback.</p>'+classic());
 }
 

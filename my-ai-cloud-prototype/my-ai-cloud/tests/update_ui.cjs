@@ -3,8 +3,8 @@ test('mobile maintenance banner differentiates available, queued, rollback and p
   const nodes={}, $=id=>nodes[id]??={};
   const s=fs.readFileSync(path.join(__dirname,'../web/app.js'),'utf8');
   const ctx=vm.createContext({$,formatTime:String});
-  vm.runInContext(s.slice(s.indexOf('function showUpdates('),s.indexOf("$('updateNotice').addEventListener(")),ctx);
-  ctx.showUpdates({auto:false,offer:'abcdef012345'});
+  vm.runInContext(s.slice(s.indexOf("let offeredRelease=''"),s.indexOf("$('updateNotice').addEventListener(")),ctx);
+  ctx.showUpdates({auto:false,installed:'a'.repeat(40),offer:'b'.repeat(40),checked:1});
   assert.match($('updateNotice').textContent,/available/);
   ctx.showUpdates({auto:true,pending:{action:'install',commit:'abcdef012345'}});
   assert.match($('updateNotice').textContent,/waiting for idle/);

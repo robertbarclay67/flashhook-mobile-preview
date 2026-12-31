@@ -83,9 +83,10 @@
             <div id="maintTools" hidden>
               <label for="maintPass">4-digit workspace PIN</label>
               <input type="password" autocomplete="off" id="maintPass" inputmode="numeric" maxlength="4">
+              <p id="maintAvailability" class="muted" role="status">Waiting for update check.</p>
               <div class="actions">
                 <button type="button" id="maintCheck">Check for updates</button>
-                <button type="button" id="maintInstall" hidden>Install when idle</button>
+                <button type="button" id="maintInstall" aria-describedby="maintAvailability" disabled>Install when idle</button>
                 <button id="maintEnable" type="button">Enable automatic updates</button>
                 <button id="maintPause" type="button" class="secondary">Pause automatic updates</button>
                 <button id="maintCancel" type="button" class="secondary" hidden>Cancel queue &amp; pause</button>

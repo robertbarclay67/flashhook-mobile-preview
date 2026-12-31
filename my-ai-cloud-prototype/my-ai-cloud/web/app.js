@@ -6,9 +6,14 @@ const say = (message, error = false) => { $('notice').textContent = message; $('
 async function api(route, data = {}) {
   const response = await fetch(route, { method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
     headers: { 'Content-Type': 'application/json', 'X-FlashHook-CSRF': csrf }, body: JSON.stringify(data) });
-  const result = await response.json();
+  let result;
+  try { result=await response.json(); }
+  catch(error) {
+    if(route==='/api/cloud/maintenance')throw Error('Coordinator response interrupted. Wait for any restart, then refresh status.');
+    throw error;
+  }
   if (!response.ok) {
-    if (response.status === 401) { resetInvitation(); clearSlices(); clearGpuApps(); if(snapshot?.updates && route==='/api/cloud/snapshot'){location.reload();throw Error('Reloading after session ended.');} clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { resetInvitation(); clearSlices(); clearGpuApps(); if(snapshot?.updates && route==='/api/cloud/snapshot'){location.reload();throw Error('Reloading after session ended.');} clearMaintenance(); clearModel(); importSequence++; $('workspace').hidden = true; $('unlock').hidden = false; }
     throw new Error(result.error || 'Coordinator request failed.');
   }
   return result;
@@ -748,6 +753,7 @@ async function refresh() {
     render();
   } catch (error) {
     clearInvitation(); clearSlices(); clearGpuApps();
+    if(!received)showUpdates(null,true);
     if ($('activityStamp')) $('activityStamp').textContent=received ? 'Connected · display error' : 'Disconnected · readings paused';
     throw error;
   } finally { polling = false; }
@@ -758,7 +764,6 @@ function clearModel() {
   updateChoices(null);
   updateRecovery(null);
   hideCode();
-  clearMaintenance();
   modelSequence++; modelKey = null; modelReady = false;
   modelViewer?.dispose(); modelViewer = null;
   $('modelViewport').hidden = true; $('modelAttach').hidden = true;
@@ -773,7 +778,7 @@ async function modelRequest(action, id, file = null) {
     body: file || '{}'
   });
   if (!response.ok) {
-    if (response.status === 401) { resetInvitation(); clearSlices(); clearGpuApps(); clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
+    if (response.status === 401) { resetInvitation(); clearSlices(); clearGpuApps(); clearMaintenance(); clearModel(); $('workspace').hidden = true; $('unlock').hidden = false; }
     const result = await response.json(); throw new Error(result.error || 'Model request failed.');
   }
   return action === 'view' ? response.arrayBuffer() : response.json();
@@ -901,7 +906,7 @@ async function printRequest(action,id,data={},file=null,mode=null){
   if(file)headers['X-FlashHook-Print-Mode']=mode;
   const response=await fetch('/api/print/'+action+'/'+id,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers,body:file||JSON.stringify(data)});
   if(!response.ok){
-    if(response.status===401){resetInvitation();clearSlices();clearGpuApps();clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
+    if(response.status===401){resetInvitation();clearSlices();clearGpuApps();clearMaintenance();clearModel();$('workspace').hidden=true;$('unlock').hidden=false;}
     const result=await response.json();throw new Error(result.error||'Print preparation failed.');
   }
   return ['generate','download','preview','native-image','coupon','assembly-preview','assembly-download'].includes(action)?response.arrayBuffer():response.json();
@@ -1138,7 +1143,7 @@ $('newProject').addEventListener('click', () => {
   if (!snapshot) return;
   importSequence++; creating = true; selected = null; reviewing = null; dirty = false; $('approval').checked = false; render();
 });
-$('lock').addEventListener('click', () => attempt(async () => { resetInvitation(); importSequence++; clearSlices(); clearGpuApps(); clearModel(); await api('/api/lock'); location.reload(); }));
+$('lock').addEventListener('click', () => attempt(async () => { resetInvitation(); importSequence++; clearSlices(); clearGpuApps(); clearMaintenance(); clearModel(); await api('/api/lock'); location.reload(); }));
 function loadName(){
   const n=snapshot?.nodes.find(n=>n.id===$('nameDevice').value);
   $('friendly').value=n && n.label!==n.original ? n.label : '';
@@ -1299,19 +1304,45 @@ attempt(async () => {
 });
 setInterval(() => attempt(refresh), 2000);
 
-function showUpdates(u){
+let offeredRelease='', maintenanceBusy=false, updateState=null;
+function updateAvailability(u){
+  if(!u)return {label:'Update status unavailable. Refresh status.',offer:''};
+  if(u.pending)return {label:u.pending.action==='rollback'?'Rollback queued · waiting for idle.':'Update queued · waiting for idle.',offer:''};
+  if(u.checking)return {label:'Checking for updates…',offer:''};
+  if(u.note)return {label:'Update check or maintenance unavailable: '+u.note,offer:''};
+  if(!u.checked)return {label:'Waiting for update check.',offer:''};
+  if(!/^[0-9a-f]{40}$/.test(u.installed||u.current||''))return {label:'Installed revision unavailable. Refresh status.',offer:''};
+  if(!u.offer || u.offer===(u.installed||u.current))return {label:'Up to date · latest version installed.',offer:''};
+  if(!/^[0-9a-f]{40}$/.test(u.offer))return {label:'Update revision unavailable. Check again.',offer:''};
+  return {label:'Update available · '+u.offer.slice(0,10),offer:u.offer};
+}
+function renderInstallState(){
+  const availability=updateAvailability(updateState);
+  offeredRelease=maintenanceBusy?'':availability.offer;
+  $('maintInstall').disabled=!offeredRelease;
+  $('maintAvailability').textContent=maintenanceBusy?'Contacting the coordinator…':availability.label;
+}
+function showUpdates(u,direct=false){
+  // Ignore unsolicited poll responses while a maintenance request is in flight.
+  // A delayed poll from before a check must not resurrect an older offer.
+  if(maintenanceBusy&&!direct)return;
+  if(u&&updateState&&u.installed===updateState.installed&&
+      (u.checked||0)<(updateState.checked||0))return;
+  updateState=u||null;
+  renderInstallState();
   const notice=$('updateNotice');
-  if(!u){notice.hidden=true;return;}
-  const pending=u.pending;
-  const info=pending?(pending.action==='rollback'?'Rollback':'Update '+pending.commit.slice(0,10))+' queued · waiting for idle':
-    u.note || (u.offer?'Update available · '+u.offer.slice(0,10):'');
+  if(!u){notice.hidden=true;$('updatePolicy').textContent='Update status unavailable.';return;}
+  const pending=u.pending, availability=updateAvailability(u);
+  const info=pending?(pending.action==='rollback'?'Rollback':'Update')+' queued · waiting for idle':
+    u.note || (availability.offer?availability.label:'');
   notice.hidden=!info;
   notice.textContent=info+' · Manage';
   $('maintEnable').hidden=u.auto || !!pending;
   $('maintPause').hidden=!u.auto || !!pending;
   $('maintCancel').hidden=!pending;
   $('updatePolicy').textContent='Automatic updates '+(u.auto?'on':'off')+' · Checks every 15 min · '+
-    (u.checking?'Checking…':u.checked?'Last checked '+formatTime(u.checked):'Waiting for first check')+' '+info;
+    (u.checking?'Checking…':u.checked?'Last checked '+formatTime(u.checked):'Waiting for first check')+
+    (info?' · '+info:'');
 }
 $('updateNotice').addEventListener('click',()=>{
   $('settingsPanel').open=true;
@@ -1319,14 +1350,14 @@ $('updateNotice').addEventListener('click',()=>{
   $('maintPanel').scrollIntoView({block:'start'});
   maintain('status');
 });
-let offeredRelease='', maintenanceBusy=false;
 function clearMaintenance(){
-  offeredRelease='';$('maintPass').value='';$('maintTools').hidden=true;
-  $('maintInstall').hidden=true;$('maintStatus').textContent='';
+  updateState=null;$('maintPass').value='';$('maintTools').hidden=true;
+  $('maintStatus').textContent='';renderInstallState();
 }
 async function maintain(action){
   if(maintenanceBusy)return;
   const message=$('maintStatus'), body={action};
+  if(action==='install'&&(!offeredRelease||$('maintInstall').disabled)){message.textContent='Check for an available update first.';return;}
   if(action!=='status'){
     body.password=$('maintPass').value;$('maintPass').value='';
     if(!/^[0-9]{4}$/.test(body.password)){message.textContent='Enter your four-digit PIN and try again.';$('maintPass').focus();return;}
@@ -1344,30 +1375,28 @@ async function maintain(action){
       if(action==='install')body.commit=offeredRelease;
     }
   }
-  maintenanceBusy=true;message.textContent='Contacting the coordinator…';
+  maintenanceBusy=true;renderInstallState();message.textContent='Contacting the coordinator…';
   try{
     const result=await api('/api/cloud/maintenance',body);
     if(action==='status'){
       hideCode();
-  clearMaintenance();
+      clearMaintenance();
       if(!result.enabled){message.textContent='Managed launch is not enabled on this coordinator.';return;}
-      showUpdates(result);
-      offeredRelease=result.offer||'';
-      $('maintInstall').hidden=!offeredRelease||!!result.pending;
+      showUpdates(result,true);
       $('maintTools').hidden=false;$('maintReboot').hidden=!result.reboot;$('maintRollback').hidden=!result.previous;
       message.textContent='Installed '+result.current.slice(0,12)+(result.previous?' · Previous '+result.previous.slice(0,12):'')+' · '+(result.message||'Ready');
     }else if(result.saved||result.queued){
-      showUpdates(result);
+      showUpdates(result,true);
       message.textContent=result.queued?'Queued. Active jobs will finish first.':'Update preference saved.';
     }else if(action==='check'){
-      offeredRelease=result.commit;$('maintInstall').hidden=result.current===result.commit;
-      message.textContent=result.current===result.commit?'Already current.':'Available revision '+result.commit;
+      showUpdates(result,true);
+      message.textContent=updateAvailability(result).label;
     }else{
       hideCode();
   clearMaintenance();message.textContent='Request accepted. Reopen this page after restart and check maintenance status.';
     }
-  }catch(e){message.textContent=e.message+' Check status before retrying.';}
-  finally{maintenanceBusy=false;}
+  }catch(e){updateState=null;message.textContent=e.message+' Check status before retrying.';}
+  finally{maintenanceBusy=false;renderInstallState();}
 }
 $('maintPanel').addEventListener('toggle',()=>{if($('maintPanel').open)maintain('status');else clearMaintenance();});
 for(const [id,action] of Object.entries({Refresh:'status',Enable:'enable',Pause:'pause',Cancel:'cancel',Check:'check',Install:'install',Restart:'restart',Rollback:'rollback',Reboot:'reboot'})){
