@@ -1718,25 +1718,15 @@ $('shareApply')?.addEventListener('click',async()=>{
 // Coordinator-bound invitations. Keep the one-time code in the visible panel only.
 const inviteScopeLabels={qwen:'Qwen planning and writing',studio:'Bambu Studio slicing',inventory:'Hardware and software inventory'};
 const inviteChecks=Object.keys(inviteScopeLabels);
-const inviteView={generation:0,timer:null,pending:false,members:'',expires:0};
+const inviteView={generation:0,timer:null,pending:false,members:'',expires:0,prior:new Set()};
 
 function inviteSummary(scopes){
   const labels=inviteChecks.filter(k=>scopes?.includes(k)).map(k=>inviteScopeLabels[k]);
   return labels.length ? ['Basic activity',...labels].join(' · ') : 'Basic activity only';
 }
-function invitation(){
-  const name=$('inviteName').value;
-  const scopes=inviteChecks.filter(k=>$('invite-'+k).checked);
-  return {name,scopes,valid:/^[a-zA-Z0-9._-]{1,63}$/.test(name)};
-}
 function syncInvitation(){
-  const {name,scopes,valid}=invitation();
   const freeze=inviteView.pending || inviteView.expires>0;
-  $('inviteName').disabled=freeze;
-  for(const k of inviteChecks)$('invite-'+k).disabled=freeze;
-  $('inviteReview').textContent=valid ? name+' · '+inviteSummary(scopes) :
-    (name?'Check the agent name. Use only the characters listed above.':'Enter an agent name to review access.');
-  $('inviteIssue').disabled=freeze||!valid;
+  $('inviteIssue').disabled=freeze;
   $('inviteCancel').disabled=inviteView.pending;
   $('invitePin').disabled=inviteView.pending;
   for(const b of $('inviteMembers').querySelectorAll?.('button')||[])b.disabled=inviteView.pending;
@@ -1752,8 +1742,7 @@ function clearInvitation(message=''){
   syncInvitation();
 }
 function resetInvitation(){
-  $('inviteName').value='';
-  for(const k of inviteChecks)$('invite-'+k).checked=false;
+  inviteView.prior.clear();
   $('inviteMembers').replaceChildren();
   inviteView.members='';
   clearInvitation();
@@ -1773,8 +1762,8 @@ function renderInvitations(s){
     checking:'Checking Tailscale on the coordinator…'};
   $('inviteLink').textContent=statuses[net.state]||'Tailscale status unavailable on the coordinator.';
   if(inviteView.expires && Date.now()>=inviteView.expires)clearInvitation('Code expired. Request a new code.');
-  if(inviteView.expires && net.members.some(m=>m.label?.toLowerCase()===$('inviteName').value.toLowerCase()))
-    clearInvitation('Device paired. Check its activity below.');
+  const paired=inviteView.expires&&net.members.find(m=>!inviteView.prior.has(m.id));
+  if(paired)clearInvitation('Device paired: '+(paired.hostname||paired.label)+'. Choose its display name in Device names.');
   const key=JSON.stringify(net.members);
   if(key!==inviteView.members){
     inviteView.members=key;
@@ -1784,7 +1773,7 @@ function renderInvitations(s){
     for(const m of net.members){
       const row=document.createElement('div'), title=document.createElement('strong');
       row.className='node';
-      title.textContent=m.label;
+      title.textContent=m.label+(m.hostname&&m.hostname!==m.label?' · '+m.hostname:'');
       const permissions=document.createElement('p');
       permissions.textContent=m.legacy?'Legacy pairing · Check permissions on the device.':inviteSummary(m.scopes);
       const revoke=document.createElement('button');
@@ -1799,20 +1788,19 @@ function renderInvitations(s){
 async function sendInvitation(action,member){
   if(inviteView.pending || $('invitePanel').hidden || !$('invitePanel').open ||
      !$('settingsPanel').open || $('workspace').hidden || document.hidden)return;
-  const {name,scopes,valid}=invitation(),pin=$('invitePin').value;
+  const pin=$('invitePin').value;
   $('invitePin').value='';
-  if(action==='invite' && (!valid || inviteView.expires))return;
+  if(action==='invite' && inviteView.expires)return;
   if(!/^[0-9]{4}$/.test(pin)){
     $('inviteResult').textContent='Enter your four-digit workspace PIN for this action.';
     $('invitePin').focus();return;
   }
   if(action==='revoke' && !confirm('Revoke access for '+member.label+'? Active work may be interrupted.'))return;
-  const body={action,pin};
-  if(action==='invite')Object.assign(body,{name,scopes});
+  const body={action:action==='invite'?'invite-scan':action,pin};
   if(action==='revoke')body.id=member.id;
   inviteView.pending=true;
   clearInvitation('Contacting coordinator…');
-  const generation=inviteView.generation, started=Date.now();
+  const generation=inviteView.generation, started=Date.now(), prior=new Set(JSON.parse(inviteView.members||'[]').map(m=>m.id));
   try{
     const result=await api('/api/cloud/enrollment',body);
     if(generation!==inviteView.generation || $('workspace').hidden || document.hidden ||
@@ -1822,9 +1810,10 @@ async function sendInvitation(action,member){
          !Number.isInteger(result.expiresIn)||result.expiresIn<1||result.expiresIn>300)throw Error();
       const expires=started+result.expiresIn*1000;
       if(expires<=Date.now()){clearInvitation('Code expired. Request a new code.');return;}
+      inviteView.prior=prior;
       inviteView.expires=expires;
       $('inviteCode').textContent=result.code;
-      $('inviteResult').textContent='Enter this code on '+name+' by '+new Date(expires).toLocaleTimeString()+'. Keep it private.';
+      $('inviteResult').textContent='Enter this code on the new device by '+new Date(expires).toLocaleTimeString()+'. Keep it private.';
       inviteView.timer=setTimeout(()=>clearInvitation('Code expired. Request a new code.'),expires-Date.now());
     }else{
       if(result.ok!==true)throw Error();
@@ -1838,8 +1827,6 @@ async function sendInvitation(action,member){
     inviteView.pending=false;syncInvitation();
   }
 }
-for(const id of ['inviteName',...inviteChecks.map(k=>'invite-'+k)])
-  $(id).addEventListener('input',()=>clearInvitation());
 $('inviteIssue').addEventListener('click',()=>sendInvitation('invite'));
 $('inviteCancel').addEventListener('click',()=>sendInvitation('cancel'));
 $('invitePanel').addEventListener('toggle',()=>{if(!$('invitePanel').open)clearInvitation();});

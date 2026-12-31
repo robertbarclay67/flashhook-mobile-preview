@@ -55,6 +55,7 @@ class PullClient:
         self.ready = False
         self.slicing = False
         self.pending = None
+        self.rescan_until = 0
 
     def permits(self,cap):
         return self.grants is None or cap in self.grants
@@ -234,9 +235,11 @@ class Directory:
             if not isinstance(name,str) or not re.fullmatch('[a-zA-Z0-9_.-]{1,63}', name):
                 raise Problem(400, 'Invalid device name.')
             grants=None
+            scan=False
             if self.invitation is not None:
                 bound,grants=self.invitation
-                if name.casefold()!=bound:
+                scan=bound is None
+                if bound is not None and name.casefold()!=bound:
                     raise Problem(403,'Pairing code belongs to another device name.')
             if len(self.cloud.config['nodes']) >= 16:
                 raise Problem(409, 'Directory full.')
@@ -256,7 +259,20 @@ class Directory:
             self.attach(node,name,digest,grants)
             result=dict(id=node,token=secret)
             if grants is not None:result['scopes']=grants
+            if scan:result['scanInventory']=True
             return result
+
+    def refresh_inventory(self, node):
+        with self.lock:
+            client=self.workers.get(node)
+            if not client:
+                raise Problem(404,'Unknown device.')
+            if not client.permits('inventory'):
+                raise Problem(403,'Inventory sharing is not granted.')
+            if client.last is None or time.monotonic()-client.last>=15:
+                raise Problem(409,'Device offline. Try again after it reconnects.')
+            client.rescan_until=time.monotonic()+120
+            return {'queued':True}
 
     def telemetry(self):
         with self.lock:
@@ -315,9 +331,15 @@ class Directory:
                     if idle(self.cloud.store):
                         client.ready=False
                         return dict(task=None,release=self.release)
+                extra={}
                 if self.slicing and client.permits('studio'):
                     extra=self.slicing.poll(data['id'],client,data.get('studio'),not job)
-                    if not job:return dict(task=None,**extra)
+                if not job:
+                    if not client.slicing and not extra.get('slice') and not extra.get('openPlate') and client.rescan_until:
+                        if client.rescan_until>=time.monotonic() and client.permits('inventory'):
+                            extra['rescan']=True
+                        client.rescan_until=0
+                    return dict(task=None,**extra)
                 if job and not job['taken']:
                     rules=getattr(self.cloud,'sharing',None)
                     if job['done'].is_set() or not client.ready or (rules and rules.reason(data['id'],'qwen')):

@@ -27,9 +27,10 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
     if(pathName==='/api/session')return route.fulfill({json:{authorized:true,csrf:'fixture'}});
     assert.equal(req.headers()['x-flashhook-csrf'],'fixture');
     if(pathName==='/api/cloud/snapshot')return route.fulfill({json:s});
-    if(['/api/cloud/sharing','/api/cloud/enrollment'].includes(pathName)){
+    if(['/api/cloud/sharing','/api/cloud/enrollment','/api/cloud/pairing','/api/cloud/inventory-refresh'].includes(pathName)){
       const b=req.postDataJSON();changes.push(b);
-      return route.fulfill({json:b.action==='invite'?{code:'001122334455',expiresIn:300}:{ok:true}});
+      if(b.action==='rename'){s.nodes.find(n=>n.id===b.id).label=b.name;return route.fulfill({json:{label:b.name}});}
+      return route.fulfill({json:b.action==='invite-scan'?{code:'001122334455',expiresIn:300}:{ok:true}});
     }
     errors.push(pathName);return route.abort();
   });
@@ -43,13 +44,10 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
   await tap('settings');
   assert.ok(await p.locator('#screen').evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1));
   await tap('private');await tap('invite');
-  await p.fill('#invite [name="hostname"]','Test-Laptop');
-  await p.check('#invite [value="studio"]');
-  await p.click('#invite button');
-  await p.waitForSelector('#issue');
+  assert.equal(await p.locator('#issue [name=hostname],#issue input[type=checkbox]').count(),0);
   assert.equal(changes.length,0);
   await send('issue');
-  assert.deepEqual(changes[0],{action:'invite',name:'Test-Laptop',scopes:['studio'],pin:'1234'});
+  assert.deepEqual(changes[0],{action:'invite-scan',pin:'1234'});
   assert.equal(await p.innerText('#privateCode'),'001122334455');
   await tap('withdraw');await send('withdraw');
   assert.equal(await p.locator('#privateCode').count(),0);
@@ -65,5 +63,17 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
   assert.ok(await p.locator('.dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await send('rules');
   assert.deepEqual(changes[3],{node:'pc',pin:'1234',rule:{...s.sharing.pc.rule,start:1320,end:435,minFreeMiB:6144,prefer:true}});
+  await tap('devices');await tap('invite');await send('issue');
+  s.network.members.push({id:'new',hostname:'DESKTOP-TEST',label:'DESKTOP-TEST',scopes:['qwen','studio','inventory'],legacy:false});
+  s.nodes.push({id:'new',original:'DESKTOP-TEST',label:'DESKTOP-TEST',transport:'outbound',capabilities:['qwen']});
+  s.devices.new={age:0};
+  await p.evaluate(()=>window.refreshPhone());
+  assert.match(await p.innerText('.dialog'),/DESKTOP-TEST/);
+  await tap('name-paired:new');
+  await p.fill('#rename [name=alias]','LAPTOP');
+  await p.click('#rename button');
+  await p.waitForFunction(()=>document.querySelector('#screen').textContent.includes('LAPTOP'));
+  assert.deepEqual(changes[5],{action:'rename',id:'new',name:'LAPTOP'});
+  await tap('hardware');await tap('rescan');assert.deepEqual(changes[6],{node:'new'});
   assert.deepEqual(errors,[]);
 });

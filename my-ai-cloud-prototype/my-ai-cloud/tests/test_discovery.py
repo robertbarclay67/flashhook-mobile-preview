@@ -132,6 +132,22 @@ class DiscoveryTests(unittest.TestCase):
             self.assertIsNone(cache.get())
             self.assertTrue(seen.wait(1))
             self.assertIsNone(cache.get())
+            self.assertIsNone(cache.refresh())
             self.assertEqual(cache.probe.call_count,1)
         finally:
             done.set()
+
+
+    def test_rescan_refreshes_cache_and_is_rate_limited(self):
+        from time import monotonic
+        seen=threading.Event()
+        cache=d.Cache(lambda:seen.set() or d.fixture('laptop'))
+        cache.next=monotonic()+60
+        self.assertIsNone(cache.get())
+        self.assertFalse(seen.is_set())
+        cache.refresh()
+        self.assertTrue(seen.wait(1))
+        with cache.lock:
+            previous=cache.last_forced
+        cache.refresh()
+        self.assertEqual(cache.last_forced,previous)

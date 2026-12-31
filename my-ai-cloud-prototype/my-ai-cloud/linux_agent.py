@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import re
 import signal
+import socket
 import stat
 import sys
 import tempfile
@@ -20,7 +21,7 @@ from common import LocalTransport, MODEL, Problem, canonical, strict_json
 from laptop import origin_for, post, process
 from worker import Worker
 
-VERSION = '0.5.1'
+VERSION = '0.5.2'
 PROFILE = 'pairing.json'
 HOME = Path.home() / '.local/state/my-ai-cloud/linux-agent'
 UNIT = 'my-ai-cloud-agent.service'
@@ -95,7 +96,7 @@ def enroll(home, origin, name, code, *, share_inventory=False, post=post):
         raise ValueError('Check device name and code')
     pair = post(origin, 'pair', code=code, name=name)
     save(home, dict(origin=origin, id=pair['id'], token=pair['token'], paused=True,
-                    digest=None, inventory=share_inventory,scopes=pair.get('scopes',['inventory','qwen'])))
+                    digest=None, inventory=(share_inventory or (pair.get('scanInventory') is True and 'inventory' in pair.get('scopes',[]))),scopes=pair.get('scopes',['inventory','qwen'])))
 
 
 def memory():
@@ -203,6 +204,7 @@ class Agent:
         self.home, self.post = home, post
         self.arch, self.ram, self.models = arch or platform.machine().lower(), ram, models
         self.inventory, self.sample, self.registered = inventory, sample or Sample(ram), registered
+        self.inventory_cache = None
         self.transport = transport or LocalTransport()
         self.worker = Worker(home, load(home)['id'], ['qwen'], transport=self.infer)
         self.stop = threading.Event()
@@ -241,7 +243,8 @@ class Agent:
             return None
         if self.inventory is None:
             from discovery import Cache
-            self.inventory = Cache().get
+            self.inventory_cache = Cache()
+            self.inventory = self.inventory_cache.get
         return self.inventory()
 
     def step(self):
@@ -260,6 +263,8 @@ class Agent:
             extra['inventory'] = self.inventory_report(data)
             if extra['inventory'] is not None: extra['performance'] = self.worker.performance
         reply = self.post(data['origin'], 'poll', data, ready=ready, agent=agent, **extra)
+        if reply.get('rescan') is True and data['inventory'] and self.inventory_cache is not None:
+            self.inventory_cache.refresh()
         task = reply.get('task')
         if not task:
             return
@@ -324,7 +329,7 @@ def main():
     subs = parser.add_subparsers(dest='command', required=True)
     pair = subs.add_parser('pair')
     pair.add_argument('--origin', required=True)
-    pair.add_argument('--name', required=True)
+    pair.add_argument('--name', default=re.sub('[^a-zA-Z0-9_.-]','-',socket.gethostname())[:63], help='Agent-reported hostname; normally leave unset')
     pair.add_argument('--share-telemetry', action='store_true', required=True)
     pair.add_argument('--share-inventory', action='store_true')
     for command in ('check', 'run', 'pause', 'resume', 'allow-qwen', 'deny-qwen', 'share-inventory', 'hide-inventory'):

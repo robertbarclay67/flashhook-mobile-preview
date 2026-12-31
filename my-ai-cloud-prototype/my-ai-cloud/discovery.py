@@ -417,6 +417,7 @@ class Cache:
         self.expiry = 0
         self.next = 0
         self.running = False
+        self.last_forced = None
 
     def _refresh(self):
         value = _attempt(self.probe, None)
@@ -437,6 +438,15 @@ class Cache:
                     self.running = False
                     self.next = now + 60
             return self.value if now < self.expiry else None
+
+    def refresh(self):
+        """Rate-limited request; never wait on a probe or start a second one."""
+        now=time.monotonic()
+        with self.lock:
+            if not self.running and (self.last_forced is None or now-self.last_forced>=10):
+                self.last_forced=now
+                self.next=0
+        return self.get()
 
 
 class Permission:
@@ -468,6 +478,9 @@ class Permission:
 
     def report(self):
         return self.cache.get() if self.enabled() else None
+
+    def refresh(self):
+        return self.cache.refresh() if self.enabled() else None
 
 
 def worker_inventory(client, now, revision):

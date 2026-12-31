@@ -17,11 +17,11 @@
   <span class="environment"><span class="dot"></span> <span id="hostName">Coordinator</span></span>
 </header>
 <main>
-  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.5.1 preview</small><p class="muted">Personal Distributed AI · Your devices work together.</p><a class="phone-link" href="/phone.html">Open phone view →</a></div></div>
+  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.5.2 preview</small><p class="muted">Personal Distributed AI · Your devices work together.</p><a class="phone-link" href="/phone.html">Open phone view →</a></div></div>
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.5.1 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.5.2 preview</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -60,16 +60,8 @@
             <h3>Invite a device</h3>
             <p class="muted">Use this private coordinator address on the new device.</p>
             <p id="inviteAddress"></p>
-            <label for="inviteName">Agent name</label>
-            <input id="inviteName" maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false"
-                   placeholder="PI" aria-describedby="inviteNameHint">
-            <p class="muted" id="inviteNameHint">Match the name entered on the agent. Use letters A–Z, numbers, dots, dashes or underscores.</p>
-            <p>Each device can report basic activity. Choose any extra permissions.</p>
-            <label class="check"><input type="checkbox" id="invite-qwen"><span>Qwen planning and writing</span></label>
-            <label class="check"><input type="checkbox" id="invite-studio"><span>Bambu Studio slicing</span></label>
-            <label class="check"><input type="checkbox" id="invite-inventory"><span>Hardware and software inventory</span></label>
-            <p class="muted">Permissions still require sharing on the device. Printing stays manual.</p>
-            <div id="inviteReview" class="node" aria-live="polite"></div>
+            <p>Enter the code on the new agent. Its reported hostname appears after pairing; choose a display name in Device names.</p>
+            <p class="muted">Installed tools and hardware are discovered automatically. Execution requires the existing local sharing controls and supported adapters.</p>
             <label for="invitePin">4-digit workspace PIN for each action</label>
             <input type="password" autocomplete="off" id="invitePin" inputmode="numeric" maxlength="4">
             <div class="actions">

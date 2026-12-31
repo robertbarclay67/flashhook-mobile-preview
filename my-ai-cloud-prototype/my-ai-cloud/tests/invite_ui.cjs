@@ -41,7 +41,7 @@ test('private invitation review, scope limits, expiry, cancellation, revocation 
       const data=req.postDataJSON();calls.push(data);
       if(fail)return route.fulfill({status:403,json:{error:'Must never be echoed '+code}});
       if(delay)await delay;
-      if(data.action==='invite')return route.fulfill({json:{code,expiresIn}});
+      if(data.action==='invite-scan')return route.fulfill({json:{code,expiresIn}});
       if(data.action==='revoke')network.members=network.members.filter(m=>m.id!==data.id);
       return route.fulfill({json:{ok:true}});
     }
@@ -59,23 +59,16 @@ test('private invitation review, scope limits, expiry, cancellation, revocation 
   assert.match(await page.innerText('#inviteLink'),/connected to Tailscale/i);
   assert.match(await page.innerText('#inviteMembers'),/Studio PC[\s\S]*Bambu Studio slicing[\s\S]*Legacy pairing/);
   assert.ok(await page.locator('#invitePanel').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
-  for(const name of ['','two names','host/URL','mé']){
-    await page.fill('#inviteName',name);assert.ok(await page.isDisabled('#inviteIssue'));
-  }
-  await page.fill('#inviteName','PI');
-  assert.match(await page.innerText('#inviteReview'),/PI · Basic activity only/);
+  assert.equal(await page.locator('#inviteName,#invitePanel input[type=checkbox]').count(),0);
   await page.click('#inviteIssue');assert.equal(calls.length,0);
   await issue();await shown();
-  assert.deepEqual(calls[0],{action:'invite',pin:'1234',name:'PI',scopes:[]});
+  assert.deepEqual(calls[0],{action:'invite-scan',pin:'1234'});
   assert.equal(await page.inputValue('#invitePin'),'');
-  assert.ok(await page.isDisabled('#inviteName'));
+  assert.ok(await page.isDisabled('#inviteIssue'));
   await cleared();assert.match(await result.innerText(),/expired/);
   expiresIn=300;
-  await page.fill('#inviteName','Lab-PC_2.local');
-  for(const k of ['qwen','studio','inventory'])await page.check('#invite-'+k);
-  assert.match(await page.innerText('#inviteReview'),/Lab-PC_2.local.*Qwen.*Bambu.*inventory/);
   await issue();await shown();await poll();await shown();
-  assert.deepEqual(calls[1],{action:'invite',pin:'1234',name:'Lab-PC_2.local',scopes:['qwen','studio','inventory']});
+  assert.deepEqual(calls[1],{action:'invite-scan',pin:'1234'});
   await pin();await page.click('#inviteCancel');await page.getByText('Pending invitation cancelled.').waitFor();await cleared();
   assert.deepEqual(calls[2],{action:'cancel',pin:'1234'});
   await pin();await page.getByRole('button',{name:'Revoke access for Studio PC'}).click();
@@ -94,13 +87,11 @@ test('private invitation review, scope limits, expiry, cancellation, revocation 
   network.state='checking';await poll();assert.match(await page.innerText('#inviteLink'),/Checking/);
   snap.demo=true;await poll();assert.ok(await page.isHidden('#invitePanel'));
   snap.demo=false;await poll();
-  await page.fill('#inviteName','Late-response');
   let resolve;delay=new Promise(r=>resolve=r);
   await issue();await page.waitForFunction(()=>document.getElementById('invitePin').disabled);
   await page.click('#lock');resolve();
   await page.waitForFunction(()=>!document.getElementById('invitePin').disabled);
   assert.ok(locked);await cleared();
-  assert.equal(await page.inputValue('#inviteName'),'');
   assert.equal(await page.inputValue('#invitePin'),'');
   assert.deepEqual(errors,[]);
 });

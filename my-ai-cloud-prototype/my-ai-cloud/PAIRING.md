@@ -25,3 +25,32 @@ On the phone unlock the private site. Open Settings & connections → Pair a Qwe
 ## Phone test
 
 Wait for Ready. Select the laptop for writing, DAMIEN for Shapecast and Split devices. Create a new project with “Design a small copper weather vane and write a short harbor scene.” Verify the plan and exact 3D request before approving once. Check both task locations, job ID and timestamps. Overlap requires writing to start before generation finishes and generation to start before writing finishes. If Shapecast requests selection, complete it there. Never repeat an uncertain submission. Leave the lighthouse alone. Pause the laptop when idle and check it goes offline after 15 seconds. Resume and verify readiness without a new code.
+
+## v0.5.2 simplified pairing
+
+The managed private phone and classic invitations now use **Pair a device**:
+enter the workspace PIN, enter the one-time code on the intended agent, and
+choose a friendly My AI Cloud name after the reported hostname appears. The
+code expires after five minutes and six failed attempts. No hostname or
+three permission checkboxes are required to issue the code. Older bound
+invitations and already-enrolled credentials retain their original grants.
+
+A new v0.5.2 agent automatically shares its bounded hardware and supported-app
+inventory when redeeming this invitation. On older agents, enable inventory
+sharing on the device or upgrade and re-enroll if appropriate. Existing
+inventory opt-outs remain unchanged. Discovery is not authorization to
+execute an arbitrary program: Qwen readiness and local Linux model approval,
+Studio's separate local slicing controls, existing sharing rules and manual
+printing restrictions still apply.
+
+On headless Linux use `linux_agent.py pair --origin <private HTTPS origin>
+--share-telemetry` and enter the code privately. The hostname is inferred;
+the previous optional `--name` and `--share-inventory` flags remain supported.
+Use the installed launcher and resume command as before.
+
+Device → Hardware & tools → Rescan tools requests a bounded local inventory
+refresh on the next idle poll. No remote shell, installation, or arbitrary
+filesystem scan is performed. Background inventory checks continue every
+60 seconds when enabled. A requested scan can be delayed by jobs, an older
+agent or disabled inventory sharing; reopen the hardware panel after the
+next report. The initial discovery also runs asynchronously.

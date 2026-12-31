@@ -77,6 +77,18 @@ class LinuxAgentTests(unittest.TestCase):
         self.client.pending = dict(id=key*32, operation=operation, data=data, taken=False,
                                    done=threading.Event(), result=None)
 
+    def test_new_scan_enrollment_enables_inventory_not_model_execution(self):
+        new_home=self.home.parent/'new'
+        code=self.hub.manage(dict(action='issue'))['code']
+        self.hub.invitation=(None,['inventory','qwen','studio'])
+        la.enroll(new_home, ORIGIN, 'Pi-Host', code, post=self.http)
+        data=la.load(new_home)
+        self.assertTrue(data['inventory'])
+        self.assertTrue(data['paused'])
+        self.assertIsNone(data['digest'])
+        la.change(new_home,'hide-inventory')
+        self.assertFalse(la.load(new_home)['inventory'])
+
     def test_private_pairing_and_duplicate_rejection(self):
         self.assertTrue(self.credentials['paused'])
         self.assertFalse(self.credentials['inventory'])

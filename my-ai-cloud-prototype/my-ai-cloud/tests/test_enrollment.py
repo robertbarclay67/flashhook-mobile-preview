@@ -37,6 +37,36 @@ class EnrollmentTests(unittest.TestCase):
         f.nid,f.token=result['id'],result['token']
         return code
 
+    def test_scan_invitation_uses_reported_hostname_and_rename(self):
+        f=self.f
+        f.ui('enrollment',403,action='invite-scan',pin='2222')
+        f.ui('enrollment',400,action='invite-scan',pin='1234',name='LAPTOP')
+        invite=f.ui('enrollment',action='invite-scan',pin='1234')
+        self.assertEqual(invite['expiresIn'],300)
+        result=f.agent('pair',name='DESKTOP-NEW123',code=invite['code'])
+        self.assertTrue(result['scanInventory'])
+        self.assertEqual(result['scopes'],['inventory','qwen','studio'])
+        f.nid,f.token=result['id'],result['token']
+        f.agent('pair',403,name='Unrelated',code=invite['code'])
+        self.assertEqual(f.ui('snapshot')['network']['members'][0]['hostname'],'DESKTOP-NEW123')
+        f.ui('pairing',action='rename',id=f.nid,name='LAPTOP')
+        member=f.ui('snapshot')['network']['members'][0]
+        self.assertEqual((member['hostname'],member['label']),('DESKTOP-NEW123','LAPTOP'))
+        f.agent('poll',ready=False,inventory=discovery.fixture('laptop'))
+        self.assertEqual(f.ui('inventory-refresh',node=f.nid),{'queued':True})
+        self.assertTrue(f.agent('poll',ready=False).get('rescan'))
+        self.assertNotIn('rescan',f.agent('poll',ready=False))
+        # Discovery alone must not mark Qwen ready.
+        self.assertNotEqual(f.ui('snapshot')['devices'][f.nid]['status'],'Ready')
+
+    def test_rescan_respects_inventory_grants_and_private_session(self):
+        f=self.f;self.pair(['qwen'])
+        f.agent('poll',ready=True)
+        f.ui('inventory-refresh',403,node=f.nid)
+        f.ui('inventory-refresh',400,node=f.nid,command='anything')
+        self.assertEqual(f.request('/api/cloud/inventory-refresh',{'node':f.nid})[0],401)
+        self.assertNotIn('rescan',f.agent('poll',ready=True))
+
     def test_requires_owner_csrf_private_and_pin(self):
         f=self.f
         self.assertEqual(f.request('/api/cloud/enrollment',self.invite)[0],401)

@@ -179,6 +179,22 @@ class Agent(unittest.TestCase):
         self.assertTrue(events[-1].startswith('Connected'))
         self.assertNotIn('private',str(events))
 
+    def test_scan_pairing_enables_inventory_once_and_respects_later_opt_out(self):
+        self.pair.unlink()
+        stop=threading.Event();stop.set()
+        perm=laptop.discovery.Permission(self.home)
+        origin='https://demo.test.ts.net'
+        reply=dict(id='node',token='private',scopes=['inventory','qwen','studio'],scanInventory=True)
+        def protection(raw,unused=False):return raw
+        with patch('laptop.protect',side_effect=protection),patch('laptop.Worker'), \
+             patch('laptop.post',return_value=reply) as post:
+            laptop.share(self.home,origin,'one-time-code',stop,Mock(),inventory=perm)
+            self.assertTrue(perm.enabled())
+            perm.set(False)
+            laptop.share(self.home,origin,'',stop,Mock(),inventory=perm)
+            self.assertFalse(perm.enabled())
+            self.assertEqual(post.call_count,1)
+
     def test_rejected_pairing_does_not_loop(self):
         secret=dict(origin='https://demo.test.ts.net',id='node',token='private')
         with patch('laptop.protect',return_value=json.dumps(secret).encode()), \

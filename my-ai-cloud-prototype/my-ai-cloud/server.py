@@ -143,6 +143,21 @@ class CloudHandler(Handler):
             elif route == 'enrollment':
                 import enrollment
                 result=enrollment.manage(self.server,data)
+            elif route == 'inventory-refresh':
+                if not (self.server.control and self.server.secure_browser and self.server.pin_mode
+                        and not getattr(cloud,'demo',False)):
+                    raise Problem(403,'Managed private HTTPS required.')
+                if set(data)!={'node'} or type(data['node']) is not str:
+                    raise Problem(400,'Invalid discovery request.')
+                nid=data['node']
+                probe=getattr(self.server,'inventory_probes',{}).get(nid)
+                if probe:
+                    probe.refresh()
+                    result={'queued':True}
+                elif self.server.paired:
+                    result=self.server.paired.refresh_inventory(nid)
+                else:
+                    raise Problem(404,'Unknown device.')
             elif route == 'sharing':
                 if not (self.server.control and self.server.secure_browser and self.server.pin_mode
                         and not getattr(cloud,'demo',False)):

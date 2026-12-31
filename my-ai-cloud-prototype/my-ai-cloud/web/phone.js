@@ -224,6 +224,7 @@ function deviceRow(n){
 }
 function devicesPage(){
   return bar()+head('Devices',count())+`<div class="stack">${group(...devices().map(deviceRow))}
+    ${deviceAccess()?action('invite','Pair a device','devices'):''}
     ${item('asset-tools','cube','AI Director tool inventory','Compare software and available adapters')}
     ${item('settings','sliders','Device settings','Pairing, startup and updates')}</div>`;
 }
@@ -253,13 +254,14 @@ function devicePage(){
       read('power','Automatic startup',(on?'':'Last reported · ')+startup),
       item('hardware','grid','Hardware & tools',inv?`${esc(inv.platform)} · ${esc(inv.arch)} · ${gib(inv.ramMiB)} RAM`:'Waiting for discovery'),
       deviceAccess()&&data.sharing?.[n.id]?item('rule:'+esc(n.id),'sliders','Sharing rules',esc(holdText(n.id)||'No sharing hold')):'',
-      item('rename','pen','Rename device','Only in My AI Cloud')
+      item('rename','pen','Rename device',n.original?esc(n.original):'Only in My AI Cloud')
     )}${window.phoneExtension?.device?.(data,n)||''}</div>`;
 }
 function hardware(){
   const n=node(deviceId),inv=data.devices?.[n?.id]?.inventory,h=inv?.hardware||{};
-  if(!inv)return modal('Hardware & tools','<p>No hardware report yet. Check the agent inventory permission.</p>');
-  modal('Hardware & tools',`<p class="wrap">${esc(n.label)} · ${connected(n)?'Last inventory':'Offline · Last known inventory'}</p>`+
+  const rescan=deviceAccess()&&connected(n)?btn('rescan','Rescan tools','secondary'):'';
+  if(!inv)return modal('Hardware & tools','<p>No hardware report yet. Check the agent inventory permission and version.</p>'+rescan);
+  modal('Hardware & tools',rescan+`<p class="wrap">${esc(n.label)} · ${connected(n)?'Last inventory':'Offline · Last known inventory'}</p>`+
     group(read('grid',esc(h.cpuModel||h.board||inv.platform+' · '+inv.arch),`${esc(inv.platform)} · ${esc(inv.arch)} · ${esc(h.physicalCores??'—')} physical cores · ${esc(inv.cpuThreads??'—')} threads · ${gib(inv.ramMiB)} RAM`),
     read('desk',esc(h.gpuModel||inv.gpu?.toUpperCase()||'Unknown')+' GPU',`${gib(inv.vramMiB??h.vramTotalMiB)} VRAM · ${esc(h.gpuPciId||'PCI identity unavailable')}`),
     numeric(h.activeCUs)?read('grid','Active GPU compute units',unit(h.activeCUs,' CUs')+' · '+esc(h.cuSource)):'',
@@ -283,23 +285,14 @@ function privatePanel(){
     '<p>'+esc(linkBlurb())+'. Check each agent’s heartbeat separately.</p>'+
     '<p class="wrap">'+esc(location.origin)+'</p>'+
     action('invite','Invite a device','devices')+
-    (memberList().length?group(...memberList().map(m=>item('member:'+esc(m.id),'shield',esc(m.label),esc(scopeNames(m))))):'<p>No agents paired yet.</p>')+
+    (memberList().length?group(...memberList().map(m=>item('member:'+esc(m.id),'shield',esc(m.label),esc(m.hostname&&m.hostname!==m.label?m.hostname+' · '+scopeNames(m):scopeNames(m))))):'<p>No agents paired yet.</p>')+
     btn('withdraw','Cancel open invitation','secondary'));
 }
 function inviteForm(){
-  modal('Invite a device',`<form class="stack" id="invite">
-    <label class="field">Name shown by the agent<input name="hostname" maxlength="63" required autocomplete="off" placeholder="Device name"></label>
-    <p>Basic activity includes load and battery status. Add permissions for this device only.</p>
-    ${Object.entries(grantNames).map(([k,label])=>`<label class="choice"><input type="checkbox" name="scope" value="${k}"><span>${label}</span></label>`).join('')}
-    <button class="primary">Review access</button></form>`);
-}
-function reviewInvite(name,scopes){
-  if(!/^[a-zA-Z0-9_.-]{1,63}$/.test(name))throw Error('Use the name shown on the device.');
-  const fields=scopes.map(k=>`<input type="hidden" name="scope" value="${esc(k)}">`).join('');
-  modal('Review access',group(read('devices',esc(name),esc(scopeNames({scopes}))))+
-    `<p>Only give this code to the intended device. A new code replaces any unused one.</p>
-    <form class="stack" id="issue"><input type="hidden" name="hostname" value="${esc(name)}">${fields}${pin}
-    <button class="primary">Approve and get code</button></form>`);
+  modal('Pair a device',`<form class="stack" id="issue">
+    <p>Enter the code on the new agent. Its hostname will appear here, then you can choose its display name.</p>
+    <p>Hardware and supported software are discovered automatically. Tools still need local permission and supported execution.</p>
+    ${pin}<button class="primary">Create pairing code</button></form>`);
 }
 function memberPanel(id){
   const m=memberList().find(x=>x.id===id);
@@ -330,21 +323,27 @@ function ruleForm(id){
     <p>Set a minimum to 0 or a maximum to 100 to remove that limit. Missing readings pause new tasks if a limit is active.</p>
     ${pin}<button class="primary">Save sharing rules</button></form>`);
 }
-let invitationUntil=0;
+let invitationUntil=0, invitationMembers=new Set();
 function clearCode(){
   if($('#privateCode'))closeModal();
-  invitationUntil=0;
+  invitationUntil=0; invitationMembers.clear();
 }
 function verifyDisplay(){
   const el=$('#privateCode');
   if(!el)return;
-  if(Date.now()>=invitationUntil||memberList().some(m=>m.label.toLowerCase()===el.dataset.device))clearCode();
+  if(Date.now()>=invitationUntil){clearCode();notify('Pairing code expired.');return;}
+  const m=memberList().find(m=>!invitationMembers.has(m.id));
+  if(m){
+    clearCode();
+    modal('Device paired',group(read('devices',esc(m.hostname||m.label),'Reported hostname'))+
+      item('name-paired:'+esc(m.id),'pen','Choose device name','Set a friendly display name')+
+      btn('close','Done'));
+  }
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearCode();});
 window.addEventListener('pagehide',clearCode);
 async function storeAccess(form,fields){
-  const id=form.id,name=fields.get('hostname'),scopes=fields.getAll('scope'),device=fields.get('device');
-  if(id==='invite')return reviewInvite(name,scopes);
+  const id=form.id,device=fields.get('device');
   const body={pin:fields.get('pin')};
   if(id==='rules'){
     const rule={paused:fields.has('paused'),prefer:fields.has('prefer')};
@@ -352,15 +351,17 @@ async function storeAccess(form,fields){
     for(const k of ['minBattery','minFreeMiB','maxCpu','maxRam'])rule[k]=Number(fields.get(k));
     await api('/api/cloud/sharing',{...body,rule,node:device});
   }else{
-    if(id==='issue')Object.assign(body,{action:'invite',name,scopes});
+    if(id==='issue')Object.assign(body,{action:'invite-scan'});
     else if(id==='revoke')Object.assign(body,{action:'revoke',id:device});
     else body.action='cancel';
+    const previous=new Set(memberList().map(m=>m.id));
     const requestAt=Date.now(),result=await api('/api/cloud/enrollment',body);
     if(id==='issue'){
       if(document.hidden||!form.isConnected)return;
       invitationUntil=requestAt+Math.min(300,Number(result.expiresIn)||0)*1000;
-      modal('Pair '+esc(name),`<p class="wrap">${esc(location.origin)}</p><p>Enter this code in the agent within five minutes.</p>
-        <h2 class="wrap" id="privateCode" data-device="${esc(name.toLowerCase())}">${esc(result.code)}</h2>
+      invitationMembers=previous;
+      modal('Pair a device',`<p class="wrap">${esc(location.origin)}</p><p>Enter this code in the agent within five minutes.</p>
+        <h2 class="wrap" id="privateCode">${esc(result.code)}</h2>
         <p>Keep it private. Leaving this screen hides the code.</p>`+btn('close','Done')+btn('withdraw','Cancel code','secondary'));
       setTimeout(verifyDisplay,Math.max(0,invitationUntil-Date.now()));
       return;
@@ -508,7 +509,7 @@ function approval(){
     ${pin}<button class="primary">Approve for Studio</button></form><p>This approves only the selected version. Check printer and filament mapping in Studio. Printing stays manual.</p>`,key());
 }
 function reset(){
-  ++generation;closeModal();seen.clear();data=null;csrf='';lastHtml='';
+  ++generation;clearCode();closeModal();seen.clear();data=null;csrf='';lastHtml='';
   dock.hidden=true;dock.replaceChildren();screenEl.replaceChildren();
   $('#extension').replaceChildren();$('#offline').hidden=true;
   page='home';projectId=deviceId=null;
@@ -573,6 +574,7 @@ async function dispatch(act){
     if(name==='private')return privatePanel();
     if(name==='invite')return inviteForm();
     if(name==='member')return memberPanel(arg);
+    if(name==='name-paired'&&node(arg)){deviceId=arg;navigate('device');return dispatch('rename');}
     if(name==='withdraw')return modal('Cancel open invitation','<form class="stack" id="withdraw">'+pin+'<button class="primary">Cancel code</button></form>');
     if(name==='rules')return rulePicker();
     if(name==='rule')return ruleForm(arg);
@@ -586,6 +588,11 @@ async function dispatch(act){
   if(name==='layer')return layer(arg);
   if(act==='details')return details();
   if(act==='hardware')return hardware();
+  if(act==='rescan'&&deviceAccess()){
+    await api('/api/cloud/inventory-refresh',{node:deviceId});
+    closeModal();notify('Rescan requested. Reopen Hardware & tools after the next report.');
+    return;
+  }
   if(act==='asset-tools')return assetTools();
   if(name==='tool-module'&&Object.hasOwn(workflowTools,arg))return assetTools(arg);
   if(act==='updates')return updates();
@@ -613,7 +620,7 @@ async function submit(form){
     return start();
   }
   if(!data||!$('#offline').hidden)throw Error('Reconnect before submitting.');
-  if(deviceAccess()&&['invite','issue','revoke','withdraw','rules'].includes(id))return storeAccess(form,fields);
+  if(deviceAccess()&&['issue','revoke','withdraw','rules'].includes(id))return storeAccess(form,fields);
   if(id==='create'){
     const assetNode=fields.get('assetNode'),textNode=fields.get('textNode');
     if(![assetNode,textNode].every(id=>node(id)&&connected(node(id))))throw Error('A selected device is unavailable.');
@@ -658,7 +665,7 @@ $('#phone').addEventListener('click',event=>{
   dispatch(button.dataset.act).catch(e=>notify(e.message));
 });
 $('#phone').addEventListener('submit',async event=>{
-  if(!['unlock','slice','approve','studio','rename','create','invite','issue','revoke','withdraw','rules'].includes(event.target.id))return;
+  if(!['unlock','slice','approve','studio','rename','create','issue','revoke','withdraw','rules'].includes(event.target.id))return;
   event.preventDefault();
   if(busy)return;
   busy=true;

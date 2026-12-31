@@ -14,7 +14,7 @@ def approved(value):
 
 def member_summary(hub):
     with hub.lock:
-        return [dict(id=n,label=hub.aliases.get(n,c.spec['label']),legacy=c.grants is None,
+        return [dict(id=n,label=hub.aliases.get(n,c.spec['label']),hostname=c.spec['label'],legacy=c.grants is None,
                      scopes=sorted(SCOPES if c.grants is None else c.grants))
                 for n,c in hub.workers.items()]
 
@@ -25,11 +25,17 @@ def manage(server,data):
             not getattr(server.coordinator,'demo',False)):
         raise Problem(403,'A managed private coordinator is required.')
     action=data.get('action')
-    fields={'invite':{'name','scopes'},'cancel':set(),'revoke':{'id'}}
+    fields={'invite':{'name','scopes'},'invite-scan':set(),'cancel':set(),'revoke':{'id'}}
     if type(action) is not str or action not in fields or set(data)!=fields[action]|{'action','pin'}:
         raise Problem(400,'Invalid device request.')
     server.control.verify_desktop_pin(data['pin'])
     with hub.cloud._gate, hub.lock:
+        if action=='invite-scan':
+            if len(hub.cloud.config['nodes'])>=16:
+                raise Problem(409,'The device list is full.')
+            result=hub.manage({'action':'issue'},verified=True)
+            hub.invitation=(None,sorted(SCOPES))
+            return dict(result,expiresIn=300)
         if action=='invite':
             name=data['name']
             if type(name) is not str or not re.fullmatch('[A-Za-z0-9_.-]{1,63}',name):

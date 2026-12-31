@@ -42,7 +42,17 @@ def post(origin, action, credentials=None, **data):
         conn.request('POST','/api/worker',raw,headers)
         response = conn.getresponse()
         if response.status != 200:
-            raise Problem(response.status,'Coordinator rejected request.')
+            message='Coordinator rejected request.'
+            if action=='pair':
+                try:
+                    error=strict_json(response.read(4097)).get('error')
+                    if error in ('Request a new pairing code.','Invalid pairing code.',
+                                 'Invalid device name.','Pairing code belongs to another device name.',
+                                 'Directory full.','Name already used. Check enrolled devices and display names.'):
+                        message=error
+                except (OSError, ValueError, AttributeError):
+                    pass
+            raise Problem(response.status,message)
         if action=='slice-input':
             if (response.getheader('Content-Type')!='application/octet-stream' or
                     response.length is None or not 284<=response.length<=MAX_INPUT):
@@ -105,6 +115,11 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
         secret = dict(id=reply['id'],token=reply['token'],origin=origin)
         if 'scopes' in reply:secret['scopes']=reply['scopes']
         atomic(file,protect(canonical(secret).encode()))
+        if reply.get('scanInventory') is True and inventory and 'inventory' in secret.get('scopes',[]):
+            try:
+                inventory.set(True)
+            except (OSError, ValueError):
+                report('Paired. Enable inventory sharing locally to discover tools.')
     else:
         secret = strict_json(protect(file.read_bytes(),True))
         if origin != secret['origin']:
@@ -134,6 +149,8 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
                        follow=bool(follow and follow.is_set() and revision),agent=agent() if agent else None,**sample())
             if not isinstance(reply,dict) or 'task' not in reply:
                 raise ValueError('Invalid poll response')
+            if reply.get('rescan') is True and inventory:
+                inventory.refresh()
             task=reply['task']
             if studio:
                 report(('studio',caps,reply.get('approved',[]),started))
@@ -223,6 +240,7 @@ def main():
     status = tk.StringVar(value='Ready to pair')
     ttk.Label(box,textvariable=status,wraplength=412,font=('Segoe UI',10,'bold')).pack(anchor='w',pady=(0,5))
     label('Private coordinator URL')
+    label('New pairing codes discover hardware and supported apps automatically. Local sharing controls remain available after pairing.')
     address = ttk.Entry(box,width=49)
     address.pack(fill='x')
     address.insert(0,os.environ.get('FLASHHOOK_ORIGIN',''))
@@ -424,7 +442,7 @@ def main():
         else:
             code_label.pack(after=address,anchor='w',pady=(4,0))
             pin.pack(after=code_label,fill='x')
-        start.config(state='normal' if readable else 'disabled',text='Resume sharing' if file.exists() else 'Pair and share Qwen')
+        start.config(state='normal' if readable else 'disabled',text='Resume sharing' if file.exists() else 'Pair device')
         forget.config(state='normal' if file.exists() else 'disabled')
         pause.config(state='disabled')
     def run(origin,code):
@@ -436,7 +454,7 @@ def main():
                 return
             events.put('Paused')
         except Problem as e:
-            events.put(('attention','Pairing refused. Verify the saved pairing. HTTP '+str(e.status)))
+            events.put(('attention','Pairing refused (HTTP '+str(e.status)+'): '+e.message))
         except Exception:
             events.put(('attention','Connection failed. Check the private address, Tailscale and pairing.'))
         finally:

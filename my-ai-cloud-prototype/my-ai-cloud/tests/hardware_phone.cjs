@@ -8,7 +8,7 @@ test('hardware, stale readings and tool inventory are rendered without routing g
   let source=fs.readFileSync(path.join(__dirname,'../web/phone.js'),'utf8');
   const end=source.indexOf("$('#phone').addEventListener('click'");
   assert.ok(end>0);
-  source=source.slice(0,end)+`globalThis.fixture={set(v,id){data=v;deviceId=id;},devicePage,hardware,assetTools,detailMetrics,qwenMetrics};})();`;
+  source=source.slice(0,end)+`globalThis.fixture={set(v,id){data=v;deviceId=id;},devicePage,hardware,assetTools,detailMetrics,qwenMetrics,inviteForm,verifyDisplay,setupInvite(ids,until){invitationMembers=new Set(ids);invitationUntil=until;}};})();`;
   vm.runInContext(source,ctx);
   const {fixture:f}=ctx, saved=Date.now()/1000;
   const device={age:0,load:{cpu:5,gpu:31,memory:27},inventory:{platform:'linux',arch:'x86_64',cpuThreads:12,
@@ -28,6 +28,10 @@ test('hardware, stale readings and tool inventory are rendered without routing g
   assert.match(el('.dialog').innerHTML,/BC-250 · Detected · adapter not qualified/);
   assert.match(el('.dialog').innerHTML,/Meshmixer/);
   assert.match(el('.dialog').innerHTML,/ComfyUI/);
+  f.set({nodes:[{id:'bc',label:'BC-250',transport:'outbound',capabilities:['qwen']}],devices:{bc:device},workflows:[],network:{members:[]}},'bc');
+  f.inviteForm();assert.match(el('.dialog').innerHTML,/Create pairing code/);
+  assert.doesNotMatch(el('.dialog').innerHTML,/type="checkbox"|name="hostname"/);
+  f.hardware();assert.match(el('.dialog').innerHTML,/Rescan tools/);
   f.assetTools('flash'); assert.match(el('.dialog').innerHTML,/Wan2GP/);
   assert.match(el('.dialog').innerHTML,/Whisper CLI/);
   f.assetTools('cortex'); assert.match(el('.dialog').innerHTML,/xTool Studio/);
