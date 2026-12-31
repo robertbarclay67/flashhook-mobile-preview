@@ -1,5 +1,7 @@
 """Optional private device grants. Older coordinators cannot read these credentials."""
 import re
+import secrets
+import time
 from common import Problem
 
 SCOPES=frozenset({'qwen','studio','inventory'})
@@ -25,16 +27,25 @@ def manage(server,data):
             not getattr(server.coordinator,'demo',False)):
         raise Problem(403,'A managed private coordinator is required.')
     action=data.get('action')
-    fields={'invite':{'name','scopes'},'invite-scan':set(),'cancel':set(),'revoke':{'id'}}
+    fields={'invite':{'name','scopes'},'invite-scan':set(),'invite-pin':set(),'invite-usb':set(),'cancel':set(),'revoke':{'id'},'forget':{'id'},'approve-reconnect':{'request','reuseName'},'block-reconnect':{'request'}}
     if type(action) is not str or action not in fields or set(data)!=fields[action]|{'action','pin'}:
         raise Problem(400,'Invalid device request.')
     server.control.verify_desktop_pin(data['pin'])
+    if action in ('approve-reconnect','block-reconnect'):
+        return hub.history.decide(data['request'],data.get('reuseName',False),block=action=='block-reconnect')
     with hub.cloud._gate, hub.lock:
-        if action=='invite-scan':
+        if action in ('invite-scan','invite-pin','invite-usb'):
             if len(hub.cloud.config['nodes'])>=16:
                 raise Problem(409,'The device list is full.')
             result=hub.manage({'action':'issue'},verified=True)
             hub.invitation=(None,sorted(SCOPES))
+            if action=='invite-pin':
+                hub.code=f'{secrets.randbelow(1000000):06d}'
+                result['code']=hub.code
+            if action=='invite-usb':
+                hub.code=secrets.token_hex(32).upper()
+                hub.deadline=time.monotonic()+1800
+                return dict(ticket=hub.code,expiresIn=1800,expiresAt=int(time.time())+1800)
             return dict(result,expiresIn=300)
         if action=='invite':
             name=data['name']
@@ -49,7 +60,7 @@ def manage(server,data):
             result=hub.manage({'action':'issue'},verified=True)
             hub.invitation=(name.casefold(),grants)
             return dict(result,expiresIn=300)
-        if action=='revoke' and type(data['id']) is not str:
+        if action in ('revoke','forget') and type(data['id']) is not str:
             raise Problem(400,'Invalid enrollment.')
         hub.manage(data,verified=True)
         return {'ok':True}

@@ -123,6 +123,8 @@ class Directory:
         self.invitation = None
         self.slicing = None
         self.workers = {}
+        from reenroll import History
+        self.history=History(self)
         with cloud.store.connection() as db:
             db.execute('CREATE TABLE IF NOT EXISTS device_names (id TEXT PRIMARY KEY, alias TEXT NOT NULL)')
             self.aliases = dict(db.execute('SELECT id,alias FROM device_names'))
@@ -195,14 +197,15 @@ class Directory:
             if action == 'cancel':
                 self.invitation=None
                 self.code = None
-            elif action == 'revoke':
+            elif action in ('revoke','forget'):
                 node = data.get('id')
                 if node not in self.workers:
                     raise Problem(404, 'Unknown paired worker.')
                 client = self.workers[node]
-                if client.grants is not None and not verified:
+                if (action=='forget' or client.grants is not None) and not verified:
                     raise Problem(403,'Use the device permissions panel to revoke this agent.')
                 with self.cloud.store.connection() as db:
+                    self.history.retire(db,node,self.aliases.get(node,client.spec['label']),client.digest,forget=action=='forget')
                     db.execute('DELETE FROM private_agents WHERE id=?', (node,))
                     db.execute('DELETE FROM paired_qwen WHERE id=?', (node,))
                     db.execute('DELETE FROM device_names WHERE id=?', (node,))
@@ -292,6 +295,8 @@ class Directory:
             raise Problem(400, 'Unsupported worker version.')
         if data.get('action') == 'pair':
             return self.pair(data)
+        if data.get('action') == 'recover':
+            return self.history.request(data)
         with self.lock:
             client = self.workers.get(data.get('id'))
             if (not client or not re.fullmatch('Bearer [a-f0-9]{64}',auth) or
@@ -320,6 +325,7 @@ class Directory:
                     from hardware import performance
                     client.performance = performance(data.get('performance')) if client.inventory is not None and client.permits('qwen') else None
                 if beat: return dict(received=True)
+                self.history.register(data['id'],client,data.get('recoveryId'))
                 client.agent = agent_status(data.get('agent'))
                 revision=data.get('revision')
                 client.revision=revision if isinstance(revision,str) and re.fullmatch('[a-f0-9]{40}',revision) else None

@@ -67,6 +67,73 @@ class EnrollmentTests(unittest.TestCase):
         self.assertEqual(f.request('/api/cloud/inventory-refresh',{'node':f.nid})[0],401)
         self.assertNotIn('rescan',f.agent('poll',ready=True))
 
+    def test_one_use_usb_ticket(self):
+        f=self.f
+        f.ui('enrollment',403,action='invite-usb',pin='9999')
+        invite=f.ui('enrollment',action='invite-usb',pin='1234')
+        self.assertRegex(invite['ticket'],'^[A-F0-9]{64}$')
+        self.assertNotIn('code',invite)
+        self.assertEqual(invite['expiresIn'],1800)
+        r=f.agent('pair',name='USB-PI',code=invite['ticket'])
+        self.assertTrue(r['scanInventory'])
+        f.agent('pair',403,name='Other',code=invite['ticket'])
+        self.assertNotIn(invite['ticket'],json.dumps(f.ui('snapshot')['network']))
+
+    def test_short_pin_and_approved_reconnect(self):
+        from reenroll import digest
+        f=self.f
+        invite=f.ui('enrollment',action='invite-pin',pin='1234')
+        self.assertRegex(invite['code'],r'^\d{6}$')
+        pair=f.agent('pair',name='MAC-HOST',code=invite['code'])
+        f.nid,f.token=pair['id'],pair['token']
+        old_id,old_token=f.nid,f.token
+        key='a'*64;new='b'*64
+        f.agent('poll',ready=True,recoveryId=digest(key))
+        f.ui('pairing',action='rename',id=old_id,name='My laptop')
+        f.ui('enrollment',action='revoke',id=old_id,pin='1234')
+        f.agent('poll',403,ready=True)
+        def claim(key=key,candidate=digest(new),expected=200):
+            status,_,raw=f.request('/api/worker',dict(version='qwen-pull/1',action='recover',key=key,candidate=candidate))
+            self.assertEqual(status,expected,raw)
+            return json.loads(raw)
+        claim(key='c'*64,expected=403)
+        self.assertEqual(claim(),{'pending':True})
+        pending=f.ui('snapshot')['network']['pending'][0]
+        self.assertEqual(pending['label'],'My laptop')
+        self.assertNotIn(key,json.dumps(pending))
+        self.assertNotIn(digest(new),json.dumps(pending))
+        f.ui('enrollment',403,action='approve-reconnect',request=pending['request'],reuseName=True,pin='9999')
+        self.assertEqual(claim(),{'pending':True})
+        approved=f.ui('enrollment',action='approve-reconnect',request=pending['request'],reuseName=True,pin='1234')
+        self.assertNotEqual(approved['id'],old_id)
+        self.assertEqual(claim()['id'],approved['id'])
+        # Lost response/restart: same claim returns same new identity.
+        f.close();f.launch();f.auth=f.unlock();self.enable()
+        self.assertEqual(claim()['id'],approved['id'])
+        f.agent('poll',403,ready=True)
+        f.nid,f.token=approved['id'],new
+        f.agent('poll',ready=False,recoveryId=digest(key))
+        self.assertEqual(f.ui('snapshot')['network']['members'][0]['label'],'My laptop')
+        claim(expected=403)
+        f.ui('enrollment',action='forget',id=f.nid,pin='1234')
+        claim(expected=403)
+        f.agent('poll',403,ready=True)
+
+    def test_reconnect_scope_and_block(self):
+        from reenroll import digest
+        f=self.f;self.pair(['inventory'])
+        key='d'*64;replacement='e'*64
+        f.agent('poll',recoveryId=digest(key))
+        f.ui('enrollment',action='revoke',id=f.nid,pin='1234')
+        def claim(expected=200):
+            status,_,raw=f.request('/api/worker',dict(version='qwen-pull/1',action='recover',key=key,candidate=digest(replacement)))
+            self.assertEqual(status,expected,raw)
+        claim()
+        pending=f.ui('snapshot')['network']['pending'][0]
+        self.assertEqual(pending['scopes'],['inventory'])
+        f.ui('enrollment',action='block-reconnect',request=pending['request'],pin='1234')
+        claim(403)
+
     def test_requires_owner_csrf_private_and_pin(self):
         f=self.f
         self.assertEqual(f.request('/api/cloud/enrollment',self.invite)[0],401)

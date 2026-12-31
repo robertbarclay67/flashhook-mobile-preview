@@ -225,6 +225,7 @@ function deviceRow(n){
 function devicesPage(){
   return bar()+head('Devices',count())+`<div class="stack">${group(...devices().map(deviceRow))}
     ${deviceAccess()?action('invite','Pair a device','devices'):''}
+    ${deviceAccess()&&pendingList().length?pendingRows():''}
     ${item('asset-tools','cube','AI Director tool inventory','Compare software and available adapters')}
     ${item('settings','sliders','Device settings','Pairing, startup and updates')}</div>`;
 }
@@ -271,6 +272,8 @@ function hardware(){
 }
 const grantNames={qwen:'Qwen planning and writing',studio:'Bambu Studio slicing',inventory:'Hardware and software inventory'};
 const memberList=()=>data.network?.members||[];
+const pendingList=()=>data.network?.pending||[];
+const pendingRows=()=>group(...pendingList().map(m=>item('recover:'+esc(m.request),'devices',esc(m.label),'Previously paired · approve reconnect','amber')));
 const linkBlurb=()=>({connected:'Tailscale connected',offline:'Tailscale offline',checking:'Checking Tailscale'})[data.network?.state]||'Private link status unknown';
 const scopeNames=m=>m.legacy?'Legacy pairing · Check access on the agent':['Basic activity',...m.scopes.map(x=>grantNames[x])].join(' · ');
 const holdText=n=>[...new Set(Object.values(data.sharing?.[n]?.holds||{}))].join(' ');
@@ -284,23 +287,37 @@ function privatePanel(){
   modal('Private devices',
     '<p>'+esc(linkBlurb())+'. Check each agent’s heartbeat separately.</p>'+
     '<p class="wrap">'+esc(location.origin)+'</p>'+
-    action('invite','Invite a device','devices')+
+    action('invite','Pair a device','devices')+
+    (pendingList().length?pendingRows():'')+
     (memberList().length?group(...memberList().map(m=>item('member:'+esc(m.id),'shield',esc(m.label),esc(m.hostname&&m.hostname!==m.label?m.hostname+' · '+scopeNames(m):scopeNames(m))))):'<p>No agents paired yet.</p>')+
     btn('withdraw','Cancel open invitation','secondary'));
 }
-function inviteForm(){
+function inviteForm(legacy=false){
   modal('Pair a device',`<form class="stack" id="issue">
-    <p>Enter the code on the new agent. Its hostname will appear here, then you can choose its display name.</p>
+    <p>Enter the ${legacy?'12-character code':'six-digit pairing PIN'} on the new agent. Its hostname appears after connection.</p>
     <p>Hardware and supported software are discovered automatically. Tools still need local permission and supported execution.</p>
-    ${pin}<button class="primary">Create pairing code</button></form>`);
+    ${legacy?'<input name="legacy" type="hidden" value="1">':''}${pin}
+    <button class="primary">Create ${legacy?'legacy code':'pairing PIN'}</button></form>
+    ${!legacy?btn('invite-legacy','Older agent? Use 12-character code','secondary')+btn('setup-usb','Create USB setup file','secondary'):''}`);
+}
+function reconnectForm(request,block=false){
+  const m=pendingList().find(x=>x.request===request);
+  if(!m)throw Error('Reconnect request expired. Refresh devices.');
+  modal(block?'Forget previous device':'Recognized device',group(read('devices',esc(m.label),esc(m.hostname)+' · Previously paired'))+
+    (block?'<p>Block this reconnect identity. A fresh pairing code will be required.</p>':
+      '<p>Reauthorize this previous device with a new worker credential and its prior scoped access. Linux model approval and Studio opt-ins must be reviewed locally. Its old token stays revoked.</p>')+
+    `<form id="${block?'block-reconnect':'recover'}" class="stack"><input type="hidden" name="request" value="${esc(request)}">
+    ${!block?'<label class="choice"><input name="reuseName" type="checkbox" checked><span>Reuse previous device name</span></label>':''}
+    ${pin}<button class="primary">${block?'Forget permanently':'Approve reconnect'}</button></form>`+
+    (!block?btn('block-recover:'+esc(request),'Forget permanently','secondary'):''));
 }
 function memberPanel(id){
   const m=memberList().find(x=>x.id===id);
   if(!m)throw Error('Device no longer paired.');
   modal('Device access',group(read('devices',esc(m.label),esc(scopeNames(m))))+
-      `<p>Revoking prevents new work. A running application may still finish its current task.</p>
+      `<p>Disconnecting revokes work access. Updated agents can request approval to reconnect. A running application may still finish its current task.</p>
       <form class="stack" id="revoke"><input type="hidden" name="device" value="${esc(m.id)}">${pin}
-      <button class="secondary">Revoke this device</button></form>`);
+      <button class="secondary">Disconnect device</button></form>`+btn('forget:'+esc(id),'Forget permanently','secondary'));
 }
 function rulePicker(){
   modal('Sharing rules','<p>Choose a device. Existing tasks will finish.</p>'+group(...devices().filter(n=>data.sharing?.[n.id]).map(n=>item('rule:'+esc(n.id),'sliders',esc(n.label),esc(holdText(n.id)||'No sharing hold')))));
@@ -351,11 +368,24 @@ async function storeAccess(form,fields){
     for(const k of ['minBattery','minFreeMiB','maxCpu','maxRam'])rule[k]=Number(fields.get(k));
     await api('/api/cloud/sharing',{...body,rule,node:device});
   }else{
-    if(id==='issue')Object.assign(body,{action:'invite-scan'});
-    else if(id==='revoke')Object.assign(body,{action:'revoke',id:device});
+    if(id==='issue')Object.assign(body,{action:fields.has('legacy')?'invite-scan':'invite-pin'});
+    else if(id==='revoke'||id==='forget')Object.assign(body,{action:id,id:device});
+    else if(id==='usb-setup')Object.assign(body,{action:'invite-usb'});
+    else if(id==='recover')Object.assign(body,{action:'approve-reconnect',request:fields.get('request'),reuseName:fields.has('reuseName')});
+    else if(id==='block-reconnect')Object.assign(body,{action:'block-reconnect',request:fields.get('request')});
     else body.action='cancel';
     const previous=new Set(memberList().map(m=>m.id));
     const requestAt=Date.now(),result=await api('/api/cloud/enrollment',body);
+    if(id==='usb-setup'){
+      if(document.hidden||!form.isConnected)return;
+      if(typeof result.ticket!=='string'||!/^[A-F0-9]{64}$/.test(result.ticket)||!Number.isInteger(result.expiresAt))
+        throw Error('Invalid setup response.');
+      const url=URL.createObjectURL(new Blob([JSON.stringify({schema:1,origin:location.origin,ticket:result.ticket,expiresAt:result.expiresAt})],{type:'application/json'}));
+      const a=document.createElement('a');a.href=url;a.download='MyAICloud-Setup.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      closeModal();notify('Setup file created. Copy to USB and use within 30 minutes; single use.');
+      return;
+    }
     if(id==='issue'){
       if(document.hidden||!form.isConnected)return;
       invitationUntil=requestAt+Math.min(300,Number(result.expiresIn)||0)*1000;
@@ -367,7 +397,7 @@ async function storeAccess(form,fields){
       return;
     }
   }
-  closeModal();await refresh(true);notify(id==='rules'?'Rules saved.':id==='revoke'?'Device revoked.':'Open invitation cancelled.');
+  closeModal();await refresh(true);notify(id==='rules'?'Rules saved.':id==='revoke'?'Device disconnected.':id==='recover'?'Reconnect approved.':id==='forget'||id==='block-reconnect'?'Device forgotten.':'Open invitation cancelled.');
 }
 
 function settingsPage(){
@@ -573,6 +603,11 @@ async function dispatch(act){
   if(deviceAccess()){
     if(name==='private')return privatePanel();
     if(name==='invite')return inviteForm();
+    if(name==='invite-legacy')return inviteForm(true);
+    if(name==='setup-usb')return modal('USB setup file',`<p>Creates a one-use Linux setup ticket. Save it privately to USB and select it in the installer within 30 minutes. Only the intended device should read it.</p><form id="usb-setup" class="stack">${pin}<button class="primary">Download setup file</button></form>`);
+    if(name==='recover')return reconnectForm(arg);
+    if(name==='block-recover')return reconnectForm(arg,true);
+    if(name==='forget')return modal('Forget device',`<p>This removes access and reconnect identity. A fresh approved pairing is required.</p><form id="forget" class="stack"><input type="hidden" name="device" value="${esc(arg)}">${pin}<button class="secondary">Forget permanently</button></form>`);
     if(name==='member')return memberPanel(arg);
     if(name==='name-paired'&&node(arg)){deviceId=arg;navigate('device');return dispatch('rename');}
     if(name==='withdraw')return modal('Cancel open invitation','<form class="stack" id="withdraw">'+pin+'<button class="primary">Cancel code</button></form>');
@@ -620,7 +655,7 @@ async function submit(form){
     return start();
   }
   if(!data||!$('#offline').hidden)throw Error('Reconnect before submitting.');
-  if(deviceAccess()&&['issue','revoke','withdraw','rules'].includes(id))return storeAccess(form,fields);
+  if(deviceAccess()&&['issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup'].includes(id))return storeAccess(form,fields);
   if(id==='create'){
     const assetNode=fields.get('assetNode'),textNode=fields.get('textNode');
     if(![assetNode,textNode].every(id=>node(id)&&connected(node(id))))throw Error('A selected device is unavailable.');
@@ -665,7 +700,7 @@ $('#phone').addEventListener('click',event=>{
   dispatch(button.dataset.act).catch(e=>notify(e.message));
 });
 $('#phone').addEventListener('submit',async event=>{
-  if(!['unlock','slice','approve','studio','rename','create','issue','revoke','withdraw','rules'].includes(event.target.id))return;
+  if(!['unlock','slice','approve','studio','rename','create','issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup'].includes(event.target.id))return;
   event.preventDefault();
   if(busy)return;
   busy=true;

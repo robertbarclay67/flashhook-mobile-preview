@@ -1727,6 +1727,8 @@ function inviteSummary(scopes){
 function syncInvitation(){
   const freeze=inviteView.pending || inviteView.expires>0;
   $('inviteIssue').disabled=freeze;
+  $('inviteLegacy').disabled=freeze;
+  $('inviteUsb').disabled=freeze;
   $('inviteCancel').disabled=inviteView.pending;
   $('invitePin').disabled=inviteView.pending;
   for(const b of $('inviteMembers').querySelectorAll?.('button')||[])b.disabled=inviteView.pending;
@@ -1764,7 +1766,7 @@ function renderInvitations(s){
   if(inviteView.expires && Date.now()>=inviteView.expires)clearInvitation('Code expired. Request a new code.');
   const paired=inviteView.expires&&net.members.find(m=>!inviteView.prior.has(m.id));
   if(paired)clearInvitation('Device paired: '+(paired.hostname||paired.label)+'. Choose its display name in Device names.');
-  const key=JSON.stringify(net.members);
+  const key=JSON.stringify({members:net.members,pending:net.pending||[]});
   if(key!==inviteView.members){
     inviteView.members=key;
     const list=$('inviteMembers');
@@ -1780,7 +1782,21 @@ function renderInvitations(s){
       revoke.type='button'; revoke.className='secondary'; revoke.textContent='Revoke access';
       revoke.setAttribute('aria-label','Revoke access for '+m.label);
       revoke.addEventListener('click',()=>sendInvitation('revoke',m));
-      row.append(title,permissions,revoke); list.append(row);
+      row.append(title,permissions,revoke);
+      const forget=document.createElement('button');
+      forget.type='button';forget.className='secondary';forget.textContent='Forget permanently';
+      forget.addEventListener('click',()=>sendInvitation('forget',m));
+      row.append(forget);list.append(row);
+    }
+    for(const m of net.pending||[]){
+      const row=document.createElement('div'),title=document.createElement('strong'),description=document.createElement('p');
+      row.className='node';title.textContent='Previously paired: '+m.label;
+      description.textContent=m.hostname+' · Reapprove the previous scoped access; local execution controls still apply.';
+      const approve=document.createElement('button'),block=document.createElement('button');
+      approve.type=block.type='button';approve.textContent='Approve reconnect';block.textContent='Forget permanently';
+      approve.addEventListener('click',()=>sendInvitation('approve-reconnect',m));
+      block.addEventListener('click',()=>sendInvitation('block-reconnect',m));
+      row.append(title,description,approve,block);list.append(row);
     }
   }
   syncInvitation();
@@ -1790,23 +1806,31 @@ async function sendInvitation(action,member){
      !$('settingsPanel').open || $('workspace').hidden || document.hidden)return;
   const pin=$('invitePin').value;
   $('invitePin').value='';
-  if(action==='invite' && inviteView.expires)return;
+  if(['invite','invite-legacy'].includes(action) && inviteView.expires)return;
   if(!/^[0-9]{4}$/.test(pin)){
     $('inviteResult').textContent='Enter your four-digit workspace PIN for this action.';
     $('invitePin').focus();return;
   }
-  if(action==='revoke' && !confirm('Revoke access for '+member.label+'? Active work may be interrupted.'))return;
-  const body={action:action==='invite'?'invite-scan':action,pin};
-  if(action==='revoke')body.id=member.id;
+  if(['revoke','forget','block-reconnect','approve-reconnect'].includes(action) && !confirm(action==='approve-reconnect'?'Reauthorize '+member.label+' with previously granted scopes?':'Remove access for '+member.label+'? Active work may be interrupted.'))return;
+  const body={action:action==='invite'?'invite-pin':action==='invite-legacy'?'invite-scan':action,pin};
+  if(['revoke','forget'].includes(action))body.id=member.id;
+  if(['approve-reconnect','block-reconnect'].includes(action))body.request=member.request;
+  if(action==='approve-reconnect')body.reuseName=true;
   inviteView.pending=true;
   clearInvitation('Contacting coordinator…');
-  const generation=inviteView.generation, started=Date.now(), prior=new Set(JSON.parse(inviteView.members||'[]').map(m=>m.id));
+  const generation=inviteView.generation, started=Date.now(), prior=new Set((JSON.parse(inviteView.members||'{}').members||[]).map(m=>m.id));
   try{
     const result=await api('/api/cloud/enrollment',body);
     if(generation!==inviteView.generation || $('workspace').hidden || document.hidden ||
        !$('invitePanel').open || !$('settingsPanel').open)return;
-    if(action==='invite'){
-      if(typeof result.code!=='string'||!/^[A-F0-9]{12}$/.test(result.code)||
+    if(action==='invite-usb'){
+      if(typeof result.ticket!=='string'||!/^[A-F0-9]{64}$/.test(result.ticket)||!Number.isInteger(result.expiresAt))throw Error();
+      const url=URL.createObjectURL(new Blob([JSON.stringify({schema:1,origin:location.origin,ticket:result.ticket,expiresAt:result.expiresAt})],{type:'application/json'}));
+      const a=document.createElement('a');a.href=url;a.download='MyAICloud-Setup.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      $('inviteResult').textContent='Setup file created. Save to the intended USB; expires in 30 minutes and can be used once.';
+    }else if(['invite','invite-legacy'].includes(action)){
+      if(typeof result.code!=='string'||!(/^[0-9]{6}$/.test(result.code)||/^[A-F0-9]{12}$/.test(result.code))||
          !Number.isInteger(result.expiresIn)||result.expiresIn<1||result.expiresIn>300)throw Error();
       const expires=started+result.expiresIn*1000;
       if(expires<=Date.now()){clearInvitation('Code expired. Request a new code.');return;}
@@ -1818,7 +1842,7 @@ async function sendInvitation(action,member){
     }else{
       if(result.ok!==true)throw Error();
       $('inviteResult').textContent=action==='cancel'?'Pending invitation cancelled.':'Device access revoked.';
-      if(action==='revoke')await attempt(refresh);
+      if(action!=='cancel')await attempt(refresh);
     }
   }catch{
     if(generation===inviteView.generation)
@@ -1828,6 +1852,8 @@ async function sendInvitation(action,member){
   }
 }
 $('inviteIssue').addEventListener('click',()=>sendInvitation('invite'));
+$('inviteLegacy').addEventListener('click',()=>sendInvitation('invite-legacy'));
+$('inviteUsb').addEventListener('click',()=>sendInvitation('invite-usb'));
 $('inviteCancel').addEventListener('click',()=>sendInvitation('cancel'));
 $('invitePanel').addEventListener('toggle',()=>{if(!$('invitePanel').open)clearInvitation();});
 document.addEventListener?.('visibilitychange',()=>{if(document.hidden)clearInvitation();});

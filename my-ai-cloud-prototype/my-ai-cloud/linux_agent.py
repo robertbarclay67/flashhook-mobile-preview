@@ -87,16 +87,28 @@ def save(home, data):
         temp.unlink(missing_ok=True)
 
 
-def enroll(home, origin, name, code, *, share_inventory=False, post=post):
+def enroll(home, origin, name, code, *, share_inventory=False, post=post, setup=False):
     private(home)
     origin = origin_for(origin)
     if os.path.lexists(home / PROFILE):
         raise ValueError('Already paired')
-    if not re.fullmatch('[A-Z0-9_.-]{1,63}', name, re.I | re.ASCII) or not re.fullmatch('[A-F0-9]{12}', code):
+    if not re.fullmatch('[A-Z0-9_.-]{1,63}', name, re.I | re.ASCII) or not re.fullmatch(r'[A-F0-9]{64}' if setup else r'(?:[0-9]{6}|[A-F0-9]{12})', code):
         raise ValueError('Check device name and code')
     pair = post(origin, 'pair', code=code, name=name)
     save(home, dict(origin=origin, id=pair['id'], token=pair['token'], paused=True,
                     digest=None, inventory=(share_inventory or (pair.get('scanInventory') is True and 'inventory' in pair.get('scopes',[]))),scopes=pair.get('scopes',['inventory','qwen'])))
+
+
+def setup_ticket(path):
+    with Path(path).open('rb') as f:raw=f.read(4097)
+    if len(raw)>4096:raise ValueError('Oversized setup file.')
+    data=strict_json(raw)
+    if (not isinstance(data,dict) or set(data)!={'schema','origin','ticket','expiresAt'} or
+            type(data['schema']) is not int or data['schema']!=1 or
+            type(data['ticket']) is not str or not re.fullmatch('[A-F0-9]{64}',data['ticket']) or
+            type(data['expiresAt']) is not int):
+        raise ValueError('Invalid setup file.')
+    return origin_for(data['origin']),data['ticket']
 
 
 def memory():
@@ -200,13 +212,19 @@ def change(home, command, *, arch=None, ram=memory, models=resident):
 
 class Agent:
     def __init__(self, home, *, post=post, arch=None, ram=memory, models=resident,
-                 inventory=None, sample=None, transport=None, registered=startup):
+                 inventory=None, sample=None, transport=None, registered=startup, recovery=None):
         self.home, self.post = home, post
         self.arch, self.ram, self.models = arch or platform.machine().lower(), ram, models
         self.inventory, self.sample, self.registered = inventory, sample or Sample(ram), registered
         self.inventory_cache = None
         self.transport = transport or LocalTransport()
         self.worker = Worker(home, load(home)['id'], ['qwen'], transport=self.infer)
+        self.recovery=recovery
+        if self.recovery:
+            try:self.recovery.bind(load(home))
+            except (OSError,ValueError,TypeError,RuntimeError):
+                self.recovery=None
+                print('Reconnect identity unavailable. Existing pairing retained.',flush=True)
         self.stop = threading.Event()
         self.failures = 0
 
@@ -259,6 +277,7 @@ class Agent:
                      platform='linux', mode='qwen' if ready else 'telemetry', reason=reason)
         from telemetry import power
         extra = dict(self.sample(),**power())
+        if self.recovery:extra['recoveryId']=self.recovery.proof()
         if data['inventory'] and 'inventory' in data.get('scopes',['inventory']):
             extra['inventory'] = self.inventory_report(data)
             if extra['inventory'] is not None: extra['performance'] = self.worker.performance
@@ -306,6 +325,24 @@ class Agent:
             self.failures = 0
             return 3
         except (Problem, OSError, ValueError, http.client.HTTPException) as exc:
+            if isinstance(exc, Problem) and exc.status==403 and self.recovery and not self.stop.is_set():
+                try:
+                    replacement=self.recovery.request(self.post)
+                except Problem as refused:
+                    if refused.status==403:raise
+                    return 10
+                except (OSError,ValueError,http.client.HTTPException):
+                    return 10
+                if replacement is None:
+                    print('Previously paired; waiting for phone approval.',flush=True)
+                    return 10
+                # New authorization does not silently reactivate a previously approved model digest.
+                save(self.home,dict(replacement,paused=False,digest=None,inventory='inventory' in replacement['scopes']))
+                self.recovery.complete(replacement)
+                self.worker=Worker(self.home,replacement['id'],['qwen'],transport=self.infer)
+                self.failures=0
+                print('Reconnected with a fresh credential; review local Qwen approval.',flush=True)
+                return 3
             if isinstance(exc, Problem) and exc.status in (401, 403):
                 raise
             self.failures = min(6, self.failures + 1)
@@ -328,7 +365,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='command', required=True)
     pair = subs.add_parser('pair')
-    pair.add_argument('--origin', required=True)
+    selection=pair.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--origin')
+    selection.add_argument('--setup-file',type=Path,help='Read one-use setup ticket from an owner-selected file or mounted USB')
     pair.add_argument('--name', default=re.sub('[^a-zA-Z0-9_.-]','-',socket.gethostname())[:63], help='Agent-reported hostname; normally leave unset')
     pair.add_argument('--share-telemetry', action='store_true', required=True)
     pair.add_argument('--share-inventory', action='store_true')
@@ -338,13 +377,17 @@ def main():
     try:
         with exclusive(HOME, 'agent' if args.command == 'run' else 'settings'):
             if args.command == 'pair':
-                if not sys.stdin.isatty():
-                    raise ValueError('Use an interactive terminal')
-                enroll(HOME, args.origin, args.name, getpass.getpass('Pairing code: ').strip().upper(),
-                       share_inventory=args.share_inventory)
+                if args.setup_file:
+                    origin,ticket=setup_ticket(args.setup_file)
+                    enroll(HOME,origin,args.name,ticket,share_inventory=args.share_inventory,setup=True)
+                else:
+                    if not sys.stdin.isatty():
+                        raise ValueError('Use an interactive terminal')
+                    enroll(HOME,args.origin,args.name,getpass.getpass('Pairing PIN or legacy code: ').strip().upper(),share_inventory=args.share_inventory)
                 print('Paired and paused. Run resume when ready.')
             elif args.command == 'run':
-                Agent(HOME).run()
+                from recovery_identity import Identity
+                Agent(HOME,recovery=Identity(HOME)).run()
             elif args.command == 'check':
                 data = load(HOME)
                 reason, _ = inspect_backend(platform.machine().lower(), memory, resident)

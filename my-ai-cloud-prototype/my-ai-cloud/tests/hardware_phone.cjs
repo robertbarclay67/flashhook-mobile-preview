@@ -29,7 +29,7 @@ test('hardware, stale readings and tool inventory are rendered without routing g
   assert.match(el('.dialog').innerHTML,/Meshmixer/);
   assert.match(el('.dialog').innerHTML,/ComfyUI/);
   f.set({nodes:[{id:'bc',label:'BC-250',transport:'outbound',capabilities:['qwen']}],devices:{bc:device},workflows:[],network:{members:[]}},'bc');
-  f.inviteForm();assert.match(el('.dialog').innerHTML,/Create pairing code/);
+  f.inviteForm();assert.match(el('.dialog').innerHTML,/Create pairing PIN/);
   assert.doesNotMatch(el('.dialog').innerHTML,/type="checkbox"|name="hostname"/);
   f.hardware();assert.match(el('.dialog').innerHTML,/Rescan tools/);
   f.assetTools('flash'); assert.match(el('.dialog').innerHTML,/Wan2GP/);

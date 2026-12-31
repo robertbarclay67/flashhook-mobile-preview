@@ -1,0 +1,31 @@
+name: My AI Cloud agent packages (review artifacts)
+on:
+  pull_request:
+    branches: ['releases/my-ai-cloud-managed', 'review/my-ai-cloud-v052-pairing']
+    paths: ['my-ai-cloud-prototype/**', '.github/workflows/my-ai-cloud-agent-packages.yml']
+  push:
+    branches: ['releases/my-ai-cloud-managed']
+    paths: ['my-ai-cloud-prototype/**', '.github/workflows/my-ai-cloud-agent-packages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Package and integrity tests
+        run: python -m unittest discover -s my-ai-cloud-prototype/agent-packaging -v
+      - name: Build versioned artifacts
+        run: python my-ai-cloud-prototype/agent-packaging/package_agents.py --revision HEAD --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-ai-cloud-agent-packages
+          path: dist/
+          if-no-files-found: error

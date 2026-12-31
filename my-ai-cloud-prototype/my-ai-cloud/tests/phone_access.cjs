@@ -30,7 +30,7 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
     if(['/api/cloud/sharing','/api/cloud/enrollment','/api/cloud/pairing','/api/cloud/inventory-refresh'].includes(pathName)){
       const b=req.postDataJSON();changes.push(b);
       if(b.action==='rename'){s.nodes.find(n=>n.id===b.id).label=b.name;return route.fulfill({json:{label:b.name}});}
-      return route.fulfill({json:b.action==='invite-scan'?{code:'001122334455',expiresIn:300}:{ok:true}});
+      return route.fulfill({json:b.action==='invite-pin'?{code:'001122',expiresIn:300}:{ok:true}});
     }
     errors.push(pathName);return route.abort();
   });
@@ -47,8 +47,8 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
   assert.equal(await p.locator('#issue [name=hostname],#issue input[type=checkbox]').count(),0);
   assert.equal(changes.length,0);
   await send('issue');
-  assert.deepEqual(changes[0],{action:'invite-scan',pin:'1234'});
-  assert.equal(await p.innerText('#privateCode'),'001122334455');
+  assert.deepEqual(changes[0],{action:'invite-pin',pin:'1234'});
+  assert.equal(await p.innerText('#privateCode'),'001122');
   await tap('withdraw');await send('withdraw');
   assert.equal(await p.locator('#privateCode').count(),0);
   assert.equal(changes[1].action,'cancel');

@@ -107,7 +107,7 @@ def heartbeat(origin, secret, task_id, done, inventory=None, worker=None):
             pass  # Monitoring must never retry inference or interfere with results.
 
 
-def share(folder, origin, code, stop, report, follow=None, studio=None, agent=None, inventory=None):
+def share(folder, origin, code, stop, report, follow=None, studio=None, agent=None, inventory=None, recovery=None):
     file = folder/'pair.dpapi'
     if not file.exists():
         name = re.sub('[^a-zA-Z0-9_.-]','-',socket.gethostname())[:63]
@@ -124,6 +124,11 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
         secret = strict_json(protect(file.read_bytes(),True))
         if origin != secret['origin']:
             raise ValueError('Origin mismatch')
+    if recovery:
+        try:recovery.bind(secret)
+        except (OSError,ValueError,TypeError,RuntimeError):
+            recovery=None
+            report('Reconnect identity unavailable. Existing pairing retained.')
     scopes=secret.get('scopes',['studio','inventory','qwen'])
     if 'studio' not in scopes:studio=None
     if 'inventory' not in scopes:inventory=None
@@ -146,7 +151,8 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
             report_inventory=inventory.report() if inventory else None
             reply=post(origin,'poll',secret,ready=ready,revision=revision,studio=caps,
                        inventory=report_inventory, performance=worker.performance if report_inventory else None,
-                       follow=bool(follow and follow.is_set() and revision),agent=agent() if agent else None,**sample())
+                       follow=bool(follow and follow.is_set() and revision),agent=agent() if agent else None,
+                       **dict(sample(),**({'recoveryId':recovery.proof()} if recovery else {})))
             if not isinstance(reply,dict) or 'task' not in reply:
                 raise ValueError('Invalid poll response')
             if reply.get('rescan') is True and inventory:
@@ -188,6 +194,38 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
                    if 'qwen' not in scopes else 'Connected · start Ollama and check qwen3:4b')
             stop.wait(3)
         except Problem as e:
+            if e.status==403 and recovery and not stop.is_set():
+                # Old token is rejected. Only a separate, explicitly approved identity can reconnect.
+                try:
+                    replacement=recovery.request(post)
+                except Problem as refused:
+                    if refused.status==403:raise
+                    report('Reconnect unavailable. Retrying privately…')
+                    stop.wait(10)
+                    continue
+                except (OSError,ValueError,http.client.HTTPException):
+                    report('Reconnect unavailable. Retrying privately…')
+                    stop.wait(10)
+                    continue
+                if replacement is None:
+                    report('Previously paired · waiting for approval on your phone')
+                    stop.wait(10)
+                    continue
+                atomic(file,protect(canonical(replacement).encode()))
+                recovery.complete(replacement)
+                report(('reconnected',))
+                secret=replacement
+                scopes=secret['scopes']
+                if inventory and 'inventory' in scopes:
+                    try:inventory.set(True)
+                    except (OSError,ValueError):pass
+                if 'studio' not in scopes:studio=None
+                if studio:
+                    studio.bind(secret)
+                    report(('paired',studio.enabled.is_set(),studio.phone.is_set()))
+                worker=Worker(folder,secret['id'],['qwen'],LocalTransport())
+                report('Reconnected with a fresh credential.')
+                continue
             if e.status in (401,403):
                 raise
             report('Coordinator unavailable. Reconnecting…')
@@ -290,6 +328,8 @@ def main():
     auto = ttk.Checkbutton(box,text='Resume sharing automatically',variable=automatic,command=resume_change)
     auto.pack(anchor='w')
     inventory = discovery.Permission(folder)
+    from recovery_identity import Identity
+    recovery=Identity(folder,protect=protect)
     shareTools = tk.BooleanVar(value=inventory.enabled())
     def toggle_inventory():
         try:
@@ -449,7 +489,7 @@ def main():
         done=threading.Event()
         threading.Thread(target=sample_gpu,args=(done,),daemon=True).start()
         try:
-            if share(folder,origin,code,stop,events.put,follow,studio,flags.copy,inventory):
+            if share(folder,origin,code,stop,events.put,follow,studio,flags.copy,inventory,recovery):
                 events.put('switch-release')
                 return
             events.put('Paused')
@@ -469,8 +509,8 @@ def main():
             status.set('Enter the full https:// device URL ending in .ts.net')
             return
         code = pin.get().strip().upper().replace('-','').replace(' ','')
-        if not file.exists() and not re.fullmatch('[0-9A-F]{12}',code):
-            status.set('Enter the 12-character temporary pairing code.')
+        if not file.exists() and not re.fullmatch(r'(?:[0-9]{6}|[0-9A-F]{12})',code):
+            status.set('Enter the six-digit pairing PIN or older 12-character code.')
             return
         if file.exists() and prefs.paused:
             try:
@@ -494,6 +534,7 @@ def main():
                 prefs.forget()
                 automatic.set(False)
                 update_flags()
+                recovery.forget()
                 file.unlink(missing_ok=True)
             except OSError:
                 messagebox.showerror('Laptop pairing','Could not remove all pairing files. Check the worker folder.')
@@ -509,6 +550,10 @@ def main():
                 if value[0]=='attention':
                     status.set(value[1])
                     show()
+                if value[0]=='reconnected':
+                    prefs.forget()
+                    automatic.set(False)
+                    update_flags()
                 if value[0]=='paired':
                     shareTools.set(inventory.enabled())
                     inventoryCheck.config(state='normal')

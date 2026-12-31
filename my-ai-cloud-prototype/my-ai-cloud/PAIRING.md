@@ -54,3 +54,37 @@ filesystem scan is performed. Background inventory checks continue every
 60 seconds when enabled. A requested scan can be delayed by jobs, an older
 agent or disabled inventory sharing; reopen the hardware panel after the
 next report. The initial discovery also runs asynchronously.
+
+
+## Short PIN, reconnect and USB onboarding
+
+Choose Create pairing PIN (six random digits, five minutes, six attempts)
+for a v0.5.2 agent. Existing v0.5.0/0.5.1 agents need Older agent: 12-character
+code until they are upgraded. The workspace PIN authorizes issuing and
+reconnection; it is never the worker credential. The long worker token is
+managed behind the scenes.
+
+After a v0.5.2 agent has successfully registered its separate local reconnect
+identity, Disconnect removes its job credential. An agent that is still
+running and opted in can present a pending reconnect request. Approve this
+previous device with the workspace PIN and optionally reuse the old name.
+Its previous token stays rejected; existing scoped grants are reauthorized,
+but Linux Qwen digest approval is cleared and Studio local approval needs
+review. Forget permanently removes the reconnect identity. A reimaged
+machine or older agent without a registered identity requires a new invitation.
+MAC addresses are optional installer preflight hints, not authentication;
+MAC-only history matching is not yet implemented.
+
+Create USB setup file from either phone or classic workspace. Save the JSON
+to an owner-controlled USB drive; the 256-bit setup ticket expires in 30
+minutes, is single-use, and replaces any previous open invitation. It is
+not a permanent token or the workspace PIN. On an already installed Linux
+OS and reviewed package, pass the selected, mounted file to the agent:
+
+    python3 -I -B linux_agent.py pair --setup-file /path/MyAICloud-Setup.json --share-telemetry
+
+Or fresh installation: install-agent.sh --install --setup-file /path/MyAICloud-Setup.json.
+The package does not mount devices, automatically run from removable media,
+or install the OS. Register and resume the agent separately; the future
+integrated SSH/setup-media wizard can do these steps after approval.
+Delete the setup file after use. If lost, cancel the invitation immediately.

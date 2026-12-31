@@ -65,7 +65,9 @@
             <label for="invitePin">4-digit workspace PIN for each action</label>
             <input type="password" autocomplete="off" id="invitePin" inputmode="numeric" maxlength="4">
             <div class="actions">
-              <button type="button" id="inviteIssue">Create one-time code</button>
+              <button type="button" id="inviteIssue">Create six-digit PIN</button>
+              <button type="button" id="inviteLegacy" class="secondary">Older agent: 12-character code</button>
+              <button type="button" id="inviteUsb" class="secondary">Create USB setup file</button>
               <button type="button" id="inviteCancel" class="secondary">Cancel pending invitation</button>
             </div>
             <p><strong id="inviteCode"></strong></p>

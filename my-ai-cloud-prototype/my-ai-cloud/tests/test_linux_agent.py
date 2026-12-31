@@ -89,6 +89,32 @@ class LinuxAgentTests(unittest.TestCase):
         la.change(new_home,'hide-inventory')
         self.assertFalse(la.load(new_home)['inventory'])
 
+    def test_reconnect_approved_on_phone_uses_new_token_and_clears_model_approval(self):
+        from recovery_identity import Identity
+        self.approve()
+        agent=self.make(recovery=Identity(self.home))
+        agent.step()
+        self.hub.manage(dict(action='revoke',id=self.credentials['id']))
+        self.assertEqual(agent.tick(),10)
+        req=self.hub.history.pending()[0]['request']
+        self.hub.history.decide(req,True)
+        self.assertEqual(agent.tick(),3)
+        fresh=la.load(self.home)
+        self.assertNotEqual(fresh['token'],self.credentials['token'])
+        self.assertIsNone(fresh['digest'])
+        self.assertTrue(fresh['inventory'])
+        agent.step()
+        self.assertFalse(self.hub.workers[fresh['id']].ready)
+
+    def test_setup_ticket_format(self):
+        import json
+        path=self.home/'setup.json'
+        data=dict(schema=1,origin=ORIGIN,ticket='A'*64,expiresAt=12345)
+        path.write_text(json.dumps(data))
+        self.assertEqual(la.setup_ticket(path),(ORIGIN,'A'*64))
+        path.write_text(json.dumps(dict(data,origin='http://wrong')))
+        with self.assertRaises(ValueError):la.setup_ticket(path)
+
     def test_private_pairing_and_duplicate_rejection(self):
         self.assertTrue(self.credentials['paused'])
         self.assertFalse(self.credentials['inventory'])

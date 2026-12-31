@@ -12,7 +12,7 @@ test('private invitation review, scope limits, expiry, cancellation, revocation 
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(4000);
-  const errors=[], calls=[], origin='https://fixture.test', code='ABCD1234EF56';
+  const errors=[], calls=[], origin='https://fixture.test', code='012345';
   const network={transport:'tailscale',state:'connected',members:[
     {id:'pc2',label:'Studio PC',legacy:false,scopes:['studio']},
     {id:'old',label:'Older device',legacy:true,scopes:[]}]};
@@ -41,7 +41,7 @@ test('private invitation review, scope limits, expiry, cancellation, revocation 
       const data=req.postDataJSON();calls.push(data);
       if(fail)return route.fulfill({status:403,json:{error:'Must never be echoed '+code}});
       if(delay)await delay;
-      if(data.action==='invite-scan')return route.fulfill({json:{code,expiresIn}});
+      if(data.action==='invite-pin')return route.fulfill({json:{code,expiresIn}});
       if(data.action==='revoke')network.members=network.members.filter(m=>m.id!==data.id);
       return route.fulfill({json:{ok:true}});
     }
@@ -62,13 +62,13 @@ test('private invitation review, scope limits, expiry, cancellation, revocation 
   assert.equal(await page.locator('#inviteName,#invitePanel input[type=checkbox]').count(),0);
   await page.click('#inviteIssue');assert.equal(calls.length,0);
   await issue();await shown();
-  assert.deepEqual(calls[0],{action:'invite-scan',pin:'1234'});
+  assert.deepEqual(calls[0],{action:'invite-pin',pin:'1234'});
   assert.equal(await page.inputValue('#invitePin'),'');
   assert.ok(await page.isDisabled('#inviteIssue'));
   await cleared();assert.match(await result.innerText(),/expired/);
   expiresIn=300;
   await issue();await shown();await poll();await shown();
-  assert.deepEqual(calls[1],{action:'invite-scan',pin:'1234'});
+  assert.deepEqual(calls[1],{action:'invite-pin',pin:'1234'});
   await pin();await page.click('#inviteCancel');await page.getByText('Pending invitation cancelled.').waitFor();await cleared();
   assert.deepEqual(calls[2],{action:'cancel',pin:'1234'});
   await pin();await page.getByRole('button',{name:'Revoke access for Studio PC'}).click();
@@ -77,7 +77,7 @@ test('private invitation review, scope limits, expiry, cancellation, revocation 
   await page.getByRole('button',{name:'Revoke access for Studio PC'}).waitFor({state:'detached'});
   fail=true;
   await issue();await page.getByText(/Action unconfirmed/).waitFor();await cleared();
-  assert.doesNotMatch(await page.innerText('#invitePanel'),/ABCD1234EF56/);
+  assert.doesNotMatch(await page.innerText('#invitePanel'),/012345/);
   fail=false;
   await issue();await shown();
   await page.click('#invitePanel > summary');await cleared();

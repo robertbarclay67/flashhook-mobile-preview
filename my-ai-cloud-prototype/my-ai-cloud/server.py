@@ -192,7 +192,7 @@ class CloudHandler(Handler):
                     import enrollment
                     probe=getattr(self.server,'link_status',None)
                     link=probe() if probe else dict(transport='tailscale',state='unknown')
-                    result['network']=dict(link,members=enrollment.member_summary(self.server.paired))
+                    result['network']=dict(link,members=enrollment.member_summary(self.server.paired),pending=self.server.paired.history.pending())
                 if self.server.slicing:
                     try:result['slicing']=self.server.slicing.snapshot()
                     except Exception:result['slicing']=dict(enabled=False)
