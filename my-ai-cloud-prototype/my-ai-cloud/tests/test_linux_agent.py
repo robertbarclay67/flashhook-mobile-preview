@@ -92,7 +92,10 @@ class LinuxAgentTests(unittest.TestCase):
     def test_reconnect_approved_on_phone_uses_new_token_and_clears_model_approval(self):
         from recovery_identity import Identity
         self.approve()
-        agent=self.make(recovery=Identity(self.home))
+        # This is a Linux-agent protocol fixture, not a Linux installation.
+        # On Windows, use mock protected storage rather than POSIX file modes.
+        protect=None if os.name=='posix' else (lambda raw,decrypt=False: bytes(b ^ 0x5a for b in raw))
+        agent=self.make(recovery=Identity(self.home,protect=protect))
         agent.step()
         self.hub.manage(dict(action='revoke',id=self.credentials['id']))
         self.assertEqual(agent.tick(),10)
