@@ -1,6 +1,7 @@
 import json
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from unittest.mock import Mock
 from unittest.mock import patch
 from test_cloud import test_temp, Engine, PLAN
@@ -126,10 +127,28 @@ GPU1:
         self.assertIsNone(t.ui('snapshot')['devices'][t.nid]['performance'])
 
     def test_flatpak_presence_without_running_app(self):
+        # A Linux fixture must not mutate the process-wide os.name/sys.platform.
+        # PurePosixPath works even when this test runs on Windows.
+        class LinuxFixturePath(PurePosixPath):
+            active = None
+
+            @classmethod
+            def home(cls):
+                return cls('/home/fixture')
+
+            def is_dir(self):
+                return self.as_posix() == self.active
+
         with patch('discovery._local_file',return_value=False), \
-             patch('discovery.os.name','posix'), patch('discovery.sys.platform','linux'), \
-             patch('pathlib.Path.is_dir',lambda p:str(p).endswith('/com.orcaslicer.OrcaSlicer/current/active')):
-            self.assertEqual(discovery._installs(),{'orca'})
+             patch('discovery._source_installs',return_value=set()), \
+             patch('discovery.os',SimpleNamespace(name='posix')), \
+             patch('discovery.sys',SimpleNamespace(platform='linux')), \
+             patch('discovery.Path',LinuxFixturePath):
+            for root in (None, '/var/lib/flatpak/app', '/home/fixture/.local/share/flatpak/app'):
+                with self.subTest(root=root):
+                    LinuxFixturePath.active = (root+'/com.orcaslicer.OrcaSlicer/current/active'
+                                               if root else None)
+                    self.assertEqual(discovery._installs(),{'orca'} if root else set())
 
 
 if __name__=='__main__':
