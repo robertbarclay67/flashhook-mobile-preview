@@ -20,7 +20,7 @@ from common import LocalTransport, MODEL, Problem, canonical, strict_json
 from laptop import origin_for, post, process
 from worker import Worker
 
-VERSION = '0.5.0'
+VERSION = '0.5.1'
 PROFILE = 'pairing.json'
 HOME = Path.home() / '.local/state/my-ai-cloud/linux-agent'
 UNIT = 'my-ai-cloud-agent.service'
@@ -128,6 +128,13 @@ class Sample:
             self.previous = total, idle
         except (OSError, ValueError):
             pass
+        try:
+            from hardware import linux_gpu_load
+            busy = linux_gpu_load()
+            if type(busy) is int and 0 <= busy <= 100:
+                load['gpu'] = busy
+        except Exception:
+            pass
         return load
 
 
@@ -229,6 +236,14 @@ class Agent:
                 raise ValueError('Reapprove changed model locally')
         return reply
 
+    def inventory_report(self, data):
+        if not data['inventory'] or 'inventory' not in data.get('scopes',['inventory']):
+            return None
+        if self.inventory is None:
+            from discovery import Cache
+            self.inventory = Cache().get
+        return self.inventory()
+
     def step(self):
         data = load(self.home)
         if data['id'] != self.worker.node_id:
@@ -242,10 +257,8 @@ class Agent:
         from telemetry import power
         extra = dict(self.sample(),**power())
         if data['inventory'] and 'inventory' in data.get('scopes',['inventory']):
-            if self.inventory is None:
-                from discovery import Cache
-                self.inventory = Cache().get
-            extra['inventory'] = self.inventory()
+            extra['inventory'] = self.inventory_report(data)
+            if extra['inventory'] is not None: extra['performance'] = self.worker.performance
         reply = self.post(data['origin'], 'poll', data, ready=ready, agent=agent, **extra)
         task = reply.get('task')
         if not task:
@@ -257,7 +270,13 @@ class Agent:
         def heartbeat():
             while not finished.wait(3):
                 try:
-                    self.post(data['origin'], 'telemetry', data, task=task['id'], **self.sample())
+                    # Recheck consent on each beat. Expiry/withdrawal must not
+                    # leave a detailed report visible throughout a long job.
+                    current = load(self.home)
+                    inventory = self.inventory_report(current) if current['id'] == data['id'] else None
+                    self.post(data['origin'], 'telemetry', data, task=task['id'],
+                              inventory=inventory, performance=self.worker.performance if inventory else None,
+                              **dict(self.sample(), **power()))
                 except (OSError, ValueError, Problem, http.client.HTTPException):
                     pass
 
