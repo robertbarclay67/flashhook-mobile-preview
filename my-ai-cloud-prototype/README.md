@@ -1,4 +1,6 @@
-# My AI Cloud · v0.5.3 phone-first workspace
+# My AI Cloud · v0.5.4 Linux OTA and qualification queue
+
+**v0.5.4** — [Linux OTA setup](my-ai-cloud/LINUX-OTA.md) enables locally opted-in Linux agents to follow the managed coordinator revision through private authenticated source bundles after one local bootstrap. [Tool qualification](my-ai-cloud/TOOL-QUALIFICATION.md) adds the device/tool queue and export; no new execution grants.
 
 **v0.5.3** — [Phone-first navigation and acceptance checklist](PHONE-FIRST.md). The private coordinator root now opens the phone workspace. Use Settings → AI Director for the full advanced workspace. Existing v0.5.2 Linux agents remain compatible; this is not a Linux OTA release.
 

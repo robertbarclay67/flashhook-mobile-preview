@@ -21,7 +21,7 @@ from common import LocalTransport, MODEL, Problem, canonical, strict_json
 from laptop import origin_for, post, process
 from worker import Worker
 
-VERSION = '0.5.3'
+VERSION = '0.5.4'
 PROFILE = 'pairing.json'
 HOME = Path.home() / '.local/state/my-ai-cloud/linux-agent'
 UNIT = 'my-ai-cloud-agent.service'
@@ -210,9 +210,55 @@ def change(home, command, *, arch=None, ram=memory, models=resident):
     save(home, data)
 
 
+class ManagedUpdate:
+    """Only the stable, locally enabled supervisor may request a source switch."""
+    def __init__(self, home, revision):
+        from linux_release import SHA
+        if not SHA.fullmatch(revision):raise ValueError('Invalid local revision')
+        self.home,self.revision=home,revision
+        self.started=False
+
+    def fields(self):
+        follow=(self.home/'follow').is_file()
+        state='following' if follow else 'paused'
+        try:
+            value=(self.home/'status').read_text('ascii')
+            if value in ('following','paused','failed','updating'):state=value
+        except OSError:pass
+        return dict(revision=self.revision,follow=follow,linuxOta=True,otaStatus=state)
+
+    def confirmed(self):
+        if not self.started:
+            from linux_ota import atomic
+            atomic(self.home/'ready',b'yes')
+            self.started=True
+
+    def offer(self, reply, data, post):
+        from linux_release import SHA,DIGEST,MAX_ARCHIVE,digest,read_archive
+        from linux_ota import atomic,save,status
+        target=reply.get('release')
+        if not target or target==self.revision or not (self.home/'follow').is_file():return False
+        sha,size=reply.get('releaseDigest'),reply.get('releaseSize')
+        if (type(target) is not str or not SHA.fullmatch(target) or type(sha) is not str or not DIGEST.fullmatch(sha)
+                or type(size) is not int or not 0<size<=MAX_ARCHIVE):
+            # Older coordinators offer Windows-style revision only. Keep the agent working.
+            (self.home/'follow').unlink(missing_ok=True);status(self.home,'paused');return False
+        try:
+            raw=post(data['origin'],'linux-release',data,commit=target,sha256=sha)
+            if len(raw)!=size or digest(raw)!=sha:raise ValueError('Invalid package')
+            read_archive(raw,target,sha)
+            if not (self.home/'follow').is_file():return False
+            atomic(self.home/'incoming.zip',raw)
+            save(self.home/'requested.json',dict(commit=target,sha256=sha))
+            return True
+        except (OSError,ValueError,TypeError,Problem,http.client.HTTPException):
+            (self.home/'follow').unlink(missing_ok=True);status(self.home,'failed')
+            return False
+
+
 class Agent:
     def __init__(self, home, *, post=post, arch=None, ram=memory, models=resident,
-                 inventory=None, sample=None, transport=None, registered=startup, recovery=None):
+                 inventory=None, sample=None, transport=None, registered=startup, recovery=None, ota=None):
         self.home, self.post = home, post
         self.arch, self.ram, self.models = arch or platform.machine().lower(), ram, models
         self.inventory, self.sample, self.registered = inventory, sample or Sample(ram), registered
@@ -220,6 +266,8 @@ class Agent:
         self.transport = transport or LocalTransport()
         self.worker = Worker(home, load(home)['id'], ['qwen'], transport=self.infer)
         self.recovery=recovery
+        self.ota=ota
+        self.switch_requested=False
         if self.recovery:
             try:self.recovery.bind(load(home))
             except (OSError,ValueError,TypeError,RuntimeError):
@@ -271,6 +319,7 @@ class Agent:
             raise ValueError('Pairing changed')
         reason = self.mode(data)
         if reason == 'paused':
+            if self.ota:self.ota.confirmed()
             return
         ready = reason == 'ready'
         agent = dict(version=VERSION, resume=True, startup=self.registered(), tray=False,
@@ -281,13 +330,19 @@ class Agent:
         if data['inventory'] and 'inventory' in data.get('scopes',['inventory']):
             extra['inventory'] = self.inventory_report(data)
             if extra['inventory'] is not None: extra['performance'] = self.worker.performance
-        reply = self.post(data['origin'], 'poll', data, ready=ready, agent=agent, **extra)
+        if self.ota:extra.update(self.ota.fields())
+        # A newly started candidate must authenticate before accepting work.
+        ready_for_poll=ready and (not self.ota or self.ota.started)
+        reply = self.post(data['origin'], 'poll', data, ready=ready_for_poll, agent=agent, **extra)
+        if self.ota:self.ota.confirmed()
+        if self.ota and not reply.get('task') and not self.stop.is_set() and self.ota.offer(reply,data,self.post):
+            self.switch_requested=True;self.stop.set();return
         if reply.get('rescan') is True and data['inventory'] and self.inventory_cache is not None:
             self.inventory_cache.refresh()
         task = reply.get('task')
         if not task:
             return
-        if not ready or not re.fullmatch('[a-f0-9]{32}', task['id']):
+        if not ready_for_poll or not re.fullmatch('[a-f0-9]{32}', task['id']):
             raise ValueError('Invalid task assignment')
         finished = threading.Event()
 
@@ -355,6 +410,7 @@ class Agent:
             signal.signal(sig, lambda *_: self.stop.set())
         while not self.stop.is_set():
             self.stop.wait(self.tick())
+        return 73 if self.switch_requested else 0
 
 
 def main():
@@ -387,7 +443,12 @@ def main():
                 print('Paired and paused. Run resume when ready.')
             elif args.command == 'run':
                 from recovery_identity import Identity
-                Agent(HOME,recovery=Identity(HOME)).run()
+                ota=None
+                if os.environ.get('MYAICLOUD_OTA_HOME') and os.environ.get('MYAICLOUD_REVISION'):
+                    from linux_ota import HOME as OTA_HOME,private as ota_private
+                    if Path(os.environ['MYAICLOUD_OTA_HOME'])==OTA_HOME:
+                        ota_private(OTA_HOME);ota=ManagedUpdate(OTA_HOME,os.environ['MYAICLOUD_REVISION'])
+                return Agent(HOME,recovery=Identity(HOME),ota=ota).run()
             elif args.command == 'check':
                 data = load(HOME)
                 reason, _ = inspect_backend(platform.machine().lower(), memory, resident)

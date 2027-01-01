@@ -53,6 +53,14 @@ def post(origin, action, credentials=None, **data):
                 except (OSError, ValueError, AttributeError):
                     pass
             raise Problem(response.status,message)
+        if action=='linux-release':
+            from linux_release import MAX_ARCHIVE
+            if (response.getheader('Content-Type')!='application/octet-stream' or
+                    response.length is None or not 1<=response.length<=MAX_ARCHIVE):
+                raise ValueError('Invalid Linux release transfer')
+            raw=response.read(MAX_ARCHIVE+1)
+            if len(raw)>MAX_ARCHIVE:raise ValueError('Oversized Linux release')
+            return raw
         if action=='slice-input':
             if (response.getheader('Content-Type')!='application/octet-stream' or
                     response.length is None or not 284<=response.length<=MAX_INPUT):

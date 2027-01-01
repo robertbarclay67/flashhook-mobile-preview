@@ -260,7 +260,7 @@ function inventoryPage(){
   toolPage=Math.max(0,Math.min(toolPage,Math.ceil(items.length/pageSize)-1));
   return bar('settings')+head(view?view.name+' tools':'AI tool inventory','Detected software across your devices')+
     '<div class="stack">'+sectionTabs('tool-filter',[['detected','Detected'],['all','All tools'],['prospect','Prospects']],toolFilter)+
-    group(item('tool-modules','grid',view?view.name:'All workflows','Filter by Flash-Hook, Cortex or R2'),item('tool-categories','sliders',inventoryCategory||'All categories','Choose a tool category'))+
+    group(item('tool-modules','grid',view?view.name:'All workflows','Filter by Flash-Hook, Cortex or R2'),item('tool-categories','sliders',inventoryCategory||'All categories','Choose a tool category'),item('qualification-queue','check','Qualification queue','Detected tools awaiting a supported adapter'),item('export-inventory','layers','Export qualification inventory','Save a private fleet report for evaluation'))+
     (items.length?group(...items.slice(toolPage*pageSize,(toolPage+1)*pageSize).map(k=>{
       const rs=reports(k);
       return read('cube',tools[k],rs.length?rs.map(({n,t})=>esc(n.label)+' · '+toolLabel(t)).join(' · ')+(rs.filter(x=>x.t.available).length>1?' · Multiple ready devices':''):'No detection in shared inventory',rs.some(x=>x.t.available)?'green':'gray');
@@ -269,18 +269,60 @@ function inventoryPage(){
     '<p>Available means an approved, connected adapter. Detection alone does not grant execution.</p>'+
     (inventoryModule==='cortex'?'<p>LightBurn and legacy XCS are not M2 control adapters.</p>':inventoryModule==='r2'?'<p>No automatic flash, drive or actuator control.</p>':'')+'</div>';
 }
+function qualificationRows(){
+  const result=[];
+  for(const n of devices()){
+    const inv=data.devices?.[n.id]?.inventory;
+    for(const [k,t] of Object.entries(inv?.tools||{})){
+      if(Object.hasOwn(tools,k)&&t?.detected&&!t.compatible)result.push({n,k,t});
+    }
+  }
+  return result;
+}
+function qualificationPage(){
+  const rows=qualificationRows();
+  toolPage=Math.max(0,Math.min(toolPage,Math.ceil(rows.length/pageSize)-1));
+  return bar('inventory')+head('Qualification queue',rows.length+' detected device/tool combinations')+
+    '<div class="stack">'+(rows.length?group(...rows.slice(toolPage*pageSize,(toolPage+1)*pageSize).map(({n,k,t})=>
+      read('cube',esc(tools[k])+' · '+esc(n.label),t.localApi?'Local API detected · workflow qualification pending':'Installation detected · workflow qualification pending','amber'))):
+      '<p>No unqualified detections in the currently reported inventory. Offline devices may need to reconnect and rescan.</p>')+
+    pageActions(rows.length,toolPage,'tool-page')+action('export-inventory','Export qualification inventory','layers')+
+    '<p>Qualification needs a version/compatibility check, a safe sample workflow, and a separately approved adapter. No application is launched by this list.</p></div>';
+}
+function exportInventory(){
+  if(!data||!$('#offline').hidden||data.demo)return notify('Connect to the live coordinator before exporting inventory.');
+  const report={schema:1,exportedAt:new Date().toISOString(),devices:devices().map(n=>{
+    const d=data.devices?.[n.id],inv=d?.inventory,a=agentFor(n);
+    return {name:n.label,online:connected(n),version:a?.version||null,revision:d?.revision||null,
+      inventory:inv||null,performance:d?.performance||null};
+  })};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),a=document.createElement('a');
+  a.href=url;a.download='MyAICloud-Qualification-Inventory.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  notify('Private inventory export requested. No app launched.');
+}
 const gib=x=>Number.isFinite(x)?(x/1024).toFixed(1)+' GiB':'—';
 const toolLabel=t=>!t?'Not reported':!t.detected?'Not detected':!t.compatible?(t.localApi?'Detected · local API responding · adapter not qualified':'Detected · adapter not qualified'):!t.shared?'Detected · private':t.available?'Shared · available':'Shared · unavailable';
 const agentFor=n=>local(n)?data.slicing?.coordinatorAgent:worker(n.id)?.agent;
 const version=a=>a?.version?' · v'+esc(a.version):'';
 const role=n=>local(n)?'Coordinator':agentFor(n)?.platform==='linux'?'Linux agent':'Cloud agent';
-function deviceRow(n){
+function linuxUpdateLabel(n){
+  const a=agentFor(n),d=data.devices?.[n.id],u=d?.linuxOta;
+  if(a?.platform!=='linux')return '';
+  if(!u)return ' · One-time OTA setup needed';
+  if(!connected(n))return ' · Waiting for connection';
+  if(u.status==='failed')return ' · OTA failed · previous code retained';
+  if(!u.follow)return ' · OTA paused';
+  if(!u.available)return ' · Following · host archive unavailable';
+  if(d?.revision===data.updates?.installed)return ' · Following OTA · current';
+  return ' · Following OTA · waiting for idle';
+}
+function deviceRow(n,showUpdate=false){
   const agent=agentFor(n);
   return item('node:'+esc(n.id),local(n)?'desk':'laptop',esc(n.label),
-    `${connected(n)?'Online':'Offline'} · ${role(n)}${version(agent)}`,connected(n)?'green':'amber');
+    `${connected(n)?'Online':'Offline'} · ${role(n)}${version(agent)}${showUpdate?linuxUpdateLabel(n):''}`,connected(n)?'green':'amber');
 }
 function devicesPage(){
-  return bar()+head('Devices',count())+`<div class="stack">${group(...devices().map(deviceRow))}
+  return bar()+head('Devices',count())+`<div class="stack">${group(...devices().map(n=>deviceRow(n)))}
     ${deviceAccess()?action('invite','Pair a device','devices'):''}
     ${deviceAccess()&&pendingList().length?pendingRows():''}
     ${item('asset-tools','cube','AI Director tool inventory','Compare software and available adapters')}
@@ -510,10 +552,10 @@ function createPage(){
     <button class="primary">Create plan${ic('arrow')}</button><p>This sends a planning request to Qwen. Review the exact plan before starting generation.</p>
   </form>${group(item('asset-tools','cube','AI Director tool inventory','See available and detected tools'))}`;
 }
-const pages={home,projects:projectsPage,project:projectPage,create:createPage,devices:devicesPage,device:devicePage,settings:settingsPage,director:directorPage,inventory:inventoryPage,updates:updatesPage,pair:pairPage};
+const pages={home,projects:projectsPage,project:projectPage,create:createPage,devices:devicesPage,device:devicePage,settings:settingsPage,director:directorPage,inventory:inventoryPage,qualification:qualificationPage,updates:updatesPage,pair:pairPage};
 function render(force=false){
   if(!data)return;
-  const currentPage={project:'projects',device:'devices',pair:'devices',director:'settings',updates:'settings',inventory:'settings'}[page]||page;
+  const currentPage={project:'projects',device:'devices',pair:'devices',director:'settings',updates:'settings',inventory:'settings',qualification:'settings'}[page]||page;
   dock.hidden=false;
   const html=pages[page]();
   const focus=document.activeElement;
@@ -593,10 +635,10 @@ function updatesPage(){
     (offer?pairMetric('Available',esc(offer.slice(0,12))):'')+
     '<div class="pair">'+btn('maint:check','Check updates','secondary',!u||maintenanceBusy?'disabled':'')+
     btn('maint:install','Install when idle','primary',offer&&!maintenanceBusy?'':'disabled')+'</div></div>'+
-    '<h3>Device versions</h3>'+group(...devices().map(deviceRow))+
+    '<h3>Device versions</h3>'+group(...devices().map(n=>deviceRow(n,true)))+
     (u?group(item('maint:'+(u.auto?'pause':'enable'),'refresh','Automatic updates',u.auto?'Enabled · pause':'Disabled · enable'),u.pending?item('maint:cancel','close','Cancel queued maintenance','Pause automatic updates'):'',item('maintenance-more','clock','Maintenance options','Restart or restore previous version')):'')+
     (status?.message?'<p class="caption wrap">'+esc(status.message)+'</p>':'')+
-    '<p>Linux agents remain visible but require a manual version upgrade. Deferred Linux OTA is not enabled.</p></div>';
+    '<p>Managed Linux agents follow the installed coordinator revision when idle, including after reconnect. Existing Linux agents need one-time local OTA setup. A failed update keeps previous code and pauses following.</p></div>';
 }
 async function updates(){
   maintenanceStatus=null;navigate('updates');
@@ -874,7 +916,9 @@ async function dispatch(act){
     closeModal();notify('Rescan requested. Results will appear after the next device report.');
     return;
   }
-  if(act==='asset-tools')return assetTools();
+  if(act==='asset-tools'||act==='inventory')return assetTools();
+  if(act==='qualification-queue'){toolPage=0;return navigate('qualification');}
+  if(act==='export-inventory')return exportInventory();
   if(name==='tool-module'&&Object.hasOwn(workflowTools,arg))return assetTools(arg);
   if(act==='updates')return updates();
   if(act==='send')return send();

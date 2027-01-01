@@ -443,6 +443,15 @@ def main():
                 server.gpu_apps.start()
             if server.paired:
                 server.paired.release=state['commit']
+                # Serve only the managed, committed revision. Build off the poll lock.
+                def prepare_linux_bundle():
+                    try:
+                        from linux_release import from_git,digest
+                        raw=from_git(Path(__file__).resolve().parents[2],state['commit'])
+                        server.paired.linux_bundle=dict(commit=state['commit'],sha256=digest(raw),raw=raw)
+                    except Exception:
+                        print('Linux OTA bundle unavailable. Existing agents remain connected.',flush=True)
+                threading.Thread(target=prepare_linux_bundle,daemon=True).start()
                 if server.pin_mode:
                     from slicing import Handoffs
                     from coordinator_agent import CoordinatorAgent

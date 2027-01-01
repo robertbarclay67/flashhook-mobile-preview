@@ -1,0 +1,28 @@
+# AI Director qualification — device-by-device
+
+The new Qualification queue is generated from detected but unqualified tool
+records, not the complete prospect catalog. Rescan each of the four devices
+and export MyAICloud-Qualification-Inventory.json from Settings → AI tool
+inventory → Qualification queue. The export contains the bounded device
+inventory and performance reports, not project text, tokens, PINs, MAC
+addresses or pairing credentials. It is a private owner download.
+
+| Family | Qualification sequence (only if actually detected) |
+|---|---|
+| CAD/mesh: OpenSCAD, Blender, FreeCAD, MeshLab, Meshmixer | Verify OS/arch and exact version. Generate or open an original small geometry fixture; check output dimensions, manifold geometry, file type and reproducibility. Prefer CLI/headless where supported. |
+| Slicers: OrcaSlicer, PrusaSlicer, Cura, Bambu Studio | Verify executable/profile, then use the same known STL, printer and PLA profile. Validate output, layer samples, print time, filament, and no automatic printer connection. Compare usable adapters across devices. |
+| Images/video: ComfyUI, LTX Desktop, Wan2GP, Pinokio | Inspect model/backend and GPU memory. For ComfyUI, check local API and required node availability before a small owner-approved image workflow. Pinokio is a launcher, not a GPU engine; never execute installation recipes during discovery. |
+| FlashHook media: FFmpeg, OBS, Resolve, Kdenlive, Shotcut, audio and speech | Use an original short local audio/video fixture, verify encode/read/export, speed and output. Separate interactive-only applications from supported headless workflows. |
+| Cortex Workshop laser/art: xTool Studio, XCS, LightBurn, Cricut, Inkscape, GIMP, Krita | Test only offline artwork/SVG preparation and export; never send jobs to a physical laser or cutter during qualification. Actual machine control is separately approved and model-specific. |
+| R2: KiCad, Arduino, PlatformIO, ESP-IDF | Qualify compile/export against a local synthetic sample; no firmware flash, actuator control, or package installation without approval. |
+| Cloud prospects such as Meshy and Videosly.ai | Catalog prospect only unless an actual supported local or approved cloud integration exists. No paid fallback. |
+
+Qualification levels: detected → version/read-only interface verified → sample
+workflow passed on a particular device → adapter contract and permissions
+approved → eligible for scheduling. Record failures and resource constraints.
+A version check is not an execution grant; a single passed device does not
+qualify another. Workload contention and node eligibility remain controlled by
+the coordinator. BC-250's 40 CUs and local Qwen capability do not prove
+Vulkan/ROCm support for another model. Raspberry Pi ARM64 2 GB stays telemetry
+only for the existing Qwen worker; future lightweight CPU-only tools require
+separate evidence. Do not install unobserved tools simply to fill the list.

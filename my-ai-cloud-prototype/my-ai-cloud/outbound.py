@@ -120,6 +120,7 @@ class Directory:
         self.lock = threading.RLock()
         self.code = None
         self.release = None
+        self.linux_bundle = None
         self.invitation = None
         self.slicing = None
         self.workers = {}
@@ -287,6 +288,7 @@ class Directory:
                                age=int(now-c.sampled) if c.sampled is not None else None,
                                load=c.load if c.sampled is not None and now-c.sampled < 15 else {},
                                vram=c.vram if c.sampled is not None and now-c.sampled < 15 else None,
+                               linuxOta=getattr(c,'linux_ota',None),
                                picked='slice' if c.slicing else c.pending['operation'] if c.pending and c.pending['taken'] else None)
                     for node,c in self.workers.items()}
 
@@ -306,6 +308,14 @@ class Directory:
                 if not client.permits('studio'):raise Problem(403,'Studio sharing not approved.')
                 return self.slicing.request(data['id'],client,data)
             job = client.pending
+            if data.get('action')=='linux-release':
+                bundle=self.linux_bundle
+                offer=getattr(client,'linux_offer',None)
+                if (not bundle or not offer or offer[0]!=self.release or time.monotonic()>offer[1] or job or client.slicing
+                        or data.get('commit')!=bundle['commit'] or data.get('sha256')!=bundle['sha256']):
+                    raise Problem(409,'Linux release offer expired or unavailable.')
+                client.linux_offer=None
+                return bundle['raw']
             if data.get('action') in ('poll','telemetry'):
                 beat = data['action'] == 'telemetry'
                 if beat and (not job or not job['taken'] or job['id'] != data.get('task') or job['done'].is_set()):
@@ -332,10 +342,22 @@ class Directory:
                 client.ready = client.permits('qwen') and data.get('ready') is True
                 if isinstance(data.get('agent'), dict) and data['agent'].get('platform') == 'linux':
                     client.ready &= (client.agent or {}).get('mode') == 'qwen'
+                linux=bool(client.agent and client.agent.get('platform')=='linux')
+                managed=linux and data.get('linuxOta') is True and client.revision is not None
+                client.linux_ota=None
+                if managed:
+                    status=data.get('otaStatus')
+                    client.linux_ota=dict(follow=data.get('follow') is True,
+                                          status=status if status in ('following','paused','failed','updating') else 'paused',
+                                          available=bool(self.linux_bundle))
                 if not job and not client.slicing and self.release and client.revision and self.release!=client.revision and data.get('follow') is True:
                     from maintenance import idle
-                    if idle(self.cloud.store):
+                    if (not linux or managed and self.linux_bundle) and idle(self.cloud.store):
                         client.ready=False
+                        if linux:
+                            bundle=self.linux_bundle
+                            client.linux_offer=(self.release,time.monotonic()+120)
+                            return dict(task=None,release=self.release,releaseDigest=bundle['sha256'],releaseSize=len(bundle['raw']))
                         return dict(task=None,release=self.release)
                 extra={}
                 if self.slicing and client.permits('studio'):

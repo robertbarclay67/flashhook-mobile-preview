@@ -6,7 +6,7 @@ These instructions are for a future device trial. The simulations use synthetic 
 
 - **Raspberry Pi running 64-bit ARM Linux** shares CPU and RAM percentages. All ARM64 systems stay in telemetry mode, including the 2 GB Pi. The agent never sends them drawing, slicing or inference work.
 - **64-bit x86 Linux, including a candidate BC-250** starts in telemetry mode. A local owner may approve planning and writing with a resident Ollama `qwen3:4b` model. The simulation policy requires at least 6144 MiB total RAM and 1536 MiB available, a matching model digest and a local model report with the entire model in GPU memory. These limits are provisional. Shared-memory devices may report insufficient capacity. No inference performance or compatibility is assumed from the device name.
-- **Both roles** use the existing outbound pairing protocol. No incoming port, Bambu Studio, printer, Shapecast, shell execution, remote software installation or automatic Linux upgrade is offered. Keep the coordinator and agent builds aligned.
+- **Both roles** use the existing outbound pairing protocol. No incoming port, Bambu Studio, printer, Shapecast, shell execution or remote third-party software installation is offered. For managed version following on existing units, see [Linux OTA](LINUX-OTA.md).
 
 ## Pair from the device
 
