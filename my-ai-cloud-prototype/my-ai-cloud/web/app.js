@@ -738,7 +738,11 @@ async function refresh() {
   polling = true;
   let received=false;
   try {
-    const next = await api('/api/cloud/snapshot');
+    // A registered browser can remain a visual interface while using
+    // the advanced director. The identity hint never authenticates requests.
+    let interfaceKey='';
+    try { if(!document.hidden)interfaceKey=localStorage.getItem('my-ai-cloud.interface-key.v1')||''; } catch(e) {}
+    const next = await api('/api/cloud/snapshot',/^[a-f0-9]{64}$/.test(interfaceKey)?{interfaceKey}:{});
     if ($('workspace').hidden) return;
     snapshot=next; received=true; sliceNotices(snapshot); globalThis.PrintBatch?.notify(snapshot); showPriority(snapshot); updateGpuApps(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
     renderAgents(snapshot); renderSharing(snapshot);

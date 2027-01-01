@@ -187,3 +187,31 @@ a.link{color:var(--blue)}
 #screen .ico{width:40px;height:40px}
 @media(max-width:374px){#screen .sectionTabs button{font-size:11.5px;padding:5px 1px}.item .name{font-size:14px}.item .sub{font-size:12px}}
 @media(min-width:660px){#screen{padding-inline:26px}.bar .logoWrap{font-size:20px}}
+
+/* Fleet view density is a local preference, independent of worker permissions. */
+.deviceCompact .item{padding:7px 12px;gap:8px;min-height:51px}
+.deviceCompact .ico{width:29px;height:29px;border-radius:9px}
+.deviceCompact .ico .ic{width:18px;height:18px}
+.deviceCompact .copy{gap:1px}
+.deviceCompact .name{font-size:14px}
+.deviceCompact .sub{font-size:11.5px}
+.deviceGrid{display:grid;gap:10px}
+.deviceGrid.large{grid-template-columns:repeat(2,minmax(0,1fr))}
+.deviceGrid.small{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.deviceIconTile{background:var(--s);border:1px solid var(--edge);border-radius:16px;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;padding:14px 6px;gap:8px;text-align:center;min-width:0}
+.deviceIconTile .name{font-size:14px;line-height:1.2;max-width:100%}
+.deviceIconTile .sub{font-size:12px;font-weight:400;color:var(--muted);line-height:1.25}
+.deviceGrid.large .ico{width:59px;height:59px;border-radius:16px}
+.deviceGrid.large .ico svg{width:34px;height:34px}
+.deviceGrid.small .deviceIconTile{padding:8px 3px;gap:5px;border-radius:10px;min-height:92px}
+.deviceGrid.small .ico{width:30px;height:30px;border-radius:8px}
+.deviceGrid.small .ico svg{width:19px;height:19px}
+.deviceGrid.small .name,.deviceGrid.small .cond{font-size:11.5px}
+@media(min-width:700px){
+  #phone{max-width:1040px}
+  #screen{width:100%;align-self:center;padding-inline:32px}
+  #screen:not([data-page="devices"]){max-width:730px}
+  .deviceGrid.large{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  .deviceGrid.small{grid-template-columns:repeat(auto-fit,minmax(112px,1fr))}
+}
+@media(hover:hover){.deviceIconTile:hover{background:#26343c}}

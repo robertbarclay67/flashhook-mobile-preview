@@ -56,6 +56,7 @@ class CloudServer(BridgeServer):
         self.control = None
         self.gpu_apps = None
         self.slicing = None
+        self.interfaces = None
         self.coordinator = coordinator
         self.references = References(coordinator)
         self.previews = Previews(coordinator.store)
@@ -143,6 +144,11 @@ class CloudHandler(Handler):
             elif route == 'enrollment':
                 import enrollment
                 result=enrollment.manage(self.server,data)
+            elif route == 'interface-device':
+                if not (self.server.interfaces and self.server.control and self.server.secure_browser and self.server.pin_mode
+                        and not getattr(cloud,'demo',False)):
+                    raise Problem(403,'Managed private HTTPS required.')
+                result=self.server.interfaces.manage(data,self.server.control.verify_desktop_pin)
             elif route == 'inventory-refresh':
                 if not (self.server.control and self.server.secure_browser and self.server.pin_mode
                         and not getattr(cloud,'demo',False)):
@@ -201,6 +207,8 @@ class CloudHandler(Handler):
                     try:result['deviceApps']=self.server.gpu_apps.snapshot(owner)
                     except Exception:
                         result['deviceApps']=dict(enabled=False,reason='GPU app status unavailable.')
+                if self.server.interfaces and self.server.control and self.server.secure_browser and self.server.pin_mode and not result['demo']:
+                    result['interfaces']=self.server.interfaces.snapshot(data.get('interfaceKey'))
                 if self.server.control:result['updates']=self.server.control.info()
                 if not result['demo']:
                     discovery.include_host(result, getattr(self.server, 'inventory_probes', {}))
@@ -460,6 +468,8 @@ def main():
                     import private_link
                     server.link_status=private_link.snapshot
                     if server.secure_browser and not getattr(cloud,'demo',False):
+                        from interface_devices import Interfaces
+                        server.interfaces=Interfaces(cloud)
                         server.inventory_probes = {
                             n['id']: discovery.Cache(lambda nid=n['id']: discovery.host_probe(cloud, nid))
                             for n in config['nodes'] if n['transport']=='local'

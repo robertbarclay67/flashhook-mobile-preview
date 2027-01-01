@@ -18,6 +18,10 @@ shield:'M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 11l3 3 5-5',pen:'M4 20l4-1L21 6l-3-3L
 sliders:'M4 7h7m5 0h4M4 17h4m5 0h7M16 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M13 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
 light:'M7 21l2-12h6l2 12M8 9h8M9 9V5l3-2 3 2v4M5 21h14M3 5l2 1M19 6l2-1M9 15l6-2',
 write:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',flask:'M9 3h6M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 13h8',
+phone:'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10 18h4',
+tablet:'M4 2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10 18h4',
+list:'M4 6h16M4 12h16M4 18h16',compact:'M3 5h18M3 10h18M3 15h18M3 20h18',
+smallgrid:'M3 3h5v5H3zM10 3h5v5h-5zM17 3h4v5h-4zM3 10h5v5H3zM10 10h5v5h-5zM17 10h4v5h-4zM3 17h5v4H3zM10 17h5v4h-5zM17 17h4v4h-4z',
 power:'M5 6a9 9 0 1 0 14 0M12 2v10',zap:'M13 2 4 14h7l-1 8 10-13h-8z'
 };
 const ic=(name,size='')=>`<svg aria-hidden="true" class="ic ${size}" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
@@ -65,6 +69,32 @@ const connected=n=>{
   return local(n)||(agent ? agent.online===true&&!(age>=15) : age!=null&&age<15);
 };
 const devices=()=>data.nodes||[];
+const interfaceDevices=()=>data.interfaces?.devices||[];
+const fleet=()=>[...devices(),...interfaceDevices()];
+const fleetNode=id=>node(id)||interfaceDevices().find(n=>n.id===id);
+const interfaceNode=n=>n?.role==='interface';
+const fleetOnline=n=>interfaceNode(n)?n.online===true:connected(n);
+const layouts=['list','compact','large','small'];
+const storageGet=k=>{try{return globalThis.localStorage?.getItem(k)||'';}catch(e){return '';}};
+const storageSet=(k,v)=>{try{globalThis.localStorage.setItem(k,v);return storageGet(k)===v;}catch(e){return false;}};
+const storageRemove=k=>{try{globalThis.localStorage.removeItem(k);}catch(e){}};
+const interfaceKeyName='my-ai-cloud.interface-key.v1';
+const interfaceKey=()=>{const k=storageGet(interfaceKeyName);return /^[a-f0-9]{64}$/.test(k)?k:'';};
+const storedLayout=storageGet('my-ai-cloud.device-layout');
+let deviceLayout=layouts.includes(storedLayout)?storedLayout:'list';
+const canRegister=()=>deviceAccess()&&!!data.interfaces&&!data.interfaces.current;
+const displayKind=n=>({phone:'Phone',tablet:'Tablet',desktop:'Desktop',laptop:'Laptop',display:'Display'}[n.kind]||'Display');
+const displayOS=n=>({android:'Android',ios:'iOS / iPadOS',windows:'Windows',linux:'Linux',macos:'macOS',other:'Other'}[n.platform]||'Other');
+const isThisDisplay=n=>interfaceNode(n)&&data.interfaces?.current===n.id;
+function fleetIcon(n){
+  if(interfaceNode(n))return ({phone:'phone',tablet:'tablet',desktop:'desk',laptop:'laptop',display:'desk'})[n.kind]||'devices';
+  const inv=data.devices?.[n.id]?.inventory;
+  if(inv?.platform==='linux')return 'grid';
+  return local(n)?'desk':'laptop';
+}
+const fleetRole=n=>interfaceNode(n)?displayKind(n)+' · '+displayOS(n):role(n);
+const presence=n=>interfaceNode(n)?(fleetOnline(n)?'Active':'Not active'):(fleetOnline(n)?'Online':'Offline');
+
 const jobs=()=>data.workflows||[];
 const project=()=>jobs().find(w=>w.id===projectId);
 const batch=w=>{
@@ -99,7 +129,7 @@ const statusFor=(w,m)=>{
 const palette=colors=>`<span class="swatches">${(colors||[]).filter(c=>/^#[\da-f]{6}$/i.test(c)).map(c=>`<svg viewBox="0 0 18 18" aria-label="${c}"><rect x="1" y="1" width="16" height="16" rx="5" fill="${c}" stroke="#ffffff66"/></svg>`).join('')}</span>`;
 const available=n=>`<span class="cond"><i class="dot ${connected(n)?'live':'gold'}"></i>${connected(n)?'Online':'Offline'}</span>`;
 const deviceTile=n=>btn('node:'+esc(n.id),`<span class="row between">${ic(local(n)?'desk':'laptop','dtype')}${available(n)}</span><span class="grow"><span class="name clip">${esc(n.label)}</span><span class="subline">${local(n)?'Coordinator':worker(n.id)?.agent?.platform==='linux'?'Linux agent':'Cloud agent'}</span></span>`,'tile');
-const count=()=>`${devices().filter(connected).length} of ${devices().length} online`;
+const count=()=>`${fleet().filter(fleetOnline).length} of ${fleet().length} online`;
 const illustration=w=>`<span class="art">${tug(w)?boat():ic('cube')}</span>${tug(w)?'<span class="illus">Illustration</span>':''}`;
 const compactName=w=>w.name||w.title ? jobName(w) : esc(w.brief?.replace(/^create (?:a |an )?/i,'').split(/ (?:with|for|and) /i)[0].replace(/^./,c=>c.toUpperCase())||'Untitled project');
 function home(){
@@ -359,15 +389,52 @@ function deviceRow(n,showUpdate=false){
   return item('node:'+esc(n.id),local(n)?'desk':'laptop',esc(n.label),
     `${connected(n)?'Online':'Offline'} · ${role(n)}${version(agent)}${showUpdate?linuxUpdateLabel(n):''}`,connected(n)?'green':'amber');
 }
+function fleetRow(n,compact=false){
+  const status=presence(n),on=fleetOnline(n);
+  const description=interfaceNode(n)?fleetRole(n)+' · Visual interface'+(isThisDisplay(n)?' · This device':''):role(n)+version(agentFor(n));
+  return item('node:'+esc(n.id),fleetIcon(n),esc(n.label),esc(status)+' · '+description,on?'green':'amber');
+}
+function fleetGrid(n,small=false){
+  const on=fleetOnline(n);
+  return btn('node:'+esc(n.id),`${ico(fleetIcon(n),on?'green':'amber')}<span class="name wrap">${esc(n.label)}</span>
+    <span class="cond"><i class="dot ${on?'live':'gold'}"></i>${esc(presence(n))}</span>${small?'':'<span class="sub wrap">'+esc(fleetRole(n))+(interfaceNode(n)?'':version(agentFor(n)))+'</span>'}`,'deviceIconTile',`aria-label="${esc(n.label)}, ${esc(presence(n))}, ${esc(fleetRole(n))}"`);
+}
 function devicesPage(){
-  return bar()+head('Devices',count())+`<div class="stack">${group(...devices().map(n=>deviceRow(n)))}
+  const rows=fleet(),isGrid=['large','small'].includes(deviceLayout);
+  const controls=sectionTabs('device-layout',[['list','List'],['compact','Compact'],['large','Large icons'],['small','Small icons']],deviceLayout);
+  const list=isGrid?`<div class="deviceGrid ${deviceLayout}">${rows.map(n=>fleetGrid(n,deviceLayout==='small')).join('')}</div>`:
+    `<div class="group ${deviceLayout==='compact'?'deviceCompact':''}">${rows.map(n=>fleetRow(n,deviceLayout==='compact')).join('')}</div>`;
+  return bar()+head('Devices',count())+`<div class="stack">${controls}${data.interfaces?'<p class="small muted">'+devices().length+' agent devices · '+interfaceDevices().length+' visual interfaces</p>':''}${list}
+    ${canRegister()?action('register-interface','Add this phone, tablet or display','phone'):''}
     ${deviceAccess()?action('invite','Pair a device','devices'):''}
     ${deviceAccess()&&pendingList().length?pendingRows():''}
     ${item('asset-tools','cube','AI Director tool inventory','Compare software and available adapters')}
     ${item('settings','sliders','Device settings','Pairing, startup and updates')}</div>`;
 }
+function interfacePage(n){
+  return bar('devices')+head(esc(n.label),displayKind(n)+' · '+displayOS(n),`<span class="status ${n.online?'':'off'}">${presence(n)}</span>`)+
+    '<div class="stack">'+group(read(fleetIcon(n),'Visual interface','Registered · '+(isThisDisplay(n)?'This browser':'Workspace access'), 'green'),
+      read('wire','Presence',n.online?'Workspace recently active':'Browser closed, locked or inactive. Registration retained.'),
+      read('cube','Local applications','Native agent required for app discovery and qualification'),
+      read('shield','Execution','Interface only · not an AI worker'))+
+    (deviceAccess()?group(item('rename-interface:'+esc(n.id),'pen','Rename interface','Changes the fleet display name'),item('forget-interface:'+esc(n.id),'close','Remove registration','Does not revoke the workspace PIN or Tailscale access','amber')):'')+
+    '<p>Open the private workspace URL on this device to use the same projects, controls and approvals. Availability does not depend on keeping the browser open.</p></div>';
+}
+function registerInterfaceForm(){
+  if(!canRegister())return;
+  const nav=globalThis.navigator,ua=nav?.userAgent||'';
+  const android=/Android/i.test(ua), ios=/iPhone|iPad|iPod/i.test(ua),tablet=android&&!/Mobile/i.test(ua)||/iPad/i.test(ua);
+  const defaultKind=tablet?'tablet':android||ios?'phone':'display',defaultOS=android?'android':ios?'ios':/Windows/i.test(ua)?'windows':/Mac/i.test(ua)?'macos':/Linux/i.test(ua)?'linux':'other';
+  const opts=(choices,def)=>choices.map(([v,l])=>`<option value="${v}" ${v===def?'selected':''}>${l}</option>`).join('');
+  return modal('Add this device',`<form id="register-interface" class="stack"><p>Register this browser as a visual interface. It will not gain access to native apps or become an AI worker.</p>
+    <label class="field">Device name<input name="label" required maxlength="40" placeholder="${defaultKind==='tablet'?'Tablet':defaultKind==='phone'?'Phone':'Workshop display'}"></label>
+    <label class="field">Device type<select name="kind">${opts([['phone','Phone'],['tablet','Tablet'],['desktop','Desktop'],['laptop','Laptop'],['display','Display']],defaultKind)}</select></label>
+    <label class="field">Platform<select name="platform">${opts([['android','Android'],['ios','iOS / iPadOS'],['windows','Windows'],['linux','Linux'],['macos','macOS'],['other','Other']],defaultOS)}</select></label>
+    ${pin}<button class="primary">Register this device</button></form>`);
+}
 function devicePage(){
-  const n=node(deviceId); if(!n)return devicesPage();
+  const n=fleetNode(deviceId); if(!n)return devicesPage();
+  if(interfaceNode(n))return interfacePage(n);
   const d=data.devices?.[n.id],a=agentFor(n),inv=d?.inventory,w=worker(n.id),on=connected(n);
   const metrics=[['cpu','CPU'],['gpu','GPU'],['memory','RAM']].map(([k,label])=>{
     const x=on?d?.load?.[k]:null;
@@ -403,7 +470,8 @@ function devicePage(){
     <div class="card dashMetric">${metrics}<div class="row between"><b>VRAM</b><span>${memory}</span></div></div>
     ${group(item('device-tab:hardware','grid','Hardware',inv?`${esc(inv.platform)} · ${esc(inv.arch)} · ${gib(inv.ramMiB)} RAM`:'Waiting for discovery'),
       item('device-tab:tools','cube','Installed tools',inv?Object.values(inv.tools||{}).filter(t=>t.detected).length+' detected':'Waiting for discovery'),
-      item('device-tab:sharing','sliders','Sharing & startup',startup))}</div>`;
+      item('device-tab:sharing','sliders','Sharing & startup',startup),
+      read('devices','Visual interface','Private browser workspace · compatible browser required'))}</div>`;
 }
 function hardwareDetails(n){
   const inv=data.devices?.[n?.id]?.inventory,h=inv?.hardware||{};
@@ -575,6 +643,7 @@ function directorPage(){
 }
 function pairPage(){
   return bar('devices')+head('Pair a device','Choose an onboarding method')+'<div class="stack">'+
+    (canRegister()?'<div class="card stack tight"><h2>Phone, tablet or display</h2><p>Enroll the browser you are using. No worker installation needed.</p>'+btn('register-interface','Register this device')+'</div>':'')+
     '<div class="card stack tight"><h2>Six-digit PIN</h2><p>For an installed agent. Its reported hostname appears after pairing.</p>'+btn('pair-pin','Create pairing PIN')+'</div>'+
     '<div class="card stack tight"><h2>USB setup file</h2><p>One-use ticket for a headless Linux device.</p>'+btn('setup-usb','Create USB setup file','secondary')+'</div>'+
     group(item('invite-legacy','shield','Older agents','Create 12-character code'),item('withdraw','close','Cancel open invitation','Revoke an unused credential'))+'</div>';
@@ -595,6 +664,7 @@ function render(force=false){
   if(!data)return;
   const currentPage={project:'projects',device:'devices',pair:'devices',director:'settings',updates:'settings',inventory:'settings',qualification:'settings'}[page]||page;
   dock.hidden=false;
+  screenEl.dataset.page=page;
   const html=pages[page]();
   const focus=document.activeElement;
   if(force||html!==lastHtml){
@@ -638,7 +708,7 @@ window.addEventListener('popstate',event=>{
     directorTab=['work','resources','advanced'].includes(r.directorTab)?r.directorTab:'work';
     mode=modes.includes(r.mode)?r.mode:'ams';
     if(page==='project'&&!project())page='projects';
-    if(page==='device'&&!node(deviceId))page='devices';
+    if(page==='device'&&!fleetNode(deviceId))page='devices';
   }
   render(true);screenEl.scrollTop=0;screenEl.focus({preventScroll:true});
 });
@@ -869,7 +939,8 @@ async function refresh(afterMutation=false){
 async function readSnapshot(){
   const rev=generation;
   try{
-    const snapshot=await api('/api/cloud/snapshot');
+    const k=interfaceKey();
+    const snapshot=await api('/api/cloud/snapshot',k&&!document.hidden?{interfaceKey:k}:{});
     if(!Array.isArray(snapshot.workflows)||!Array.isArray(snapshot.nodes))throw Error('Incomplete coordinator response.');
     data=snapshot; verifyDisplay();
     $('#offline').hidden=true;
@@ -903,6 +974,10 @@ async function dispatch(act){
   if(name==='director-tab'&&['work','resources','advanced'].includes(arg)){directorTab=arg;rememberRoute();return render(true);}
   if(act==='priority-controls'){return modal('GPU reservations','<p>Use the full AI Director for the existing protected GPU controls.</p>'+advanced('Open advanced controls'));}
   if(name==='project-tab'&&['overview','tasks','print','history'].includes(arg)){projectTab=arg;rememberRoute();return render(true);}
+  if(name==='device-layout'&&layouts.includes(arg)){deviceLayout=arg;storageSet('my-ai-cloud.device-layout',arg);return render(true);}
+  if(act==='register-interface')return registerInterfaceForm();
+  if(name==='rename-interface'&&deviceAccess()&&interfaceNode(fleetNode(arg)))return modal('Rename interface',`<form class="stack" id="rename-interface" data-device="${esc(arg)}"><label class="field">Device name<input name="label" required maxlength="40" value="${esc(fleetNode(arg).label)}"></label>${pin}<button class="primary">Save name</button></form>`);
+  if(name==='forget-interface'&&deviceAccess()&&interfaceNode(fleetNode(arg)))return modal('Remove interface',`<form class="stack" id="forget-interface" data-device="${esc(arg)}"><p>Remove ${esc(fleetNode(arg).label)} from the fleet. This does not lock or revoke workspace access.</p><label class="choice"><input type="checkbox" name="confirm" required>Remove registration</label>${pin}<button class="secondary">Remove interface</button></form>`);
   if(name==='device-tab'&&['overview','hardware','tools','sharing'].includes(arg)){deviceTab=arg;toolPage=0;toolFilter='detected';rememberRoute();return render(true);}
   if(name==='project-page'){projectListPage=Math.max(0,projectListPage+(arg==='next'?1:-1));return render(true);}
   if(name==='tool-page'){toolPage=Math.max(0,toolPage+(arg==='next'?1:-1));return render(true);}
@@ -994,6 +1069,29 @@ async function submit(form){
   }
   if(!data||!$('#offline').hidden)throw Error('Reconnect before submitting.');
   if(deviceAccess()&&['issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup'].includes(id))return storeAccess(form,fields);
+  if(['register-interface','rename-interface','forget-interface'].includes(id)){
+    if(!data.interfaces||!deviceAccess())throw Error('Private workspace required.');
+    const pinValue=fields.get('pin');
+    if(!/^\d{4}$/.test(pinValue||''))throw Error('Enter your workspace PIN.');
+    if(id==='register-interface'){
+      if(!canRegister())throw Error('This browser is already registered.');
+      let k=interfaceKey();
+      if(!k){
+        k=Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
+        if(!storageSet(interfaceKeyName,k))throw Error('Browser storage is unavailable. Enable site storage to register.');
+      }
+      await api('/api/cloud/interface-device',{action:'register',label:fields.get('label'),kind:fields.get('kind'),platform:fields.get('platform'),key:k,pin:pinValue});
+    }else{
+      const n=fleetNode(form.dataset.device);
+      if(!interfaceNode(n))throw Error('Interface not registered.');
+      if(id==='forget-interface'&&!fields.has('confirm'))throw Error('Confirm removal.');
+      const request={action:id==='rename-interface'?'rename':'forget',id:n.id,pin:pinValue};
+      if(request.action==='rename')request.label=fields.get('label');
+      await api('/api/cloud/interface-device',request);
+      if(request.action==='forget'&&isThisDisplay(n))storageRemove(interfaceKeyName);
+    }
+    closeModal();await refresh(true);navigate('devices');notify(id==='register-interface'?'Interface registered.':'Device registration updated.');return;
+  }
   if(id==='create'){
     const assetNode=fields.get('assetNode'),textNode=fields.get('textNode');
     if(![assetNode,textNode].every(id=>node(id)&&connected(node(id))))throw Error('A selected device is unavailable.');
@@ -1097,11 +1195,11 @@ $('#phone').addEventListener('click',event=>{
   if(!button||busy||button.disabled||!button.isConnected)return;
   event.preventDefault();
   const act=button.dataset.act;
-  if(['rescan','reconcile','lock','references','prepare-print','download-print'].includes(act)){busy=true;Promise.resolve(dispatch(act)).catch(e=>notify(e.message)).finally(()=>{busy=false;});}
+  if(['rescan','rescan-fleet','reconcile','lock','references','prepare-print','download-print'].includes(act)){busy=true;Promise.resolve(dispatch(act)).catch(e=>notify(e.message)).finally(()=>{busy=false;});}
   else dispatch(act).catch(e=>notify(e.message));
 });
 $('#phone').addEventListener('submit',async event=>{
-  if(!['unlock','slice','approve','studio','rename','create','issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup','maintenance','queue-plan','start-plan','cancel-project','select-reference','prepare-print'].includes(event.target.id))return;
+  if(!['unlock','register-interface','rename-interface','forget-interface','slice','approve','studio','rename','create','issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup','maintenance','queue-plan','start-plan','cancel-project','select-reference','prepare-print'].includes(event.target.id))return;
   event.preventDefault();
   if(busy)return;
   busy=true;
