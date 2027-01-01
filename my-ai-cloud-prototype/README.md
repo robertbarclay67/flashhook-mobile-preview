@@ -1,6 +1,8 @@
-# My AI Cloud · v0.5.6 interface devices and fleet views
+# My AI Cloud · v0.5.7 mobile coordinators and fleet views
 
-**v0.5.6 candidate** — [Browser interface device registration](my-ai-cloud/INTERFACE-DEVICES.md), four device layouts and tablet-responsive workspace. Interface registrations never grant native app access or scheduling rights.
+**v0.5.7 candidate** — [Mobile coordinators](my-ai-cloud/INTERFACE-DEVICES.md) with four device tabs, optional limited browser hardware and web capability reporting, and explicit distinctions between remote project control and native AI execution. Linux OTA pause recovery guidance; native Android agents and independent failover remain separate milestones.
+
+**v0.5.6** — [Browser interface device registration](my-ai-cloud/INTERFACE-DEVICES.md), four device layouts and tablet-responsive workspace. Interface registrations never grant native app access or scheduling rights.
 
 **v0.5.5** — Read-only installed version evidence from Windows registration and Linux package metadata. The phone qualification queue separates Ollama runtime dependencies from candidate adapters, gives the next offline test per tool, and offers a fleet rescan. Coordinator release revision is included in the private report. No new tool execution, sharing permissions or routing.
 

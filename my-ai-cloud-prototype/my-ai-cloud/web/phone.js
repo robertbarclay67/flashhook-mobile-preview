@@ -92,7 +92,15 @@ function fleetIcon(n){
   if(inv?.platform==='linux')return 'grid';
   return local(n)?'desk':'laptop';
 }
+const mobileDevice=n=>interfaceNode(n)&&['phone','tablet'].includes(n.kind);
+const clientRole=n=>mobileDevice(n)?'Mobile coordinator':'Workspace client';
 const fleetRole=n=>interfaceNode(n)?displayKind(n)+' · '+displayOS(n):role(n);
+function browserHardware(){
+  const n=globalThis.navigator||{},screen=globalThis.screen||{};
+  return {threads:n.hardwareConcurrency,memoryGiB:n.deviceMemory,screenW:screen.width,screenH:screen.height,touchPoints:n.maxTouchPoints,
+    features:{wasm:typeof WebAssembly==='object',webgpu:!!n.gpu,fileAccess:typeof File==='function'&&typeof Blob==='function',shareSheet:typeof n.share==='function'}};
+}
+
 const presence=n=>interfaceNode(n)?(fleetOnline(n)?'Active':'Not active'):(fleetOnline(n)?'Online':'Offline');
 
 const jobs=()=>data.workflows||[];
@@ -364,6 +372,10 @@ function exportInventory(){
     return {name:n.label,online:connected(n),version:a?.version||null,revision:d?.revision||null,
       inventory:inv||null,performance:d?.performance||null};
   })};
+  for(const n of interfaceDevices())report.devices.push({name:n.label,online:n.online,version:null,revision:null,
+    deviceRole:mobileDevice(n)?'mobile-coordinator':'workspace-client',kind:n.kind,platform:n.platform,
+    uiVersion:data.slicing?.coordinatorAgent?.version||null,inventory:null,performance:null,
+    browserHardware:n.browserHardware||null,nativeAgent:false});
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),a=document.createElement('a');
   a.href=url;a.download='MyAICloud-Qualification-Inventory.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   notify('Private inventory export requested. No app launched.');
@@ -379,7 +391,7 @@ function linuxUpdateLabel(n){
   if(!u)return ' · One-time OTA setup needed';
   if(!connected(n))return ' · Waiting for connection';
   if(u.status==='failed')return ' · OTA failed · previous code retained';
-  if(!u.follow)return ' · OTA paused';
+  if(!u.follow)return ' · OTA paused · local follow disabled';
   if(!u.available)return ' · Following · host archive unavailable';
   if(d?.revision===data.updates?.installed)return ' · Following OTA · current';
   return ' · Following OTA · waiting for idle';
@@ -391,7 +403,7 @@ function deviceRow(n,showUpdate=false){
 }
 function fleetRow(n,compact=false){
   const status=presence(n),on=fleetOnline(n);
-  const description=interfaceNode(n)?fleetRole(n)+' · Visual interface'+(isThisDisplay(n)?' · This device':''):role(n)+version(agentFor(n));
+  const description=interfaceNode(n)?fleetRole(n)+' · '+clientRole(n)+(isThisDisplay(n)?' · This device':''):role(n)+version(agentFor(n));
   return item('node:'+esc(n.id),fleetIcon(n),esc(n.label),esc(status)+' · '+description,on?'green':'amber');
 }
 function fleetGrid(n,small=false){
@@ -404,21 +416,53 @@ function devicesPage(){
   const controls=sectionTabs('device-layout',[['list','List'],['compact','Compact'],['large','Large icons'],['small','Small icons']],deviceLayout);
   const list=isGrid?`<div class="deviceGrid ${deviceLayout}">${rows.map(n=>fleetGrid(n,deviceLayout==='small')).join('')}</div>`:
     `<div class="group ${deviceLayout==='compact'?'deviceCompact':''}">${rows.map(n=>fleetRow(n,deviceLayout==='compact')).join('')}</div>`;
-  return bar()+head('Devices',count())+`<div class="stack">${controls}${data.interfaces?'<p class="small muted">'+devices().length+' agent devices · '+interfaceDevices().length+' visual interfaces</p>':''}${list}
-    ${canRegister()?action('register-interface','Add this phone, tablet or display','phone'):''}
+  return bar()+head('Devices',count())+`<div class="stack">${controls}${data.interfaces?'<p class="small muted">'+devices().length+' agent devices · '+interfaceDevices().length+' registered workspace devices</p>':''}${list}
+    ${canRegister()?action('register-interface','Add this phone, tablet or device','phone'):''}
     ${deviceAccess()?action('invite','Pair a device','devices'):''}
     ${deviceAccess()&&pendingList().length?pendingRows():''}
     ${item('asset-tools','cube','AI Director tool inventory','Compare software and available adapters')}
     ${item('settings','sliders','Device settings','Pairing, startup and updates')}</div>`;
 }
 function interfacePage(n){
-  return bar('devices')+head(esc(n.label),displayKind(n)+' · '+displayOS(n),`<span class="status ${n.online?'':'off'}">${presence(n)}</span>`)+
-    '<div class="stack">'+group(read(fleetIcon(n),'Visual interface','Registered · '+(isThisDisplay(n)?'This browser':'Workspace access'), 'green'),
+  const own=isThisDisplay(n),h=n.browserHardware,shared=n.hardwareShared===true;
+  const host=devices().find(local)?.label||'Primary coordinator';
+  const heading=bar('devices')+head(esc(n.label),clientRole(n)+' · '+displayKind(n)+' · '+displayOS(n),`<span class="status ${n.online?'':'off'}">${presence(n)}</span>`)+
+    sectionTabs('device-tab',[['overview','Overview'],['hardware','Hardware'],['tools','Tools'],['sharing','Sharing']],deviceTab);
+  const pending='Native agent needed for installed apps and local inference.';
+  if(deviceTab==='hardware')return heading+'<div class="stack">'+
+    group(read(fleetIcon(n),displayOS(n),displayKind(n)+' · '+(own?'This device':'Registered device')),
+      read('grid','Browser-reported CPU threads',h?.threads!=null?String(h.threads)+' logical threads · browser hint':'Not reported'),
+      read('grid','Approximate browser memory',h?.memoryGiB!=null?esc(h.memoryGiB)+' GiB · browser-rounded hint, not measured RAM':'Not reported'),
+      read('desk','Screen',h?.screenW&&h?.screenH?esc(h.screenW)+' × '+esc(h.screenH)+' CSS pixels':'Not reported'),
+      read('grid','Touch input',h?.touchPoints!=null?esc(h.touchPoints)+' simultaneous points reported':'Not reported'))+
+      '<p>CPU/GPU load, GPU model, VRAM, battery and sensor temperatures require native telemetry. Missing values are not zero.</p>'+
+      (!shared&&own?btn('interface-sharing:'+esc(n.id),'Enable browser hardware reporting','secondary'):'')+'</div>';
+  if(deviceTab==='tools'){
+    const f=h?.features||{};
+    return heading+'<div class="stack">'+group(read('devices','My AI Cloud','Full project and approval workspace · connected to '+esc(host),'green'),
+      ...[['wasm','WebAssembly'],['webgpu','WebGPU API'],['fileAccess','Selected file import / export'],['shareSheet','System share sheet']].map(([k,name])=>read('cube',name,typeof f[k]!=='boolean'?'Not reported':f[k]?'Browser API present · not a qualified local adapter':'Browser API not reported available',f[k]?'green':'gray')))+
+      group(read('cube','Installed native apps & AI','Not scanned · native agent not enrolled','amber'))+
+      '<p>App presence and model compatibility must be verified on this device. A browser API does not grant local AI execution.</p>'+
+      item('asset-tools','cube','All device inventory','Compare tools on your network')+'</div>';
+  }
+  if(deviceTab==='sharing')return heading+'<div class="stack">'+group(
+      read('shield','Project coordination','Submit, review and approve jobs through '+esc(host),'green'),
+      read('grid','Browser hardware reporting',shared?'Enabled · current browser reports while active':'Off · no browser hardware shared',shared?'green':'gray'),
+      deviceAccess()&&(own||shared)?item('interface-sharing:'+esc(n.id),'sliders',shared?'Pause browser hardware sharing':'Enable browser hardware sharing',shared?'Remove reported browser hardware':'Share limited browser hints only'):'',
+      read('cube','Local app / AI sharing','Not granted · '+pending),
+      read('power','Background operation','Browser active only · no native service'),
+      deviceAccess()?item('rename-interface:'+esc(n.id),'pen','Rename device','Keep your existing registration'):'',
+      deviceAccess()?item('forget-interface:'+esc(n.id),'close','Remove registration','Does not revoke workspace PIN or Tailscale access','amber'):'')+
+      '<p>Primary coordinator and independent failover are not interchangeable: this client coordinates projects through the primary host; standalone failover requires a separate approved coordinator implementation.</p></div>';
+  return heading+'<div class="stack tight">'+
+    group(read(fleetIcon(n),clientRole(n),esc(host)+' · '+(own?'This device':'Registered device'),'green'),
       read('wire','Presence',n.online?'Workspace recently active':'Browser closed, locked or inactive. Registration retained.'),
-      read('cube','Local applications','Native agent required for app discovery and qualification'),
-      read('shield','Execution','Interface only · not an AI worker'))+
-    (deviceAccess()?group(item('rename-interface:'+esc(n.id),'pen','Rename interface','Changes the fleet display name'),item('forget-interface:'+esc(n.id),'close','Remove registration','Does not revoke the workspace PIN or Tailscale access','amber')):'')+
-    '<p>Open the private workspace URL on this device to use the same projects, controls and approvals. Availability does not depend on keeping the browser open.</p></div>';
+      read('shield','Project control','Create, review, route and approve work through the coordinator','green'))+
+    '<div class="card dashMetric">'+pairMetric('Local CPU load','—')+pairMetric('Local GPU load','—')+pairMetric('Local RAM',h?.memoryGiB!=null?esc(h.memoryGiB)+' GiB browser hint':'—')+'</div>'+
+    group(item('device-tab:hardware','grid','Hardware',h?'Browser hardware report available':'Native telemetry not reported'),
+      item('device-tab:tools','cube','Tools & AI',pending),
+      item('device-tab:sharing','sliders','Sharing & coordination',shared?'Browser hardware reporting enabled':'Browser hardware sharing off'))+
+    action('create','Create project','create')+'</div>';
 }
 function registerInterfaceForm(){
   if(!canRegister())return;
@@ -426,7 +470,7 @@ function registerInterfaceForm(){
   const android=/Android/i.test(ua), ios=/iPhone|iPad|iPod/i.test(ua),tablet=android&&!/Mobile/i.test(ua)||/iPad/i.test(ua);
   const defaultKind=tablet?'tablet':android||ios?'phone':'display',defaultOS=android?'android':ios?'ios':/Windows/i.test(ua)?'windows':/Mac/i.test(ua)?'macos':/Linux/i.test(ua)?'linux':'other';
   const opts=(choices,def)=>choices.map(([v,l])=>`<option value="${v}" ${v===def?'selected':''}>${l}</option>`).join('');
-  return modal('Add this device',`<form id="register-interface" class="stack"><p>Register this browser as a visual interface. It will not gain access to native apps or become an AI worker.</p>
+  return modal('Add this device',`<form id="register-interface" class="stack"><p>Register this device for project coordination, hardware reporting (optional), and future local app/AI integration. Native execution requires a qualified agent.</p>
     <label class="field">Device name<input name="label" required maxlength="40" placeholder="${defaultKind==='tablet'?'Tablet':defaultKind==='phone'?'Phone':'Workshop display'}"></label>
     <label class="field">Device type<select name="kind">${opts([['phone','Phone'],['tablet','Tablet'],['desktop','Desktop'],['laptop','Laptop'],['display','Display']],defaultKind)}</select></label>
     <label class="field">Platform<select name="platform">${opts([['android','Android'],['ios','iOS / iPadOS'],['windows','Windows'],['linux','Linux'],['macos','macOS'],['other','Other']],defaultOS)}</select></label>
@@ -460,7 +504,7 @@ function devicePage(){
   if(deviceTab==='sharing')return heading+`<div class="stack">${group(
       priority?read('zap','Shapecast priority',!priority.enabled?'Off':priority.active?'Active':priority.draining?'Waiting for idle':'Standby','green'):'',
       w&&a?.platform!=='linux'?read('layers','Bambu Studio',on?(w.ready?'Ready for slicing':esc(w.message||'Unavailable')):'Offline',on&&w.ready?'green':'gray'):'',
-      a?.platform==='linux'?read('wire','Shared mode',a.mode==='qwen'?'Qwen':'Telemetry only'):'',
+      a?.platform==='linux'?read('wire','Shared mode',a.mode==='qwen'?'Qwen':'Telemetry only')+read('refresh','Linux OTA',linuxUpdateLabel(n).replace(/^ · /,'')):'',
       read('power','Automatic startup',(on?'':'Last reported · ')+startup),
       deviceAccess()&&data.sharing?.[n.id]?item('rule:'+esc(n.id),'sliders','Sharing rules',esc(holdText(n.id)||'No sharing hold')):'',
       item('rename','pen','Rename device',n.original?esc(n.original):'Only in My AI Cloud')
@@ -744,6 +788,8 @@ function updatesPage(){
     '<div class="pair">'+btn('maint:check','Check updates','secondary',!u||maintenanceBusy?'disabled':'')+
     btn('maint:install','Install when idle','primary',offer&&!maintenanceBusy?'':'disabled')+'</div></div>'+
     '<h3>Device versions</h3>'+group(...devices().map(n=>deviceRow(n,true)))+
+    (devices().some(n=>connected(n)&&agentFor(n)?.platform==='linux'&&data.devices?.[n.id]?.linuxOta?.follow===false)?
+      '<div class="card"><h3>Linux OTA paused</h3><p>After checking the previous update and confirming the device is idle, resume following locally as the existing agent user:</p><p class="wrap"><code>python3 -I -B ~/.local/share/my-ai-cloud-ota/linux_ota.py enable-ota</code></p><p>Do not re-pair or use sudo. If it pauses again, check the retained update status before retrying.</p></div>':'')+
     (u?group(item('maint:'+(u.auto?'pause':'enable'),'refresh','Automatic updates',u.auto?'Enabled · pause':'Disabled · enable'),u.pending?item('maint:cancel','close','Cancel queued maintenance','Pause automatic updates'):'',item('maintenance-more','clock','Maintenance options','Restart or restore previous version')):'')+
     (status?.message?'<p class="caption wrap">'+esc(status.message)+'</p>':'')+
     '<p>Managed Linux agents follow the installed coordinator revision when idle, including after reconnect. Existing Linux agents need one-time local OTA setup. A failed update keeps previous code and pauses following.</p></div>';
@@ -940,7 +986,10 @@ async function readSnapshot(){
   const rev=generation;
   try{
     const k=interfaceKey();
-    const snapshot=await api('/api/cloud/snapshot',k&&!document.hidden?{interfaceKey:k}:{});
+    const body=k&&!document.hidden?{interfaceKey:k}:{};
+    const current=data?.interfaces?.devices?.find(n=>n.id===data.interfaces.current);
+    if(body.interfaceKey&&current?.hardwareShared===true)body.interfaceReport=browserHardware();
+    const snapshot=await api('/api/cloud/snapshot',body);
     if(!Array.isArray(snapshot.workflows)||!Array.isArray(snapshot.nodes))throw Error('Incomplete coordinator response.');
     data=snapshot; verifyDisplay();
     $('#offline').hidden=true;
@@ -976,8 +1025,13 @@ async function dispatch(act){
   if(name==='project-tab'&&['overview','tasks','print','history'].includes(arg)){projectTab=arg;rememberRoute();return render(true);}
   if(name==='device-layout'&&layouts.includes(arg)){deviceLayout=arg;storageSet('my-ai-cloud.device-layout',arg);return render(true);}
   if(act==='register-interface')return registerInterfaceForm();
-  if(name==='rename-interface'&&deviceAccess()&&interfaceNode(fleetNode(arg)))return modal('Rename interface',`<form class="stack" id="rename-interface" data-device="${esc(arg)}"><label class="field">Device name<input name="label" required maxlength="40" value="${esc(fleetNode(arg).label)}"></label>${pin}<button class="primary">Save name</button></form>`);
-  if(name==='forget-interface'&&deviceAccess()&&interfaceNode(fleetNode(arg)))return modal('Remove interface',`<form class="stack" id="forget-interface" data-device="${esc(arg)}"><p>Remove ${esc(fleetNode(arg).label)} from the fleet. This does not lock or revoke workspace access.</p><label class="choice"><input type="checkbox" name="confirm" required>Remove registration</label>${pin}<button class="secondary">Remove interface</button></form>`);
+  if(name==='interface-sharing'&&deviceAccess()&&interfaceNode(fleetNode(arg))){
+    const n=fleetNode(arg),enabled=n.hardwareShared!==true;
+    if(enabled&&!isThisDisplay(n))throw Error('Enable reporting from that device itself.');
+    return modal(enabled?'Share browser hardware':'Pause hardware sharing',`<form class="stack" id="interface-sharing" data-device="${esc(arg)}" data-enable="${enabled?'yes':'no'}"><p>${enabled?'Share browser-reported logical threads, approximate memory, CSS screen size, touch and selected web API availability. Native app inventory is not read.':'Stop reporting and clear the stored browser sample.'}</p>${pin}<button class="primary">${enabled?'Enable browser hardware reporting':'Pause hardware reporting'}</button></form>`);
+  }
+  if(name==='rename-interface'&&deviceAccess()&&interfaceNode(fleetNode(arg)))return modal('Rename device',`<form class="stack" id="rename-interface" data-device="${esc(arg)}"><label class="field">Device name<input name="label" required maxlength="40" value="${esc(fleetNode(arg).label)}"></label>${pin}<button class="primary">Save name</button></form>`);
+  if(name==='forget-interface'&&deviceAccess()&&interfaceNode(fleetNode(arg)))return modal('Remove device',`<form class="stack" id="forget-interface" data-device="${esc(arg)}"><p>Remove ${esc(fleetNode(arg).label)} from the fleet. This does not lock or revoke workspace access.</p><label class="choice"><input type="checkbox" name="confirm" required>Remove registration</label>${pin}<button class="secondary">Remove device</button></form>`);
   if(name==='device-tab'&&['overview','hardware','tools','sharing'].includes(arg)){deviceTab=arg;toolPage=0;toolFilter='detected';rememberRoute();return render(true);}
   if(name==='project-page'){projectListPage=Math.max(0,projectListPage+(arg==='next'?1:-1));return render(true);}
   if(name==='tool-page'){toolPage=Math.max(0,toolPage+(arg==='next'?1:-1));return render(true);}
@@ -1069,6 +1123,13 @@ async function submit(form){
   }
   if(!data||!$('#offline').hidden)throw Error('Reconnect before submitting.');
   if(deviceAccess()&&['issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup'].includes(id))return storeAccess(form,fields);
+  if(id==='interface-sharing'){
+    const n=fleetNode(form.dataset.device),enabled=form.dataset.enable==='yes';
+    if(!deviceAccess()||!interfaceNode(n)||!/^\d{4}$/.test(fields.get('pin')||''))throw Error('Review the device and enter your workspace PIN.');
+    if(enabled&&!isThisDisplay(n)||enabled===(n.hardwareShared===true))throw Error('Sharing changed. Review again.');
+    await api('/api/cloud/interface-device',{action:'sharing',id:n.id,key:isThisDisplay(n)?interfaceKey():'',hardware:enabled,pin:fields.get('pin')});
+    closeModal();await refresh(true);await refresh(true);notify(enabled?'Browser hardware reporting enabled.':'Browser hardware reporting paused.');return;
+  }
   if(['register-interface','rename-interface','forget-interface'].includes(id)){
     if(!data.interfaces||!deviceAccess())throw Error('Private workspace required.');
     const pinValue=fields.get('pin');
@@ -1090,7 +1151,7 @@ async function submit(form){
       await api('/api/cloud/interface-device',request);
       if(request.action==='forget'&&isThisDisplay(n))storageRemove(interfaceKeyName);
     }
-    closeModal();await refresh(true);navigate('devices');notify(id==='register-interface'?'Interface registered.':'Device registration updated.');return;
+    closeModal();await refresh(true);navigate('devices');notify(id==='register-interface'?'Workspace device registered.':'Device registration updated.');return;
   }
   if(id==='create'){
     const assetNode=fields.get('assetNode'),textNode=fields.get('textNode');
@@ -1199,7 +1260,7 @@ $('#phone').addEventListener('click',event=>{
   else dispatch(act).catch(e=>notify(e.message));
 });
 $('#phone').addEventListener('submit',async event=>{
-  if(!['unlock','register-interface','rename-interface','forget-interface','slice','approve','studio','rename','create','issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup','maintenance','queue-plan','start-plan','cancel-project','select-reference','prepare-print'].includes(event.target.id))return;
+  if(!['unlock','interface-sharing','register-interface','rename-interface','forget-interface','slice','approve','studio','rename','create','issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup','maintenance','queue-plan','start-plan','cancel-project','select-reference','prepare-print'].includes(event.target.id))return;
   event.preventDefault();
   if(busy)return;
   busy=true;

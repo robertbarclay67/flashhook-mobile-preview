@@ -28,7 +28,8 @@ class InterfaceDeviceTests(unittest.TestCase):
         snap=f.ui('snapshot',interfaceKey=self.key)
         self.assertEqual(snap['interfaces']['current'],node)
         self.assertEqual(snap['interfaces']['devices'],[dict(id=node,label='Phone',kind='phone',platform='android',
-                                                           role='interface',visualInterface=True,online=True)])
+                                                           role='interface',visualInterface=True,online=True,coordination='workspace-client',
+                                                           hardwareShared=False,browserHardware=None,nativeAgent=False)])
         self.assertEqual(len(snap['nodes']),1)
         self.assertNotIn(node,snap['devices'])
         self.assertNotIn(self.key,json.dumps(snap))
@@ -61,3 +62,38 @@ class InterfaceDeviceTests(unittest.TestCase):
         f.ui('inventory-refresh',404,node=node)
         f.server.pin_mode=False
         f.ui('interface-device',403,**self.reg)
+
+    def test_browser_hardware_requires_consent_and_never_grants_execution(self):
+        f=self.f
+        node=f.ui('interface-device',**self.reg)['id']
+        report=dict(threads=8,memoryGiB=4,screenW=390,screenH=844,touchPoints=5,
+                    features=dict(wasm=True,webgpu=False,shareSheet=True,remoteShell=True),
+                    appList=['private app'],gpu='unverified')
+        def send(key=self.key):
+            return f.ui('snapshot',interfaceKey=key,interfaceReport=report)['interfaces']['devices'][0]
+        self.assertIsNone(send()['browserHardware'])
+        change=dict(action='sharing',id=node,key=self.key,hardware=True,pin='1234')
+        f.ui('interface-device',403,**dict(change,key='b'*64))
+        f.ui('interface-device',400,**dict(change,hardware='true'))
+        f.ui('interface-device',**change)
+        self.assertIsNone(send('b'*64)['browserHardware'])
+        d=send()
+        self.assertTrue(d['hardwareShared'])
+        self.assertFalse(d['nativeAgent'])
+        self.assertEqual(d['browserHardware'],dict(threads=8,memoryGiB=4,screenW=390,screenH=844,touchPoints=5,
+                                                features=dict(wasm=True,webgpu=False,shareSheet=True)))
+        self.assertNotIn(node,f.cloud.clients)
+        f.server.interfaces.reports[node]=(time.monotonic()-46,d['browserHardware'])
+        self.assertIsNone(f.ui('snapshot')['interfaces']['devices'][0]['browserHardware'])
+        f.server.interfaces=Interfaces(f.cloud)
+        self.assertTrue(send()['hardwareShared'])
+        f.ui('interface-device',**dict(change,key='',hardware=False))
+        self.assertFalse(send()['hardwareShared'])
+        self.assertIsNone(send()['browserHardware'])
+
+    def test_browser_hardware_bounds(self):
+        from interface_devices import browser_report
+        self.assertEqual(browser_report(dict(threads=True,memoryGiB=999,screenW=-2,screenH=844,
+                                           touchPoints=100,features=dict(wasm=1,webgpu=True))),
+                         dict(screenH=844,features=dict(webgpu=True)))
+        self.assertIsNone(browser_report('not an object'))

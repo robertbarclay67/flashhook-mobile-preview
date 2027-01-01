@@ -738,11 +738,18 @@ async function refresh() {
   polling = true;
   let received=false;
   try {
-    // A registered browser can remain a visual interface while using
+    // A registered browser can remain a workspace device while using
     // the advanced director. The identity hint never authenticates requests.
     let interfaceKey='';
     try { if(!document.hidden)interfaceKey=localStorage.getItem('my-ai-cloud.interface-key.v1')||''; } catch(e) {}
-    const next = await api('/api/cloud/snapshot',/^[a-f0-9]{64}$/.test(interfaceKey)?{interfaceKey}:{});
+    const body=/^[a-f0-9]{64}$/.test(interfaceKey)?{interfaceKey}:{};
+    const current=snapshot?.interfaces?.devices?.find(n=>n.id===snapshot.interfaces.current);
+    if(body.interfaceKey&&current?.hardwareShared===true){
+      const n=globalThis.navigator||{},screen=globalThis.screen||{};
+      body.interfaceReport={threads:n.hardwareConcurrency,memoryGiB:n.deviceMemory,screenW:screen.width,screenH:screen.height,touchPoints:n.maxTouchPoints,
+        features:{wasm:typeof WebAssembly==='object',webgpu:!!n.gpu,fileAccess:typeof File==='function'&&typeof Blob==='function',shareSheet:typeof n.share==='function'}};
+    }
+    const next = await api('/api/cloud/snapshot',body);
     if ($('workspace').hidden) return;
     snapshot=next; received=true; sliceNotices(snapshot); globalThis.PrintBatch?.notify(snapshot); showPriority(snapshot); updateGpuApps(snapshot); renderActivity(snapshot); showUpdates(snapshot.updates); $('demo').hidden = !snapshot.demo;
     renderAgents(snapshot); renderSharing(snapshot);

@@ -12,7 +12,7 @@ test('phone and tablet register separately, layouts persist and interface device
     {id:'bc',label:'BC-250',transport:'outbound',capabilities:['qwen']},
     {id:'pi',label:'RASPI',transport:'outbound',capabilities:[]}];
   const base={nodes,workflows:[],demo:false,devices:Object.fromEntries(nodes.map(n=>[n.id,{age:0,load:{}}])),
-    network:{state:'connected',members:[],pending:[]},updates:{installed:'a'.repeat(40)},slicing:{coordinatorAgent:{version:'0.5.6'},workers:[]}};
+    network:{state:'connected',members:[],pending:[]},updates:{installed:'a'.repeat(40)},slicing:{coordinatorAgent:{version:'0.5.7'},workers:[]}};
   const records=new Map(),posts=[],errors=[];
   const setup=async (size,ua)=>{
     const p=await browser.newPage({viewport:size,isMobile:true,hasTouch:true,userAgent:ua});
@@ -28,16 +28,17 @@ test('phone and tablet register separately, layouts persist and interface device
       const b=req.postDataJSON();
       if(route==='/api/cloud/snapshot'){
         const current=records.get(b.interfaceKey);
+        if(current?.hardwareShared&&b.interfaceReport)current.browserHardware=b.interfaceReport;
         return r.fulfill({json:{...base,interfaces:{devices:[...records.values()],current:current?.id||null}}});
       }
       if(route==='/api/cloud/interface-device'){
         posts.push(b);assert.equal(b.pin,'1234');
         if(b.action==='register'){
-          assert.match(b.key,/^[a-f0-9]{64}$/);const d={id:'interface-'+(records.size+1).toString().padStart(32,'0'),label:b.label,role:'interface',kind:b.kind,platform:b.platform,online:true,visualInterface:true};
+          assert.match(b.key,/^[a-f0-9]{64}$/);const d={id:'interface-'+(records.size+1).toString().padStart(32,'0'),label:b.label,role:'interface',kind:b.kind,platform:b.platform,online:true,visualInterface:true,hardwareShared:false,browserHardware:null,nativeAgent:false};
           records.set(b.key,d);return r.fulfill({json:{id:d.id}});
         }
         const ent=[...records.entries()].find(([_,d])=>d.id===b.id);assert.ok(ent);
-        if(b.action==='rename')ent[1].label=b.label;else if(b.action==='forget')records.delete(ent[0]);else assert.fail('unexpected action');
+        if(b.action==='rename')ent[1].label=b.label;else if(b.action==='forget')records.delete(ent[0]);else if(b.action==='sharing'){assert.equal(b.key,ent[0]);ent[1].hardwareShared=b.hardware;if(!b.hardware)ent[1].browserHardware=null;}else assert.fail('unexpected action');
         return r.fulfill({json:{id:b.id}});
       }
       errors.push(route);return r.abort();
@@ -63,7 +64,24 @@ test('phone and tablet register separately, layouts persist and interface device
   const tabletId=[...records.values()][1].id;
   await tap(tablet,'node:'+tabletId);
   assert.match(await tablet.locator('#screen').innerText(),/Tablet · Android/);
-  assert.match(await tablet.locator('#screen').innerText(),/Interface only · not an AI worker/);
+  assert.match(await tablet.locator('#screen').innerText(),/Mobile coordinator/);
+  for(const tab of ['overview','hardware','tools','sharing'])assert.ok(await tablet.locator('[data-act="device-tab:'+tab+'"]').count());
+  await tap(tablet,'device-tab:hardware');
+  assert.match(await tablet.locator('#screen').innerText(),/Browser-reported CPU threads/);
+  await tap(tablet,'interface-sharing:'+tabletId);
+  await tablet.locator('#interface-sharing [name=pin]').fill('1234');
+  await tablet.locator('#interface-sharing button').click();
+  await tablet.waitForSelector('#overlay[hidden]',{state:'attached'});
+  await tablet.waitForFunction(()=>document.querySelector('#screen')?.innerText.includes('logical threads · browser hint'));
+  await tap(tablet,'device-tab:tools');
+  assert.match(await tablet.locator('#screen').innerText(),/Not scanned · native agent not enrolled/);
+  await tap(tablet,'device-tab:sharing');
+  assert.match(await tablet.locator('#screen').innerText(),/Enabled · current browser reports/);
+  await tap(tablet,'interface-sharing:'+tabletId);
+  await tablet.locator('#interface-sharing [name=pin]').fill('1234');
+  await tablet.locator('#interface-sharing button').click();
+  await tablet.waitForSelector('#overlay[hidden]',{state:'attached'});
+  await tablet.waitForFunction(()=>document.querySelector('#screen')?.innerText.includes('Off · no browser hardware shared'));
   await tap(tablet,'devices');
   for(const layout of ['compact','large','small','list']){
     await tap(tablet,'device-layout:'+layout);
@@ -78,13 +96,13 @@ test('phone and tablet register separately, layouts persist and interface device
   await tap(tablet,'create');
   assert.equal(await tablet.locator('select option[value^="interface-"]').count(),0);
   await tap(tablet,'devices');await tap(tablet,'node:'+tabletId);
-  await tap(tablet,'rename-interface:'+tabletId);
+  await tap(tablet,'device-tab:sharing');await tap(tablet,'rename-interface:'+tabletId);
   await tablet.locator('#rename-interface [name=label]').fill('Tablet');
   await tablet.locator('#rename-interface [name=pin]').fill('1234');
   await tablet.locator('#rename-interface button').click();
   await tablet.waitForSelector('#overlay[hidden]',{state:'attached'});
   assert.match(await tablet.locator('#screen').innerText(),/Tablet/);
-  await tap(tablet,'node:'+tabletId);await tap(tablet,'forget-interface:'+tabletId);
+  await tap(tablet,'node:'+tabletId);await tap(tablet,'device-tab:sharing');await tap(tablet,'forget-interface:'+tabletId);
   await tablet.locator('#forget-interface [name=confirm]').check();
   await tablet.locator('#forget-interface [name=pin]').fill('1234');
   await tablet.locator('#forget-interface button').click();

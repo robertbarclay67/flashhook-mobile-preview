@@ -208,7 +208,7 @@ class CloudHandler(Handler):
                     except Exception:
                         result['deviceApps']=dict(enabled=False,reason='GPU app status unavailable.')
                 if self.server.interfaces and self.server.control and self.server.secure_browser and self.server.pin_mode and not result['demo']:
-                    result['interfaces']=self.server.interfaces.snapshot(data.get('interfaceKey'))
+                    result['interfaces']=self.server.interfaces.snapshot(data.get('interfaceKey'),data.get('interfaceReport'))
                 if self.server.control:result['updates']=self.server.control.info()
                 if not result['demo']:
                     discovery.include_host(result, getattr(self.server, 'inventory_probes', {}))
