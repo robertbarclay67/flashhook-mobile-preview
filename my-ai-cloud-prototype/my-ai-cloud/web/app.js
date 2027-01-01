@@ -2,6 +2,21 @@
 const $ = id => document.getElementById(id);
 let csrf = '', selected = null, snapshot = null, reviewing = null, dirty = false, polling = false, populated = false, creating = false;
 let lastListKey = '', importSequence = 0;
+let directorOpened=false;
+function showDirectorSection(section){
+  if(location.pathname!=='/director.html')return;
+  const root=$('workspace');root.dataset.directorSection=section;
+  document.querySelectorAll('#directorSections button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.section===section)));
+  if(section==='settings')$('settingsPanel').open=true;
+}
+if(location.pathname==='/director.html'){
+  const nav=document.createElement('nav');nav.id='directorSections';nav.setAttribute('aria-label','Advanced AI Director sections');
+  for(const [key,label] of [['projects','Projects'],['resources','Resources'],['settings','Settings']]){
+    const b=document.createElement('button');b.type='button';b.className='secondary';b.dataset.section=key;b.textContent=label;b.onclick=()=>showDirectorSection(key);nav.append(b);
+  }
+  $('workspace').prepend(nav);showDirectorSection('projects');
+}
+
 const say = (message, error = false) => { $('notice').textContent = message; $('notice').classList.toggle('error', error); };
 async function api(route, data = {}) {
   const response = await fetch(route, { method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
@@ -748,6 +763,23 @@ async function refresh() {
       }
       populated = directoryKey;
     }
+    // An explicit advanced link may select a saved project/section. No
+    // action is dispatched by opening it; the owner still reviews and approves.
+    if(location.pathname==='/director.html'&&!directorOpened){
+      directorOpened=true;
+      const route=new URLSearchParams(location.hash.slice(1));
+      const requested=snapshot.workflows.find(w=>w.id===route.get('project'));
+      if(requested){
+        selected=requested.id;creating=false;reviewing=null;dirty=false;
+        $('payload').value=JSON.stringify(requested.requestSettings||{},null,2);
+      }
+      const area=route.get('section');
+      if(requested&&['print','tasks'].includes(area))requestAnimationFrame(()=>{
+        showDirectorSection('projects');
+        const target=$(area==='print'?'batchPanel':'assetState');
+        if(target&&!target.closest('[hidden]'))target.scrollIntoView({block:'start'});
+      });
+    }
     if (!creating && !selected && snapshot.workflows.length) { selected = snapshot.workflows[0].id; $('payload').value = JSON.stringify(snapshot.workflows[0].requestSettings || {}, null, 2); }
     if (snapshot.schedulerError) say(snapshot.schedulerError, true);
     render();
@@ -1345,6 +1377,7 @@ function showUpdates(u,direct=false){
     (info?' · '+info:'');
 }
 $('updateNotice').addEventListener('click',()=>{
+  showDirectorSection('settings');
   $('settingsPanel').open=true;
   $('maintPanel').open=true;
   $('maintPanel').scrollIntoView({block:'start'});

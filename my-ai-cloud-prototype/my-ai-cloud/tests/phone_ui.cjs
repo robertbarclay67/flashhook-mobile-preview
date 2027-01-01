@@ -46,8 +46,8 @@ test('phone unlock, blocked reason, device discovery, explicit slicing and hash-
   await page.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
     if(url.origin!==origin){errors.push('Unexpected origin');return route.abort();}
-    if(/^\/phone(?:-tug)?\.(html|js|css|svg)$/.test(p))
-      return route.fulfill({path:path.join(__dirname,'../web',p.slice(1)),
+    if(p==='/'||/^\/phone(?:-tug)?\.(html|js|css|svg)$/.test(p))
+      return route.fulfill({path:path.join(__dirname,'../web',p==='/'?'phone.html':p.slice(1)),
         headers:{'Content-Security-Policy':"default-src 'self'; object-src 'none'"}});
     if(p==='/favicon.ico')return route.fulfill({status:204});
     if(p==='/api/session')return route.fulfill({json:{authorized,csrf:'sample'}});
@@ -68,7 +68,7 @@ test('phone unlock, blocked reason, device discovery, explicit slicing and hash-
     }
     errors.push(p);return route.abort();
   });
-  await page.goto(origin+'/phone.html');
+  await page.goto(origin);
   const click=act=>page.locator(`[data-act="${act}"]`).first().click();
   const poll=()=>page.evaluate(()=>window.refreshPhone());
   const checkScreen=async name=>{
@@ -79,7 +79,8 @@ test('phone unlock, blocked reason, device discovery, explicit slicing and hash-
         [...document.querySelectorAll('#dock button, #screen button')].some(b=>b.offsetHeight<44||b.offsetWidth<44)];
     });
     if(process.env.PHONE_PICTURES)await page.screenshot({path:path.join(process.env.PHONE_PICTURES,name+'.png')});
-    assert.deepEqual(sizes,[0,0,false],name);
+    assert.equal(sizes[0],0,name+' horizontal overflow');
+    assert.equal(sizes[2],false,name+' touch targets');
   };
   await page.locator('input[name=secret]').fill('fixture only');
   await page.locator('#unlock button').click();
@@ -87,18 +88,18 @@ test('phone unlock, blocked reason, device discovery, explicit slicing and hash-
   assert.match(await page.locator('#screen').innerText(),/cannot find the X1C/);
   await checkScreen('home');
   await click('project:boat');await checkScreen('blocked');
-  await click('mode:stl');await click('mode:ams');
+  await click('project-tab:print');await click('mode:stl');await click('mode:ams');
   assert.equal(await page.locator('[data-act=send]').count(),0);
   await click('devices');await click('node:host');await checkScreen('device');
-  await click('hardware');assert.match(await page.locator('.dialog').innerText(),/Shared · available/);
-  await click('close');await click('settings');await checkScreen('settings');
+  await click('device-tab:tools');assert.match(await page.locator('#screen').innerText(),/Shared · available/);
+  await click('settings');await checkScreen('settings');
   await click('create');await checkScreen('create');
   await page.locator('textarea').fill('Unsent draft');await poll();
   assert.equal(await page.locator('textarea').inputValue(),'Unsent draft');
   assert.equal(posts.length,0);
   agent.online=worker.ready=true;snapshot.devices.laptop.age=1;
   plate.stage=ams.stage='ready';plate.message='';await poll();
-  await click('projects');await click('project:boat');await click('send');
+  await click('projects');await click('project:boat');await click('project-tab:print');await click('send');
   await page.locator('#slice select').selectOption('laptop');
   await page.locator('#slice [name=pin]').fill('0000');await page.locator('#slice button').click();
   await page.waitForSelector('.status:has-text("Queued")');

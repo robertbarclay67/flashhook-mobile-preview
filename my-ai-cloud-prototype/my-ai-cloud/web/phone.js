@@ -40,11 +40,21 @@ const boat=()=>'<img alt="Harbor tugboat illustration" src="/phone-tug.svg">';
 const modes=['stl','ams','no-ams'];
 const text=(s='')=>esc(String(s||'').replaceAll('_',' '));
 const title=s=>text(s).replace(/^./,l=>l.toUpperCase());
-const classic=(label='Open classic workspace')=>`<a class="secondary" href="/">${label}${ic('arrow','sm')}</a>`;
-const bar=(parent='')=>`<header class="bar">${parent?btn(parent,ic('back')+navTitles[parent],'back'):`<span class="logoWrap">${logo}<strong>My AI Cloud</strong></span>`}
+const advanced=(label='Full AI Director controls',section='')=>`<a class="secondary" href="/director.html${section&&projectId?'#project='+encodeURIComponent(projectId)+'&section='+encodeURIComponent(section):''}">${esc(label)}</a>`;
+const bar=(parent='')=>`<header class="bar">${parent?btn(parent,ic('back')+(navTitles[parent]||({director:'AI Director',inventory:'AI tool inventory',updates:'Updates',pair:'Pair a device'})[parent]||'Back'),'back'):`<span class="logoWrap">${logo}<strong>My AI Cloud</strong></span>`}
 ${btn('refresh',`<span class="tag">${ic('refresh','sm')}${data?.demo?'Simulation':'Refresh'}</span>`,'previewBtn','aria-label="Refresh status"')}</header>`;
-let data, csrf='', page='home', projectId, deviceId, mode='ams', busy=false, fetching=null;
+let data, csrf='', page=globalThis.location?.hash==='#settings'?'settings':'home', projectId, deviceId, mode='ams', busy=false, fetching=null;
 let lastHtml='', toastTimer, focusBefore, formContext='', generation=0;
+let projectTab='overview',deviceTab='overview',directorTab='work',toolFilter='detected',inventoryModule='',inventoryCategory='',toolPage=0,projectListPage=0;
+let maintenanceStatus=null,maintenanceBusy=false,referenceView=null,printView=null;
+const pageSize=5;
+const routeStamp=Date.now();
+const sectionTabs=(name,options,selected)=>`<div class="tabs sectionTabs n${options.length}" role="group" aria-label="${name}">${options.map(([k,label])=>tab(name+':'+k,label,selected===k)).join('')}</div>`;
+const shortTitle=(s,limit=85)=>esc(String(s||'').slice(0,limit))+(String(s||'').length>limit?'…':'');
+const pageActions=(total,offset,prefix)=>total>pageSize?`<div class="row between pager">${btn(prefix+':prev','Previous','secondary',offset===0?'disabled':'')}<span class="small muted">${offset*pageSize+1}–${Math.min(total,(offset+1)*pageSize)} of ${total}</span>${btn(prefix+':next','Next','secondary',(offset+1)*pageSize>=total?'disabled':'')}</div>`:'';
+const reviewKey=w=>JSON.stringify([w?.id,w?.state,w?.review?.id,w?.review?.expires,w?.tasks?.asset?.jobId,w?.referenceDecision]);
+const referenceKey=w=>JSON.stringify([w?.id,w?.tasks?.asset?.state,w?.tasks?.asset?.jobId,w?.referenceDecision]);
+const printKey=w=>JSON.stringify([w?.id,w?.dispatchId,w?.tasks?.asset?.state,w?.tasks?.asset?.jobId,data.slicing?.batches?.[w?.id]?.id,data.slicing?.batches?.[w?.id]?.stage]);
 const seen=new Map();
 const node=id=>data.nodes?.find(n=>n.id===id);
 const workers=()=>[...(data.slicing?.workers||[]),...(data.slicing?.localStudio?[data.slicing.localStudio]:[])];
@@ -84,7 +94,7 @@ const statusFor=(w,m)=>{
   }
   const blocked=stage==='blocked'||stage==='failed'||stage==='needs_attention';
   const badge=`<span class="status ${blocked?'wait': ['queued','slicing','planning'].includes(stage)?'busy':''}">${ic(blocked?'info':stage==='review'?'layers': ['approved','completed','ready'].includes(stage)?'check':'clock','sm')}${tagFor(stage)}</span>`;
-  return {v,stage,device,blocked,badge,reason:esc(reason||(blocked?'No reason reported. Check the device and file in the classic workspace.':''))};
+  return {v,stage,device,blocked,badge,reason:esc(reason||(blocked?'No reason reported. Check the device and file in AI Director.':''))};
 };
 const palette=colors=>`<span class="swatches">${(colors||[]).filter(c=>/^#[\da-f]{6}$/i.test(c)).map(c=>`<svg viewBox="0 0 18 18" aria-label="${c}"><rect x="1" y="1" width="16" height="16" rx="5" fill="${c}" stroke="#ffffff66"/></svg>`).join('')}</span>`;
 const available=n=>`<span class="cond"><i class="dot ${connected(n)?'live':'gold'}"></i>${connected(n)?'Online':'Offline'}</span>`;
@@ -95,46 +105,85 @@ const compactName=w=>w.name||w.title ? jobName(w) : esc(w.brief?.replace(/^creat
 function home(){
   const attention=w=>{
     const stage=batch(w)?.variants?.[activeMode(w)]?.stage;
-    if(['slicing','queued','review'].includes(stage))return 0;
-    if(['planning','queued_for_capacity','preparing','running','awaiting_review','awaiting_approval'].includes(w.state))return 1;
-    if(stage==='blocked'||w.state==='needs_attention')return 2;
-    return 3;
+    if(w.tasks?.asset?.state==='awaiting_selection' || ['awaiting_approval','awaiting_review','needs_attention'].includes(w.state) || ['review','blocked'].includes(stage))return 0;
+    if(['planning','queued_for_capacity','preparing','running','queued'].includes(w.state)||['slicing','queued'].includes(stage))return 1;
+    return 2;
   };
-  const focus=[...jobs()].sort((a,b)=>attention(a)-attention(b)||(b.updated||b.created||0)-(a.updated||a.created||0))[0];
-  let hero='<div class="card stack"><h2>Ready to plan</h2><p>Choose the devices to work on your first project.</p>'+action('create','New project')+'</div>';
+  const sorted=[...jobs()].sort((a,b)=>attention(a)-attention(b)||(b.updated||b.created||0)-(a.updated||a.created||0));
+  const focus=sorted.find(w=>attention(w)<2);
+  const a=data.slicing?.coordinatorAgent;
+  let work='';
   if(focus){
-    const m=activeMode(focus),{v,badge,stage,device,blocked,reason}=statusFor(focus,m);
-    const version=v?variants[modes.indexOf(m)]:'Project';
-    hero=`<div class="card hero"><div class="stage">${illustration(focus)}
-        <div class="topinfo">${badge}<span class="tech">${ic('layers','sm')}${version}</span></div></div>
-        <div class="content"><div class="row between"><div class="grow"><h2 class="clip">${compactName(focus)}</h2>
-        <div class="sub">${ic(device?'laptop':'cube','sm')}<span class="clip">${device?esc(device):v?'Print files':tagFor(stage)}</span></div></div>
-        ${palette(v?.colors)}</div>
-        ${blocked?`<p class="reason wrap">${reason}</p>`:''}
-        ${btn('project:'+esc(focus.id),`<span>${blocked?'Check '+version:stage==='review'?'Review '+version+' layers':'View '+version.toLowerCase()}</span>${ic('arrow')}`,'primary right')}</div></div>`;
+    const m=activeMode(focus),status=statusFor(focus,m),waiting=focus.tasks?.asset?.state==='awaiting_selection'&&!focus.referenceDecision;
+    work='<h2>Needs your attention</h2><div class="card stack tight hero attention">'+
+      '<div class="row between"><span class="status '+(waiting||status.blocked?'wait':'busy')+'">'+(waiting?'Reference needed':tagFor(status.stage))+'</span><span class="small muted">'+(status.v?'Print files':'Project')+'</span></div>'+
+      '<h3 class="wrap">'+compactName(focus)+'</h3>'+
+      (status.reason?'<p class="reason wrap">'+status.reason+'</p>':waiting?'<p>Choose a reference to continue 3D generation on '+esc(node(focus.tasks.asset.nodeId)?.label||'the asset worker')+'.</p>':'')+
+      action('project:'+esc(focus.id),'Review project')+'</div>';
   }
-  return bar()+head('AI Director','',btn('devices',`<span class="cond"><i class="dot live"></i>${count()}</span>`,'link'))+
-    hero+`<div class="sectionhead"><h2>Devices</h2>${btn('devices','View all'+ic('next','sm'),'link')}</div>
-    <div class="pair">${devices().slice(0,2).map(deviceTile).join('')}</div>`;
+  const recent=sorted.filter(w=>w!==focus).slice(0,2);
+  return bar()+head('Home','Your personal AI network',a?.version?'<span class="status">v'+esc(a.version)+'</span>':'')+
+    '<div class="stack"><div class="card networkSummary stack tight"><div class="row between"><div><p>Network status</p><h1>'+count()+'</h1></div>'+ico('devices','green')+'</div>'+
+    btn('devices','View devices '+ic('next','sm'),'link')+'</div>'+
+    (work||(!jobs().length?'<div class="card stack"><h2>Ready to plan</h2><p>Choose the devices for your first project.</p>'+action('create','New project')+'</div>':''))+
+    (recent.length?'<div class="row between"><h2>Recent projects</h2>'+btn('projects','View all','link')+'</div>'+group(...recent.map(projectRow)):'')+'</div>';
+}
+function projectRow(w){
+  const m=activeMode(w),status=statusFor(w,m);
+  return item('project:'+esc(w.id),tug(w)?'ship':'cube',`<span class="short">${jobName(w)}</span>`,w.tasks?.asset?.state==='awaiting_selection'&&!w.referenceDecision?'Reference needed':(status.v?variants[modes.indexOf(m)]+' · ':'')+tagFor(status.stage),status.blocked?'amber':'');
 }
 function projectsPage(){
-  return bar()+head('Projects','',btn('create',ic('create','sm')+'New','link'))+
-    (jobs().length?group(...jobs().map(w=>{
-      const m=activeMode(w),s=statusFor(w,m);
-      return item('project:'+esc(w.id),tug(w)?'ship':'cube',`<span class="short">${jobName(w)}</span>`,
-        (s.v?variants[modes.indexOf(m)]+' · ':'')+tagFor(s.stage),s.blocked?'amber':'');
-    })):'<p>No projects yet.</p>');
+  const rows=[...jobs()].sort((a,b)=>(b.updated||b.created||0)-(a.updated||a.created||0));
+  projectListPage=Math.max(0,Math.min(projectListPage,Math.ceil(rows.length/pageSize)-1));
+  return bar()+head('Projects',rows.length+' projects',btn('create',ic('create','sm')+'New','link'))+
+    (rows.length?group(...rows.slice(projectListPage*pageSize,(projectListPage+1)*pageSize).map(projectRow))+pageActions(rows.length,projectListPage,'project-page'):'<p>No projects yet.</p>');
 }
 const key=()=>JSON.stringify([projectId,batch(project())?.id,mode,current()?.sha256,current()?.stage,current()?.plates?.map(p=>[p.id,p.stage,p.stats?.sha256])]);
 const reviewed=p=>seen.get(key()+p.id)>Date.now();
 const plateSummary=p=>`Plate ${esc(p.plate||1)} · ${esc(p.stats?.time||tagFor(p.stage))}`;
 function projectPage(){
   const w=project(); if(!w)return projectsPage();
+  const a=w.tasks?.asset||{},t=w.tasks?.writing||{};
+  const context=bar('projects')+head(compactName(w),tagFor(w.state))+
+    sectionTabs('project-tab',[['overview','Overview'],['tasks','Tasks'],['print','Print files'],['history','History']],projectTab);
+  if(projectTab==='print')return context+printPage();
+  const review=w.review&&!w.review.otherSession&&w.review.id&&w.review.expires>Date.now()/1000;
+  const waiting=a.state==='awaiting_selection'&&!w.referenceDecision;
+  const queueable=['awaiting_review','awaiting_approval'].includes(w.state)||w.resumeRequired;
+  const manage=waiting?group(item('references','layers','Choose a reference','Review the actual Shapecast images','amber')):
+    review?group(item('review-plan','shield','Review exact request','Approve before running either task','amber')):
+    queueable?group(item('queue-plan','layers','Queue for validation','Review planned devices and request','amber')):'';
+  if(projectTab==='tasks')return context+`<div class="stack">
+    <div class="card stack tight"><div class="row between"><h2>3D asset</h2><span class="status">${tagFor(a.state)}</span></div><p>${esc(node(a.nodeId)?.label||'Unassigned')} · Shapecast</p>
+    ${a.diagnostic?'<p class="caption wrap">'+esc(a.diagnostic)+'</p>':''}
+    ${a.jobId?'<p class="wrap small">Job '+esc(a.jobId)+'</p>':''}
+    ${w.referenceDecision?'<p class="caption">Reference '+esc(w.referenceDecision.number)+' · '+esc(w.referenceDecision.status)+'. Check the existing job before taking another action.</p>':''}
+    ${waiting?btn('references','View references'):''}${w.dispatchId?btn('reconcile','Check existing job record','secondary'):''}
+    ${a.state==='failed'||w.state==='needs_attention'?advanced('Advanced recovery controls','tasks'):''}</div>
+    <div class="card stack tight"><div class="row between"><h2>Writing</h2><span class="status">${tagFor(t.state)}</span></div><p>${esc(node(t.nodeId)?.label||'Unassigned')} · Qwen</p>
+    ${w.plan?.writingTask?'<p class="wrap">'+esc(w.plan.writingTask)+'</p>':''}
+    ${t.output?'<pre class="output">'+esc(t.output)+'</pre>':t.diagnostic?'<p class="caption wrap">'+esc(t.diagnostic)+'</p>':'<p>Writing starts after approval.</p>'}
+    ${t.started?'<p>Started '+localDate(t.started)+(t.finished?' · Finished '+localDate(t.finished):'')+'</p>':''}</div>${manage}</div>`;
+  if(projectTab==='history'){
+    const taskRows=[['Plan',w.planner,w.planningTiming||{}],['3D asset',a.nodeId,a],['Writing',t.nodeId,t]];
+    return context+'<div class="stack">'+group(...taskRows.map(([label,n,task])=>read(label==='Writing'?'write':'clock',label+' · '+esc(node(n)?.label||'Unassigned'),(task.started?'Started '+localDate(task.started):'Not started')+(task.finished?' · Finished '+localDate(task.finished):'') )))+
+      (w.assetAttempts?.length?'<p class="caption">'+w.assetAttempts.length+' previous asset attempt(s)</p>':'')+advanced('Advanced project history','tasks')+'</div>';
+  }
+  const steps=['planning','awaiting_review','awaiting_approval','running','completed'];
+  const phase=w.state==='queued_for_capacity'||w.state==='preparing'?1:w.state==='queued'?3:steps.indexOf(w.state);
+  return context+`<div class="stack"><div class="card stack tight"><p class="wrap">${esc(w.brief||'')}</p>
+    ${w.plan?.summary?'<p class="wrap">'+esc(w.plan.summary)+'</p>':''}
+    <div class="flowProgress" aria-label="Project progress">${steps.map((_,i)=>'<i class="'+(i<phase?'done':i===phase?'now':'')+'"></i>').join('')}</div><p class="small">Plan · Queue · Approve · Generate · Results</p>
+    ${w.diagnostic?'<p class="caption wrap">'+esc(w.diagnostic)+'</p>':''}
+    ${w.review?.otherSession?'<p class="caption warn">Review belongs to another browser session. Queue a fresh review here if needed.</p>':''}</div>
+    ${manage}
+    ${group(item('project-tab:tasks','cube','3D asset',esc(node(a.nodeId)?.label||'Unassigned')+' · '+tagFor(a.state)),item('project-tab:tasks','write','Writing',esc(node(t.nodeId)?.label||'Unassigned')+' · '+tagFor(t.state)),item('project-tab:print','layers','Print files',batch(w)?tagFor(batch(w).stage):'Prepare after the mesh finishes'))}
+    ${queueable||['planning','queued_for_capacity','preparing','queued'].includes(w.state)?btn('cancel-project','Cancel before dispatch','secondary'):''}</div>`;
+}
+function printPage(){
+  const w=project(); if(!w)return projectsPage();
   const b=batch(w),s=statusFor(w,mode),v=s.v,plates=v?.plates||[];
-  const summary=bar('projects')+head(compactName(w),b?`${esc(b.printer?.toUpperCase()||'')} · ${esc(b.sizeMm)} mm · ${esc(b.source?.name||'Print files')}`:tagFor(w.state));
-  const detail=item('details','write','Project details','Brief, tasks and where they ran');
-  if(!b)return summary+`<div class="stack">${group(detail)}
-    <p>Open the classic workspace for planning, approvals and print preparation.</p>${classic()}</div>`;
+  if(!b)return `<div class="stack"><div class="card stack"><h2>Print files</h2><p>${w.tasks?.asset?.state==='completed'?'Choose the saved source model, printer and color recipe before preparing files.':'Print files become available when the mesh finishes.'}</p>${w.tasks?.asset?.state==='completed'&&data.slicing?.enabled?btn('prepare-print','Prepare print files'):btn('project-tab:tasks','Check task progress','secondary')}</div></div>`;
   const tabs=`<div class="tabs" role="group" aria-label="Print versions">${modes.map((m,i)=>tab('mode:'+m,variants[i],mode===m,b.variants?.[m]?tagFor(b.variants[m].stage):'Unavailable')).join('')}</div>`;
   let actions='';
   if(v?.sha256 && (v.stage==='ready'||retryable(v))){
@@ -145,15 +194,15 @@ function projectPage(){
     if(s.stage==='approved')actions+=group(...plates.filter(p=>p.stats?.sha256).map(p=>item('studio:'+esc(p.id),'desk',
       'Open plate '+esc(p.plate||1)+' in Studio',esc(p.openStatus||p.label||'Manual printing only'))));
   } else if(s.blocked || s.stage==='queued'){
-    actions=(s.device&&node(plates[0]?.node)?action('node:'+esc(plates[0].node),'Check '+esc(s.device)) :action('devices','Check devices'))+classic('Advanced controls');
+    actions=(s.device&&node(plates[0]?.node)?action('node:'+esc(plates[0].node),'Check '+esc(s.device)) :action('devices','Check devices'))+advanced('Advanced print controls','print');
   }
-  return summary+`<div class="stack tight">${tabs}<div class="card job">
+  return `<div class="stack tight">${tabs}<div class="card job">
     <div class="row between"><h3>${['Single color','AMS assembly','No AMS parts'][modes.indexOf(mode)]}</h3>${s.badge}</div>
     ${s.reason?`<p class="caption wrap ${s.blocked?'warn':''}">${s.reason}</p>`:''}
     ${s.device?`<div class="row small">${ic('laptop','sm')}${esc(s.device)}</div>`:''}
     ${v?.sha256?`<div class="row between"><strong>${plates.length} plate${plates.length===1?'':'s'}</strong>${palette(v.colors)}</div>
     <p>${esc(v.dimensions?.join(' × ')||'Unknown size')} mm assembled</p>`:''}
-    </div>${actions}${lockline()}${group(detail)}</div>`;
+    </div>${actions}${v?.sha256&&b.stage==='prepared'?btn('download-print','Download this version','secondary'):''}${lockline()}${b.stage!=='waiting'&&b.stage!=='preparing'&&!Object.values(b.variants||{}).some(v=>v.plates?.some(p=>['queued','slicing'].includes(p.stage)))&&w.tasks?.asset?.state==='completed'&&data.slicing?.enabled?btn('prepare-print','Prepare a new set','secondary'):''}${advanced('Advanced print controls','print')}</div>`;
 }
 
 
@@ -200,17 +249,25 @@ const workflowTools={
   r2:{name:'R2 project',summary:'Droid CAD, electronics, firmware and voice',keys:['qwen','ollama','piper','whisper','shapecast','blender','freecad','openscad','meshlab','bambu','orca','kicad','arduino','arduinocli','platformio','espidf','inkscape']}
 };
 function assetTools(filter){
-  const view=workflowTools[filter], keys=view?.keys;
-  const chooser=view?group(item('asset-tools','back','All workflow tools','Compare the full fleet')):
-    group(...Object.entries(workflowTools).map(([k,v])=>item('tool-module:'+k,'grid',v.name,v.summary)));
-  modal(view?view.name+' · Tools':'AI Director · Tool inventory',chooser+
-    '<p>Available = approved, connected adapter. Detected tools require qualification before automatic dispatch. Meshy web/API access is not verified by a local installation scan. Pinokio is a launcher, not an engine.</p>'+
-    (filter==='cortex'?'<p>Laser and printer preparation only. The xTool M2 uses xTool Studio; LightBurn and legacy XCS are not M2 control adapters.</p>':'')+
-    (filter==='r2'?'<p>Firmware and electronics preparation only. No automatic flash, drive or actuator control.</p>':'')+
-    Object.entries(toolGroups).filter(([_,names])=>!keys||names.some(k=>keys.includes(k))).map(([category,names])=>'<h3>'+category+'</h3>'+group(...names.filter(k=>!keys||keys.includes(k)).map(k=>{
-      const reports=devices().map(n=>({n,t:data.devices?.[n.id]?.inventory?.tools?.[k]})).filter(x=>x.t?.detected);
-      return read('cube',tools[k],reports.length?reports.map(({n,t})=>esc(n.label)+' · '+toolLabel(t)).join(' · ')+(reports.filter(x=>x.t.available).length>1?' · Multiple ready devices':''):'No detection in shared inventory',reports.some(x=>x.t.available)?'green':'gray');
-    }))).join(''));
+  inventoryModule=filter||'';inventoryCategory='';toolFilter='detected';toolPage=0;navigate('inventory');
+}
+function inventoryPage(){
+  const view=workflowTools[inventoryModule], keys=view?.keys;
+  const choices=Object.entries(toolGroups).filter(([_,names])=>!keys||names.some(k=>keys.includes(k)));
+  const reports=k=>devices().map(n=>({n,t:data.devices?.[n.id]?.inventory?.tools?.[k]})).filter(x=>x.t?.detected);
+  const items=choices.filter(([cat])=>!inventoryCategory||cat===inventoryCategory).flatMap(([_,names])=>names.filter(k=>!keys||keys.includes(k))).filter(k=>toolFilter!=='detected'||reports(k).length);
+  if(toolFilter==='prospect')return bar('settings')+head('AI tool inventory','Unqualified prospects')+sectionTabs('tool-filter',[['detected','Detected'],['all','All tools'],['prospect','Prospects']],toolFilter)+group(read('cube','Videosly.ai','Prospect · not qualified or connected','gray'));
+  toolPage=Math.max(0,Math.min(toolPage,Math.ceil(items.length/pageSize)-1));
+  return bar('settings')+head(view?view.name+' tools':'AI tool inventory','Detected software across your devices')+
+    '<div class="stack">'+sectionTabs('tool-filter',[['detected','Detected'],['all','All tools'],['prospect','Prospects']],toolFilter)+
+    group(item('tool-modules','grid',view?view.name:'All workflows','Filter by Flash-Hook, Cortex or R2'),item('tool-categories','sliders',inventoryCategory||'All categories','Choose a tool category'))+
+    (items.length?group(...items.slice(toolPage*pageSize,(toolPage+1)*pageSize).map(k=>{
+      const rs=reports(k);
+      return read('cube',tools[k],rs.length?rs.map(({n,t})=>esc(n.label)+' · '+toolLabel(t)).join(' · ')+(rs.filter(x=>x.t.available).length>1?' · Multiple ready devices':''):'No detection in shared inventory',rs.some(x=>x.t.available)?'green':'gray');
+    })): '<p>No matching shared detections.</p>')+
+    pageActions(items.length,toolPage,'tool-page')+
+    '<p>Available means an approved, connected adapter. Detection alone does not grant execution.</p>'+
+    (inventoryModule==='cortex'?'<p>LightBurn and legacy XCS are not M2 control adapters.</p>':inventoryModule==='r2'?'<p>No automatic flash, drive or actuator control.</p>':'')+'</div>';
 }
 const gib=x=>Number.isFinite(x)?(x/1024).toFixed(1)+' GiB':'—';
 const toolLabel=t=>!t?'Not reported':!t.detected?'Not detected':!t.compatible?(t.localApi?'Detected · local API responding · adapter not qualified':'Detected · adapter not qualified'):!t.shared?'Detected · private':t.available?'Shared · available':'Shared · unavailable';
@@ -236,40 +293,48 @@ function devicePage(){
     const x=on?d?.load?.[k]:null;
     return `<div class="row"><span>${label}</span><progress class="grow" aria-label="${label}" max="100" value="${Number.isInteger(x)?x:0}"></progress><b>${Number.isInteger(x)?x+'%':'—'}</b></div>`;
   }).join('');
-  const vram=d?.vram;
-  const memory=on&&vram?.totalMiB&&Date.now()/1000-vram.at<20?
-    `${gib(vram.freeMiB)} free of ${gib(vram.totalMiB)}`:
-    on&&Number.isFinite(inv?.freeVramMiB)?`${gib(inv.freeVramMiB)} free at discovery`:'No recent report';
+  const vram=d?.vram, memory=on&&vram?.totalMiB&&Date.now()/1000-vram.at<20?
+    `${gib(vram.freeMiB)} free of ${gib(vram.totalMiB)}`:on&&Number.isFinite(inv?.freeVramMiB)?`${gib(inv.freeVramMiB)} free at discovery`:'No recent report';
   const startup=local(n)?({registered:'Startup task registered',disabled:'Disabled'}[a?.startup]||'Unverified'):
     a?.startup!=null?`${a.startup?(a.platform==='linux'?'User service registered':'Starts at sign-in'):'Manual start'} · Auto-resume ${a.resume?'on':'off'}`:'Unverified';
-  const priority=data.priority?.[n.id];
-  return bar('devices')+head(esc(n.label),role(n)+version(a),available(n))+`<div class="stack tight">
-    ${!on?'<div class="caption warn">No recent heartbeat. Check the private connection and resume sharing on this device.</div>':''}
-    <div class="card dashMetric">${metrics}<div class="row between"><b>VRAM</b><span>${memory}</span></div></div>
-    <div class="card dashMetric"><h3>Hardware performance</h3>${detailMetrics(d,on)}</div>
-    ${n.capabilities?.includes('qwen')?'<div class="card dashMetric"><h3>Qwen performance</h3>'+qwenMetrics(d?.performance)+'</div>':''}
-    ${group(
+  const priority=data.priority?.[n.id],rescan=deviceAccess()&&on?btn('rescan','Rescan tools','secondary'):'';
+  const heading=bar('devices')+head(esc(n.label),role(n)+version(a),available(n))+
+    sectionTabs('device-tab',[['overview','Overview'],['hardware','Hardware'],['tools','Tools'],['sharing','Sharing']],deviceTab);
+  if(deviceTab==='hardware')return heading+`<div class="stack">${hardwareDetails(n)}<div class="card dashMetric"><h3>Hardware performance</h3>${detailMetrics(d,on)}</div>
+    ${n.capabilities?.includes('qwen')?'<div class="card dashMetric"><h3>Qwen performance</h3>'+qwenMetrics(d?.performance)+'</div>':''}</div>`;
+  if(deviceTab==='tools'){
+    const detected=Object.keys(tools).filter(k=>inv?.tools?.[k]?.detected),all=Object.keys(tools);
+    const names=toolFilter==='all'?all:detected;
+    toolPage=Math.max(0,Math.min(toolPage,Math.ceil(names.length/pageSize)-1));
+    return heading+'<div class="stack">'+sectionTabs('device-tools',[['detected','Detected'],['all','All tools']],toolFilter)+rescan+
+      (names.length?group(...names.slice(toolPage*pageSize,(toolPage+1)*pageSize).map(k=>read('cube',tools[k],toolLabel(inv?.tools?.[k]),inv?.tools?.[k]?.available?'green':'gray'))):'<p>No shared detections. Check inventory sharing or rescan.</p>')+
+      pageActions(names.length,toolPage,'tool-page')+item('asset-tools','cube','All device inventory','Compare installed tools')+'</div>';
+  }
+  if(deviceTab==='sharing')return heading+`<div class="stack">${group(
       priority?read('zap','Shapecast priority',!priority.enabled?'Off':priority.active?'Active':priority.draining?'Waiting for idle':'Standby','green'):'',
       w&&a?.platform!=='linux'?read('layers','Bambu Studio',on?(w.ready?'Ready for slicing':esc(w.message||'Unavailable')):'Offline',on&&w.ready?'green':'gray'):'',
       a?.platform==='linux'?read('wire','Shared mode',a.mode==='qwen'?'Qwen':'Telemetry only'):'',
       read('power','Automatic startup',(on?'':'Last reported · ')+startup),
-      item('hardware','grid','Hardware & tools',inv?`${esc(inv.platform)} · ${esc(inv.arch)} · ${gib(inv.ramMiB)} RAM`:'Waiting for discovery'),
       deviceAccess()&&data.sharing?.[n.id]?item('rule:'+esc(n.id),'sliders','Sharing rules',esc(holdText(n.id)||'No sharing hold')):'',
       item('rename','pen','Rename device',n.original?esc(n.original):'Only in My AI Cloud')
-    )}${window.phoneExtension?.device?.(data,n)||''}</div>`;
+      )}${window.phoneExtension?.device?.(data,n)||''}<p>Pause new work through coordinator sharing rules; telemetry remains visible while the agent remains connected.</p></div>`;
+  return heading+`<div class="stack tight">
+    ${!on?'<div class="caption warn">No recent heartbeat. Check the private connection and resume sharing on this device.</div>':''}
+    <div class="card dashMetric">${metrics}<div class="row between"><b>VRAM</b><span>${memory}</span></div></div>
+    ${group(item('device-tab:hardware','grid','Hardware',inv?`${esc(inv.platform)} · ${esc(inv.arch)} · ${gib(inv.ramMiB)} RAM`:'Waiting for discovery'),
+      item('device-tab:tools','cube','Installed tools',inv?Object.values(inv.tools||{}).filter(t=>t.detected).length+' detected':'Waiting for discovery'),
+      item('device-tab:sharing','sliders','Sharing & startup',startup))}</div>`;
 }
-function hardware(){
-  const n=node(deviceId),inv=data.devices?.[n?.id]?.inventory,h=inv?.hardware||{};
-  const rescan=deviceAccess()&&connected(n)?btn('rescan','Rescan tools','secondary'):'';
-  if(!inv)return modal('Hardware & tools','<p>No hardware report yet. Check the agent inventory permission and version.</p>'+rescan);
-  modal('Hardware & tools',rescan+`<p class="wrap">${esc(n.label)} · ${connected(n)?'Last inventory':'Offline · Last known inventory'}</p>`+
-    group(read('grid',esc(h.cpuModel||h.board||inv.platform+' · '+inv.arch),`${esc(inv.platform)} · ${esc(inv.arch)} · ${esc(h.physicalCores??'—')} physical cores · ${esc(inv.cpuThreads??'—')} threads · ${gib(inv.ramMiB)} RAM`),
+function hardwareDetails(n){
+  const inv=data.devices?.[n?.id]?.inventory,h=inv?.hardware||{};
+  if(!inv)return '<p>No hardware report yet. Check the agent inventory permission and version.</p>';
+  return group(read('grid',esc(h.cpuModel||h.board||inv.platform+' · '+inv.arch),`${esc(inv.platform)} · ${esc(inv.arch)} · ${esc(h.physicalCores??'—')} physical cores · ${esc(inv.cpuThreads??'—')} threads · ${gib(inv.ramMiB)} RAM`),
     read('desk',esc(h.gpuModel||inv.gpu?.toUpperCase()||'Unknown')+' GPU',`${gib(inv.vramMiB??h.vramTotalMiB)} VRAM · ${esc(h.gpuPciId||'PCI identity unavailable')}`),
     numeric(h.activeCUs)?read('grid','Active GPU compute units',unit(h.activeCUs,' CUs')+' · '+esc(h.cuSource)):'',
     numeric(h.cuWriteMode)?read('info','BC-250 driver mode',unit(h.cuWriteMode,'')+' · Configured mode, not a CU count'):'',
-    h.osRelease||h.kernel?read('info',esc(h.osRelease||inv.platform),esc(h.kernel||'Kernel unavailable')):'')+
-    Object.entries(toolGroups).map(([category,keys])=>'<h3>'+category+'</h3>'+group(...keys.map(k=>read('cube',tools[k],inv.tools?.[k]?toolLabel(inv.tools[k]):'Not reported by this agent',inv.tools?.[k]?.available?'green':'gray')))).join(''));
+    h.osRelease||h.kernel?read('info',esc(h.osRelease||inv.platform),esc(h.kernel||'Kernel unavailable')):'');
 }
+function hardware(){ deviceTab='hardware';return render(true); }
 const grantNames={qwen:'Qwen planning and writing',studio:'Bambu Studio slicing',inventory:'Hardware and software inventory'};
 const memberList=()=>data.network?.members||[];
 const pendingList=()=>data.network?.pending||[];
@@ -412,13 +477,27 @@ function updateSummary(u){
 }
 function settingsPage(){
   const u=data.updates,a=data.slicing?.coordinatorAgent;
-  const updates=esc(updateSummary(u));
-  return bar()+head('Settings','Personal Distributed AI'+version(a))+`<div class="stack">
-    ${group(item('devices','devices','Devices & startup',count()),item('updates','refresh','Software updates',updates))}
-    ${privateControls()}${window.phoneExtension?.settings?.(data)||''}
-    ${group(item('classic','sliders','Classic workspace','Pairing, approvals and advanced settings'),
-      item('lock','shield','Lock workspace','End this browser session','amber'))}
-    ${lockline()}</div>`;
+  return bar()+head('Settings','My AI Cloud'+version(a))+`<div class="stack">
+    <h3>Device management</h3>
+    ${group(item('devices','devices','Devices & startup',count()),item('updates','refresh','Updates & maintenance',esc(updateSummary(u))),item('asset-tools','cube','AI tool inventory','Discover and review software'))}
+    ${deviceAccess()?group(item('private','wire','Devices & pairing',esc(linkBlurb())+' · '+memberList().length+' paired'),item('rules','sliders','Sharing rules','Hours, load and battery limits')):''}
+    <h3>Workspace</h3>${group(item('director','zap','AI Director','Advanced controls and project planning','green'),item('lock','shield','Lock workspace','End this browser session','amber'))}
+    ${window.phoneExtension?.settings?.(data)||''}</div>`;
+}
+function directorPage(){
+  const a=data.slicing?.coordinatorAgent;
+  let content=directorTab==='work'?group(item('create','create','Start project','Choose workers and plan with Qwen'),item('projects','projects','Project queue','Review requests and approvals'),item('priority-controls','zap','GPU reservations','Advanced resource controls')):
+    directorTab==='resources'?group(item('devices','devices','Live device activity',count()),item('asset-tools','cube','AI Directory','Software and hardware discovery'),deviceAccess()?item('rules','sliders','Device sharing rules','Manage job eligibility'):''):
+    group(item('updates','refresh','Updates & maintenance',esc(updateSummary(data.updates))),deviceAccess()?item('private','shield','Private device access','Pairing and recovery'):'');
+  return bar('settings')+head('AI Director','Advanced workspace')+sectionTabs('director-tab',[['work','Work queue'],['resources','Resources'],['advanced','Advanced']],directorTab)+
+    '<div class="stack"><div class="card stack tight"><div class="row between"><div><h3>'+esc(devices().find(local)?.label||'Coordinator')+'</h3><p>Primary coordinator'+version(a)+'</p></div><span class="status">'+count()+'</span></div></div>'+
+    content+advanced('Full advanced controls')+btn('settings','Done · Return to Settings','secondary')+'</div>';
+}
+function pairPage(){
+  return bar('devices')+head('Pair a device','Choose an onboarding method')+'<div class="stack">'+
+    '<div class="card stack tight"><h2>Six-digit PIN</h2><p>For an installed agent. Its reported hostname appears after pairing.</p>'+btn('pair-pin','Create pairing PIN')+'</div>'+
+    '<div class="card stack tight"><h2>USB setup file</h2><p>One-use ticket for a headless Linux device.</p>'+btn('setup-usb','Create USB setup file','secondary')+'</div>'+
+    group(item('invite-legacy','shield','Older agents','Create 12-character code'),item('withdraw','close','Cancel open invitation','Revoke an unused credential'))+'</div>';
 }
 function createPage(){
   const pick=(field,label,c)=>`<label class="field">${label}<select name="${field}" required>
@@ -428,13 +507,13 @@ function createPage(){
     <label class="field">Project brief<textarea name="brief" required maxlength="4000" rows="4" placeholder="Describe the model and the text you need"></textarea></label>
     <label class="field">Constraints (optional)<input name="constraints" maxlength="500" placeholder="Size, style or audience"></label>
     ${pick('textNode','Qwen · Plan & write','qwen')}${pick('assetNode','Shapecast · Model','shapecast')}
-    <button class="primary">Create plan${ic('arrow')}</button><p>This sends a planning request to Qwen. Review the plan in the classic workspace before starting generation.</p>
+    <button class="primary">Create plan${ic('arrow')}</button><p>This sends a planning request to Qwen. Review the exact plan before starting generation.</p>
   </form>${group(item('asset-tools','cube','AI Director tool inventory','See available and detected tools'))}`;
 }
-const pages={home,projects:projectsPage,project:projectPage,create:createPage,devices:devicesPage,device:devicePage,settings:settingsPage};
+const pages={home,projects:projectsPage,project:projectPage,create:createPage,devices:devicesPage,device:devicePage,settings:settingsPage,director:directorPage,inventory:inventoryPage,updates:updatesPage,pair:pairPage};
 function render(force=false){
   if(!data)return;
-  const currentPage={project:'projects',device:'devices'}[page]||page;
+  const currentPage={project:'projects',device:'devices',pair:'devices',director:'settings',updates:'settings',inventory:'settings'}[page]||page;
   dock.hidden=false;
   const html=pages[page]();
   const focus=document.activeElement;
@@ -449,13 +528,40 @@ function render(force=false){
   if(force||dock.querySelector('[aria-current]')?.dataset.act!==currentPage){
     dock.innerHTML=Object.entries(navTitles).map(([k,label])=>btn(k,(k==='create'?'<span class="fab">'+ic(k,'lg')+'</span>':ic(k))+label,'',k===currentPage?'aria-current="page"':'')).join('');
   }
-  if(formContext&&formContext!==key()){
-    closeModal();notify('This slice changed. Review the latest version.');
+  if(formContext){
+    const expected=formContext.startsWith('review:')?'review:'+reviewKey(project()):formContext.startsWith('reference:')?'reference:'+referenceKey(project()):formContext.startsWith('print-source:')?'print-source:'+printKey(project()):key();
+    if(formContext!==expected){closeModal();notify('The project changed. Review the latest version.');}
   }
 }
-function navigate(to){
-  closeModal();page=to;render(true);screenEl.scrollTop=0;screenEl.focus({preventScroll:true});
+function routeState(){return {stamp:routeStamp,generation,page,projectId,deviceId,projectTab,deviceTab,directorTab,mode};}
+function rememberRoute(push=false){
+  const h=globalThis.history;if(!h||!data)return;
+  const state=routeState(),old=h.state;
+  if(push&&old?.stamp===routeStamp&&old.generation===generation&&
+      (old.page!==page||old.projectId!==projectId||old.deviceId!==deviceId))h.pushState(state,'');
+  else h.replaceState(state,'');
 }
+function navigate(to){
+  closeModal();if(!pages[to])return;page=to;render(true);rememberRoute(true);
+  screenEl.scrollTop=0;screenEl.focus({preventScroll:true});
+}
+window.addEventListener('popstate',event=>{
+  if(!data)return;
+  const r=event.state;
+  closeModal();
+  if(r?.stamp!==routeStamp||r.generation!==generation||!Object.hasOwn(pages,r.page)){
+    page='home';projectId=deviceId=null;
+  }else{
+    page=r.page;projectId=r.projectId;deviceId=r.deviceId;
+    projectTab=['overview','tasks','print','history'].includes(r.projectTab)?r.projectTab:'overview';
+    deviceTab=['overview','hardware','tools','sharing'].includes(r.deviceTab)?r.deviceTab:'overview';
+    directorTab=['work','resources','advanced'].includes(r.directorTab)?r.directorTab:'work';
+    mode=modes.includes(r.mode)?r.mode:'ams';
+    if(page==='project'&&!project())page='projects';
+    if(page==='device'&&!node(deviceId))page='devices';
+  }
+  render(true);screenEl.scrollTop=0;screenEl.focus({preventScroll:true});
+});
 function notify(message){
   const out=$('#notice');
   out.textContent=message;clearTimeout(toastTimer);
@@ -470,24 +576,128 @@ function modal(title,content,context=''){
 }
 function closeModal(){
   if(overlay.hidden)return;
-  overlay.hidden=true;dialog.replaceChildren();formContext='';
+  overlay.hidden=true;dialog.replaceChildren();formContext='';referenceView=null;printView=null;
   screenEl.inert=dock.inert=$('#extension').inert=false;
   if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
 }
-function details(){
+function details(){ projectTab='tasks';render(true); }
+function offered(u){
+  return u&&!u.pending&&!u.checking&&!u.note&&u.checked&&/^[0-9a-f]{40}$/.test(u.installed||'')&&/^[0-9a-f]{40}$/.test(u.offer||'')&&u.offer!==u.installed?u.offer:'';
+}
+function updatesPage(){
+  const u=data.updates,offer=offered(u),status=maintenanceStatus;
+  return bar('settings')+head('Software updates',esc(updateSummary(u)))+'<div class="stack">'+
+    '<div class="card stack tight"><h2>'+esc(updateSummary(u))+'</h2>'+
+    pairMetric('Installed',esc(u?.installed?.slice(0,12)||'Unknown'))+
+    pairMetric('Last check',u?.checked?localDate(u.checked):'Not checked')+
+    (offer?pairMetric('Available',esc(offer.slice(0,12))):'')+
+    '<div class="pair">'+btn('maint:check','Check updates','secondary',!u||maintenanceBusy?'disabled':'')+
+    btn('maint:install','Install when idle','primary',offer&&!maintenanceBusy?'':'disabled')+'</div></div>'+
+    '<h3>Device versions</h3>'+group(...devices().map(deviceRow))+
+    (u?group(item('maint:'+(u.auto?'pause':'enable'),'refresh','Automatic updates',u.auto?'Enabled · pause':'Disabled · enable'),u.pending?item('maint:cancel','close','Cancel queued maintenance','Pause automatic updates'):'',item('maintenance-more','clock','Maintenance options','Restart or restore previous version')):'')+
+    (status?.message?'<p class="caption wrap">'+esc(status.message)+'</p>':'')+
+    '<p>Linux agents remain visible but require a manual version upgrade. Deferred Linux OTA is not enabled.</p></div>';
+}
+async function updates(){
+  maintenanceStatus=null;navigate('updates');
+  if(!data.updates)return;
+  try{maintenanceStatus=await api('/api/cloud/maintenance',{action:'status'});if(page==='updates')render(true);}
+  catch(e){notify(e.message);}
+}
+const maintenanceLabels={check:'Check for updates',install:'Install when idle',enable:'Enable automatic updates',pause:'Pause automatic updates',cancel:'Cancel queued maintenance',restart:'Restart My AI Cloud',rollback:'Restore previous version',reboot:'Restart Windows'};
+const maintenanceDescriptions={check:'Check the managed release branch. No installation is requested.',install:'Back up and install the exact offered revision when idle. Switching code signs you out.',enable:'Allow the managed release branch to install tested updates automatically when idle.',pause:'Pause automatic updates and cancel pending maintenance.',cancel:'Cancel queued maintenance and pause automatic updates.',restart:'Restart the coordinator and sign out browser sessions.',rollback:'Restore previous code when idle and pause automatic updates. Projects are preserved.',reboot:'Restart the entire Windows PC. Save independent work first.'};
+function maintenanceForm(action){
+  const u=data.updates,offer=offered(u);
+  if(!u||maintenanceBusy||!Object.hasOwn(maintenanceLabels,action)||action==='install'&&!offer||action==='rollback'&&!maintenanceStatus?.previous||action==='reboot'&&!maintenanceStatus?.reboot)return;
+  modal(maintenanceLabels[action],`<form id="maintenance" class="stack"><p>${esc(maintenanceDescriptions[action])}</p>
+    <input type="hidden" name="action" value="${esc(action)}">${action==='install'?'<p class="wrap">'+esc(offer)+'</p><input type="hidden" name="commit" value="'+offer+'">':''}
+    ${action==='check'?'':'<label class="choice"><input name="confirm" type="checkbox" required><span>Confirm this action</span></label>'}${pin}<button class="primary">${maintenanceLabels[action]}</button></form>`);
+}
+function queuePlan(){
+  const w=project(); if(!w)return;
+  modal('Queue for validation',`<form id="queue-plan" class="stack"><p class="wrap">${esc(w.plan?.summary||w.brief||'')}</p><p>3D asset: ${esc(node(w.tasks?.asset?.nodeId)?.label||'Unassigned')} · Writing: ${esc(node(w.tasks?.writing?.nodeId)?.label||'Unassigned')}</p>
+    <details><summary>Advanced request settings</summary><label class="field">JSON object<textarea name="payload" rows="4">${esc(JSON.stringify(w.requestSettings||{},null,2))}</textarea></label></details>
+    <button class="primary">Queue for validation and review</button></form>`,'review:'+reviewKey(w));
+}
+function reviewPlan(){
+  const w=project(),r=w?.review;
+  if(!r?.id||r.otherSession||r.expires<=Date.now()/1000)return notify('Review expired or unavailable. Queue a new review.');
+  modal('Approve exact request',`<form id="start-plan" class="stack"><p>3D asset: ${esc(node(w.tasks?.asset?.nodeId)?.label||'Unassigned')} · Writing: ${esc(node(w.tasks?.writing?.nodeId)?.label||'Unassigned')}</p>
+    <p>Expires ${localDate(r.expires)} · Schema ${esc(r.schemaHash?.slice(0,12)||'Unavailable')}</p>
+    <pre class="output">${esc(JSON.stringify(r.payload,null,2))}</pre>
+    <label class="choice"><input type="checkbox" name="approved" required><span>I approve this exact request and the associated writing task.</span></label>
+    <button class="primary">Approve and run</button></form>`,'review:'+reviewKey(w));
+}
+async function referencePicker(){
+  const w=project();if(w?.tasks?.asset?.state!=='awaiting_selection'||w.referenceDecision)return;
+  if(!devices().some(n=>n.id===w.tasks.asset.nodeId&&local(n)))return modal('Choose reference','<p>Select in Shapecast on the assigned GPU computer.</p>');
+  const context='reference:'+referenceKey(w);
+  modal('Select reference','<p id="referenceMessage">Loading the existing job references…</p>',context);
+  const view={context,wid:w.id,job:w.tasks.asset.jobId};referenceView=view;
+  try{
+    const reply=await api('/api/cloud/references',{workflowId:view.wid,action:'list'});
+    if(referenceView!==view||formContext!==context)return;
+    if(reply.jobId!==view.job||!Array.isArray(reply.images)||reply.images.length<1||reply.images.length>4||typeof reply.ticket!=='string')throw Error('Invalid or changed reference response.');
+    view.ticket=reply.ticket;
+    const message=$('#referenceMessage');message.textContent='Review and select the reference for this existing job.';
+    const form=document.createElement('form');form.id='select-reference';form.className='stack';
+    for(const [index,encoded] of reply.images.entries()){
+      const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),bitmap=await createImageBitmap(new Blob([bytes]));
+      if(referenceView!==view||formContext!==context){bitmap.close();return;}
+      const canvas=document.createElement('canvas'),scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      try{canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);}finally{bitmap.close();}
+      canvas.className='referenceImage';canvas.setAttribute('aria-label','Reference '+(index+1));
+      const label=document.createElement('label');label.className='referenceChoice';label.append(canvas);
+      const choice=document.createElement('span');choice.className='choice';const input=document.createElement('input');
+      input.type='radio';input.name='index';input.value=String(index);input.required=true;
+      choice.append(input,document.createTextNode('Choose reference '+(index+1)));label.append(choice);form.append(label);
+    }
+    const approve=document.createElement('button');approve.className='primary';approve.textContent='Approve selection and continue';form.append(approve);dialog.append(form);
+  }catch(e){if(referenceView===view)$('#referenceMessage').textContent=e.message;}
+}
+async function preparePrint(){
   const w=project();
-  modal('Project details',`<p class="wrap">${esc(w.brief)}</p>`+group(...Object.entries(w.tasks||{}).map(([k,t])=>read(k==='writing'?'write':'cube',title(k)+' · '+title(t.state),esc(node(t.nodeId)?.label||'Unassigned'))))+classic());
+  if(!data.slicing?.enabled||w?.tasks?.asset?.state!=='completed'||!w.tasks.asset.jobId)return notify('Wait for a finished model and enabled slicing.');
+  const previous=data.slicing?.batches?.[w.id],context='print-source:'+printKey(w);
+  if(previous&&(['waiting','preparing'].includes(previous.stage)||Object.values(previous.variants||{}).some(v=>v.plates?.some(p=>['queued','slicing'].includes(p.stage)))))return notify('Finish preparing or slicing the current set first.');
+  modal('Prepare print files','<p id="printSourceMessage">Checking the completed job for models…</p>',context);
+  const view={context,wid:w.id,job:w.tasks.asset.jobId,previous:previous?.id||null};printView=view;
+  try{
+    const r=await api('/api/cloud/slicing',{action:'batch-sources',workflowId:w.id,jobId:view.job});
+    if(printView!==view||formContext!==context)return;
+    if(r.attached===true&&Array.isArray(r.sources)&&!r.sources.length)view.attached=true;
+    else if(r.attached===false&&Array.isArray(r.sources)&&r.sources.length&&r.sources.every(x=>x&&/^[a-f0-9]{64}$/.test(x.key)&&typeof x.name==='string'&&Number.isSafeInteger(x.sizeBytes)&&x.sizeBytes>0))view.sources=r.sources;
+    else throw Error('No confirmed model. Check Shapecast or attach the model in AI Director.');
+    $('#printSourceMessage').textContent=view.attached?'The saved attached model will be used.':'Choose one model from the completed job.';
+    const form=document.createElement('form');form.id='prepare-print';form.className='stack';
+    const colorInputs=['#b73129','#f4f1dc','#272933','#e6aa29'].map((c,i)=>`<div class="pair" data-color-row="${i}"><label class="field">Color ${i+1}<input type="color" name="color${i}" value="${c}"></label>${i<3?`<label class="field" data-cut="${i}">Cut at (%)<input type="number" name="cut${i}" min="5" max="95" step="1" value="${[33,66,80][i]}"></label>`:''}</div>`).join('');
+    form.innerHTML=(view.sources?`<label class="field">Source model<select name="source" required><option value="">Choose one model</option>${view.sources.map(x=>`<option value="${esc(x.key)}">${esc(x.name)} · ${Math.ceil(x.sizeBytes/1024)} KiB</option>`).join('')}</select></label>`:'')+
+      `<div class="pair"><label class="field">Printer<select name="printer"><option value="x1c">X1 Carbon</option><option value="a1-mini">A1 mini</option></select></label><label class="field">Longest dimension (mm)<input name="size" type="number" value="150" min="10" max="245" step="1" required></label></div>
+      <label class="field">Color source<select name="method"><option value="bands">Horizontal bands</option><option value="native">Original solid colors</option></select></label>
+      <div id="phoneBands" class="stack tight"><p>Colors from bottom to top; cuts are percentages of height. Textures and painted details are not included.</p><label class="field">Color count<select name="count"><option>2</option><option selected>3</option><option>4</option></select></label>${colorInputs}</div>
+      <label id="phoneNativeColor" class="field" hidden>Single STL PLA color<input name="singleColor" type="color" value="#b73129"></label>
+      ${previous?'<label class="choice"><input name="replace" type="checkbox" required><span>Replace the previous print set and its approvals. Keep the source model and writing.</span></label>':''}
+      <p>Generic PLA · 0.4 mm nozzle · 0.20 mm layers · Textured PEI. Prepares STL and two 3MF versions; no slicing or printing starts automatically.</p>${pin}<button class="primary">Generate all three</button>`;
+    dialog.append(form);syncPrintForm(form);
+  }catch(e){if(printView===view)$('#printSourceMessage').textContent=e.message;}
 }
-function updates(){
-  const u=data.updates;
-  const status=updateSummary(u);
-  modal('Software updates',group(read('refresh','Automatic updates',u?u.auto?'Enabled':'Disabled':'Unavailable'),
-    read('history','Installed revision',esc(u?.installed?.slice(0,12)||'Unknown')),
-    read('clock','Status',esc(status)))+
-    '<p>Open Settings &amp; connections in the classic workspace for updates and rollback.</p>'+classic());
+function syncPrintForm(form){
+  const count=Number(form.elements.count.value),native=form.elements.method.value==='native';
+  $('#phoneBands').hidden=native;$('#phoneNativeColor').hidden=!native;
+  form.querySelectorAll('[data-color-row]').forEach(row=>row.hidden=Number(row.dataset.colorRow)>=count);
+  form.querySelectorAll('[data-cut]').forEach(row=>row.hidden=Number(row.dataset.cut)>=count-1);
+  form.elements.size.max=form.elements.printer.value==='a1-mini'?'170':'245';
 }
-
-
+async function downloadPrint(){
+  const token=key(),w=project(),b=batch(w),v=current();
+  if(!b||b.stage!=='prepared'||!v?.sha256||!$('#offline').hidden)return;
+  const res=await fetch('/api/cloud/slicing',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','X-FlashHook-CSRF':csrf},body:JSON.stringify({action:'batch-download',workflowId:w.id,id:b.id,mode})});
+  if(!res.ok)throw Error('Download unavailable. Refresh current project status.');
+  const data=await res.arrayBuffer();if(token!==key())throw Error('Print set changed. Reopen the version.');
+  const url=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'})),a=document.createElement('a');
+  a.href=url;a.download='MyAICloud-'+mode+(mode==='stl'?'.stl':'.3mf');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 const pin='<label class="field">Workspace PIN<input type="password" name="pin" autocomplete="off" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label>';
 const eligible=()=>workers().filter(w=>w.ready && w.agent?.online!==false && w.printers?.includes(batch(project())?.printer) && (!node(w.id)||connected(node(w.id))));
 function send(){
@@ -553,14 +763,14 @@ function reset(){
   ++generation;clearCode();closeModal();seen.clear();data=null;csrf='';lastHtml='';
   dock.hidden=true;dock.replaceChildren();screenEl.replaceChildren();
   $('#extension').replaceChildren();$('#offline').hidden=true;
-  page='home';projectId=deviceId=null;
+  page='home';projectId=deviceId=null;projectTab=deviceTab='overview';directorTab='work';toolFilter='detected';inventoryModule=inventoryCategory='';toolPage=projectListPage=0;maintenanceStatus=null;referenceView=null;printView=null;
 }
 async function api(path,body={}){
   const options={credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000)};
   if(path!=='/api/session')Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json','X-FlashHook-CSRF':csrf},body:JSON.stringify(body)});
   const rev=generation;
   const res=await fetch(path,options);
-  const result=await res.json();
+  let result;try{result=await res.json();}catch(e){if(path==='/api/cloud/maintenance')throw Error('Coordinator response interrupted. Wait for any restart, then refresh status.');throw Error('Coordinator returned an incomplete response. Refresh status before retrying.');}
   if(rev!==generation)throw Error('Session changed.');
   if(!res.ok){
     if(res.status===401 && data){reset();start();}
@@ -600,7 +810,7 @@ async function start(){
       screenEl.innerHTML=bar()+$('#login').innerHTML;return;
     }
     $('#extension').innerHTML=window.phoneExtension?.header?.()||'';
-    await refresh();
+    await refresh();rememberRoute();
   }catch(e){screenEl.innerHTML='<p>Could not connect to My AI Cloud.</p>'+btn('refresh','Try again');}
 }
 async function dispatch(act){
@@ -609,34 +819,59 @@ async function dispatch(act){
   if(act==='close')return closeModal();
   if(!data)return;
   if(Object.hasOwn(navTitles,act))return navigate(act);
-  if(act==='classic'){location.href='/';return;}
+  if(act==='director')return navigate('director');
+  if(name==='director-tab'&&['work','resources','advanced'].includes(arg)){directorTab=arg;rememberRoute();return render(true);}
+  if(act==='priority-controls'){return modal('GPU reservations','<p>Use the full AI Director for the existing protected GPU controls.</p>'+advanced('Open advanced controls'));}
+  if(name==='project-tab'&&['overview','tasks','print','history'].includes(arg)){projectTab=arg;rememberRoute();return render(true);}
+  if(name==='device-tab'&&['overview','hardware','tools','sharing'].includes(arg)){deviceTab=arg;toolPage=0;toolFilter='detected';rememberRoute();return render(true);}
+  if(name==='project-page'){projectListPage=Math.max(0,projectListPage+(arg==='next'?1:-1));return render(true);}
+  if(name==='tool-page'){toolPage=Math.max(0,toolPage+(arg==='next'?1:-1));return render(true);}
+  if(name==='tool-filter'&&['all','detected','prospect'].includes(arg)){toolFilter=arg;toolPage=0;return render(true);}
+  if(name==='device-tools'&&['all','detected'].includes(arg)){toolFilter=arg;toolPage=0;return render(true);}
+  if(act==='tool-modules')return modal('Workflow tool filters',group(item('asset-tools','grid','All workflows','Compare the full fleet'),...Object.entries(workflowTools).map(([k,v])=>item('tool-module:'+k,'grid',v.name,v.summary))));
+  if(act==='tool-categories')return modal('Tool categories',group(item('tool-category:all','cube','All categories'),...Object.keys(toolGroups).map(k=>item('tool-category:'+esc(k),'cube',esc(k)))));
+  if(name==='tool-category'&&(arg==='all'||Object.hasOwn(toolGroups,arg))){inventoryCategory=arg==='all'?'':arg;toolPage=0;closeModal();return render(true);}
+  if(name==='maint')return maintenanceForm(arg);
+  if(act==='maintenance-more'){
+    try{maintenanceStatus=await api('/api/cloud/maintenance',{action:'status'});}catch(e){return notify(e.message);}
+    return modal('Maintenance options',group(item('maint:restart','refresh','Restart My AI Cloud','Wait until idle'),maintenanceStatus?.previous?item('maint:rollback','history','Restore previous version','Preserve projects'):'',maintenanceStatus?.reboot?item('maint:reboot','power','Restart Windows','Check unsaved work first','amber'):''));
+  }
+  if(act==='queue-plan')return queuePlan();
+  if(act==='review-plan')return reviewPlan();
+  if(act==='references')return referencePicker();
+  if(act==='prepare-print')return preparePrint();
+  if(act==='download-print')return downloadPrint();
+  if(act==='reconcile'){if(!$('#offline').hidden)throw Error('Reconnect before checking.');if(!project()?.dispatchId)return;await api('/api/cloud/reconcile',{workflowId:projectId});await refresh(true);return notify('Checked existing job. No resubmission.');}
+  if(act==='cancel-project'){const w=project();if(w)return modal('Cancel before dispatch',`<form id="cancel-project" class="stack"><p>Cancel this request before dispatch. This does not retry or cancel a provider job already submitted.</p><label class="choice"><input type="checkbox" name="confirm" required><span>Confirm cancellation</span></label><button class="secondary">Cancel project</button></form>`,'review:'+reviewKey(w));}
   if(act.startsWith('ext-'))return window.phoneExtension?.action?.(act,data);
   if(deviceAccess()){
     if(name==='private')return privatePanel();
-    if(name==='invite')return inviteForm();
+    if(name==='invite')return navigate('pair');
+    if(name==='pair-pin')return inviteForm();
     if(name==='invite-legacy')return inviteForm(true);
     if(name==='setup-usb')return modal('USB setup file',`<p>Creates a one-use Linux setup ticket. Save it privately to USB and select it in the installer within 30 minutes. Only the intended device should read it.</p><form id="usb-setup" class="stack">${pin}<button class="primary">Download setup file</button></form>`);
     if(name==='recover')return reconnectForm(arg);
     if(name==='block-recover')return reconnectForm(arg,true);
     if(name==='forget')return modal('Forget device',`<p>This removes access and reconnect identity. A fresh approved pairing is required.</p><form id="forget" class="stack"><input type="hidden" name="device" value="${esc(arg)}">${pin}<button class="secondary">Forget permanently</button></form>`);
     if(name==='member')return memberPanel(arg);
-    if(name==='name-paired'&&node(arg)){deviceId=arg;navigate('device');return dispatch('rename');}
+    if(name==='name-paired'&&node(arg)){deviceId=arg;deviceTab='overview';navigate('device');return dispatch('rename');}
     if(name==='withdraw')return modal('Cancel open invitation','<form class="stack" id="withdraw">'+pin+'<button class="primary">Cancel code</button></form>');
     if(name==='rules')return rulePicker();
     if(name==='rule')return ruleForm(arg);
   }
   if(name==='project'){
-    projectId=arg;mode=activeMode(project());
+    projectId=arg;mode=activeMode(project());projectTab='overview';
     return navigate('project');
   }
-  if(name==='node'){deviceId=arg;return navigate('device');}
-  if(name==='mode'&&modes.includes(arg)){mode=arg;return render();}
+  if(name==='node'){deviceId=arg;deviceTab='overview';toolFilter='detected';toolPage=0;return navigate('device');}
+  if(name==='mode'&&modes.includes(arg)){mode=arg;rememberRoute();return render();}
   if(name==='layer')return layer(arg);
   if(act==='details')return details();
   if(act==='hardware')return hardware();
   if(act==='rescan'&&deviceAccess()){
+    if(!$('#offline').hidden||!node(deviceId)||!connected(node(deviceId)))throw Error('Reconnect before rescanning.');
     await api('/api/cloud/inventory-refresh',{node:deviceId});
-    closeModal();notify('Rescan requested. Reopen Hardware & tools after the next report.');
+    closeModal();notify('Rescan requested. Results will appear after the next device report.');
     return;
   }
   if(act==='asset-tools')return assetTools();
@@ -671,8 +906,69 @@ async function submit(form){
     const assetNode=fields.get('assetNode'),textNode=fields.get('textNode');
     if(![assetNode,textNode].every(id=>node(id)&&connected(node(id))))throw Error('A selected device is unavailable.');
     const result=await api('/api/cloud/create',{brief:fields.get('brief'),constraints:fields.get('constraints'),assetNode,textNode,split:assetNode!==textNode});
-    projectId=result.workflowId;mode='ams';
+    projectId=result.workflowId;mode='ams';projectTab='overview';
     await refresh(true);navigate('project');return;
+  }
+  if(id==='maintenance'){
+    const action=fields.get('action'),offer=offered(data.updates);
+    if(!Object.hasOwn(maintenanceLabels,action)||!/^\d{4}$/.test(fields.get('pin')||'')||action!=='check'&&!fields.has('confirm'))throw Error('Confirm the action and enter your workspace PIN.');
+    if(action==='install'&&(!offer||offer!==fields.get('commit')))throw Error('The offered revision changed. Check updates again.');
+    const request={action,password:fields.get('pin')};
+    if(action!=='check')request.confirm=action.toUpperCase();
+    if(action==='install')request.commit=offer;
+    maintenanceBusy=true;
+    try{
+      const result=await api('/api/cloud/maintenance',request);
+      closeModal();
+      if(result.accepted){notify('Maintenance accepted. Reconnect after restart.');return;}
+      await refresh(true);if(page==='updates')render(true);
+      notify(action==='check'?'Update check complete.':result.queued?'Queued. Active jobs will finish first.':'Update preference saved.');
+    }catch(e){closeModal();notify(e.message+' Check status before retrying.');}
+    finally{maintenanceBusy=false;if(page==='updates')render(true);}
+    return;
+  }
+  if(['queue-plan','start-plan','cancel-project'].includes(id)){
+    const w=project();if(!w||formContext!=='review:'+reviewKey(w))throw Error('Project changed. Review again.');
+    if(id==='queue-plan'){
+      const input=fields.get('payload')||'{}',payload=JSON.parse(input);
+      if(!payload||typeof payload!=='object'||Array.isArray(payload))throw Error('Request settings must be a JSON object.');
+      await api('/api/cloud/prepare',{workflowId:w.id,payload});
+    }else if(id==='start-plan'){
+      if(!fields.has('approved')||!w.review?.id||w.review.otherSession||w.review.expires<=Date.now()/1000)throw Error('Review expired or not approved.');
+      await api('/api/cloud/start',{workflowId:w.id,reviewId:w.review.id,approved:true});
+    }else{
+      if(!fields.has('confirm'))throw Error('Confirm cancellation.');
+      await api('/api/cloud/cancel',{workflowId:w.id});
+    }
+    closeModal();await refresh(true);notify('Request saved. Check current project status.');return;
+  }
+  if(id==='prepare-print'){
+    const w=project(),view=printView,previous=data.slicing?.batches?.[w?.id];
+    if(!view||!w||formContext!=='print-source:'+printKey(w)||view.wid!==w.id||view.job!==w.tasks?.asset?.jobId||view.previous!==(previous?.id||null))throw Error('Model or print set changed. Review again.');
+    const count=Number(fields.get('count')),method=fields.get('method'),printer=fields.get('printer'),sizeMm=Number(fields.get('size')),source=fields.get('source');
+    if(!view.attached&&!view.sources?.some(x=>x.key===source)||!['x1c','a1-mini'].includes(printer)||!Number.isInteger(sizeMm)||sizeMm<10||sizeMm>(printer==='a1-mini'?170:245)||!['native','bands'].includes(method)||!/^\d{4}$/.test(fields.get('pin'))||previous&&!fields.has('replace'))throw Error('Review source, printer, size, replacement and PIN.');
+    let recipe,color;
+    if(method==='native'){recipe={method};color=fields.get('singleColor').toUpperCase();}
+    else{
+      if(![2,3,4].includes(count))throw Error('Choose two to four colors.');
+      const colors=Array.from({length:count},(_,i)=>String(fields.get('color'+i)).toUpperCase());
+      const cuts=Array.from({length:count-1},(_,i)=>Number(fields.get('cut'+i)));
+      if(new Set(colors).size!==colors.length||colors.some(c=>!/^#[0-9A-F]{6}$/.test(c))||cuts.some((c,i)=>!Number.isInteger(c)||c<5||c>95||i&&c<=cuts[i-1]))throw Error('Choose valid colors and increasing cut percentages.');
+      recipe={method,colors,cuts};color=colors[0];
+    }
+    const request={action:'generate-all',workflowId:w.id,jobId:view.job,previousId:view.previous,replace:!!previous,node:'',printer,sizeMm,autoSend:false,recipe,color,pin:fields.get('pin')};
+    if(!view.attached)request.sourceKey=source;
+    await api('/api/cloud/slicing',request);closeModal();await refresh(true);notify('Print preparation queued. No slicing or printing started.');return;
+  }
+  if(id==='select-reference'){
+    const view=referenceView,w=project(),index=Number(fields.get('index'));
+    if(!view||!view.ticket||!fields.has('index')||!Number.isInteger(index)||index<0||index>3||formContext!=='reference:'+referenceKey(w)||view.wid!==w.id||w.referenceDecision)throw Error('Reference changed. Reopen the project.');
+    const request={workflowId:w.id,action:'select',ticket:view.ticket,index,approved:true};
+    // A lost response is ambiguous; never allow a retry with the same UI ticket.
+    view.ticket=null;closeModal();
+    try{await api('/api/cloud/references',request);await refresh(true);notify('Reference accepted. Checking existing job.');}
+    catch(e){await refresh(true);notify(e.message+' Check the existing job before taking another action.');}
+    return;
   }
   if(id==='rename'){
     const name=fields.get('alias').trim();
@@ -708,10 +1004,12 @@ $('#phone').addEventListener('click',event=>{
   const button=event.target.closest('[data-act]');
   if(!button||busy||button.disabled||!button.isConnected)return;
   event.preventDefault();
-  dispatch(button.dataset.act).catch(e=>notify(e.message));
+  const act=button.dataset.act;
+  if(['rescan','reconcile','lock','references','prepare-print','download-print'].includes(act)){busy=true;Promise.resolve(dispatch(act)).catch(e=>notify(e.message)).finally(()=>{busy=false;});}
+  else dispatch(act).catch(e=>notify(e.message));
 });
 $('#phone').addEventListener('submit',async event=>{
-  if(!['unlock','slice','approve','studio','rename','create','issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup'].includes(event.target.id))return;
+  if(!['unlock','slice','approve','studio','rename','create','issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup','maintenance','queue-plan','start-plan','cancel-project','select-reference','prepare-print'].includes(event.target.id))return;
   event.preventDefault();
   if(busy)return;
   busy=true;
@@ -720,6 +1018,7 @@ $('#phone').addEventListener('submit',async event=>{
   try{await submit(event.target);}catch(e){notify(e.message);}
   finally{busy=false;if(button)button.disabled=false;}
 });
+document.addEventListener('change',event=>{if(event.target.closest('#prepare-print')&&['method','count','printer'].includes(event.target.name))syncPrintForm(event.target.form);});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!busy)closeModal();});
 window.refreshPhone=refresh;
 window.addEventListener('pageshow',e=>{if(e.persisted){reset();start();}});

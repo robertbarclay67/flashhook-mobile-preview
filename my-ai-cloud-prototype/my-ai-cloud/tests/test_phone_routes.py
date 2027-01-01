@@ -12,7 +12,14 @@ class PhoneRoutes(unittest.TestCase):
     tearDown = test_cloud.HTTPTests.tearDown
 
     def test_phone_assets_and_private_boundary(self):
-        self.assertIn(b'href="/phone.html"', self.request('/')[2])
+        self.assertEqual(self.request('/')[2], self.request('/phone.html')[2])
+        self.assertIn(b'id="phone"', self.request('/')[2])
+        status, headers, director = self.request('/director.html')
+        self.assertEqual(status, 200)
+        self.assertIn(b'AI Director', director)
+        self.assertIn(b'href="/#settings"', director)
+        self.assertIn("script-src 'self'", headers['Content-Security-Policy'])
+        self.assertEqual(self.request('/director.html', headers={'Host': 'wrong.test'})[0], 403)
         for file, mime in [('phone.html', 'text/html'), ('phone.js', 'text/javascript'),
                            ('phone.css', 'text/css'), ('phone-tug.svg', 'image/svg+xml')]:
             with self.subTest(file=file):
@@ -36,7 +43,9 @@ class PhonePIN(unittest.TestCase):
     tearDown = test_cloud.HTTPTests.tearDown
 
     def test_phone_template_uses_host_auth_mode(self):
-        document = self.request('/phone.html')[2]
+        document = self.request('/')[2]
+        self.assertEqual(document, self.request('/phone.html')[2])
+        self.assertIn(b'4-digit PIN', self.request('/director.html')[2])
         self.assertIn(b'4-digit PIN', document)
         self.assertIn(b'inputmode="numeric"', document)
         self.assertIn(b'maxlength="4"', document)

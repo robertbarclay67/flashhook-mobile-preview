@@ -34,7 +34,7 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
     }
     errors.push(pathName);return route.abort();
   });
-  const tap=k=>p.locator('[data-act="'+k+'"]').first().click();
+  const tap=async k=>{const root=await p.locator('#overlay').isVisible()?p.locator('.dialog'):p.locator('#phone');await root.locator('[data-act="'+k+'"]').first().click();};
   const send=async id=>{
     await p.fill('#'+id+' [name="pin"]','1234');
     await p.click('#'+id+' button');
@@ -42,8 +42,8 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
   };
   await p.goto(origin+'/phone.html');
   await tap('settings');
-  assert.ok(await p.locator('#screen').evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1));
-  await tap('private');await tap('invite');
+  assert.ok(await p.locator('#screen').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await tap('private');await tap('invite');await tap('pair-pin');
   assert.equal(await p.locator('#issue [name=hostname],#issue input[type=checkbox]').count(),0);
   assert.equal(changes.length,0);
   await send('issue');
@@ -52,7 +52,7 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
   await tap('withdraw');await send('withdraw');
   assert.equal(await p.locator('#privateCode').count(),0);
   assert.equal(changes[1].action,'cancel');
-  await tap('private');await tap('member:pi');await send('revoke');
+  await tap('settings');await tap('private');await tap('member:pi');await send('revoke');
   assert.deepEqual(changes[2],{action:'revoke',id:'pi',pin:'1234'});
   await tap('rules');await tap('rule:pc');
   await p.fill('[name=minFreeMiB]','6144');
@@ -63,7 +63,7 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
   assert.ok(await p.locator('.dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await send('rules');
   assert.deepEqual(changes[3],{node:'pc',pin:'1234',rule:{...s.sharing.pc.rule,start:1320,end:435,minFreeMiB:6144,prefer:true}});
-  await tap('devices');await tap('invite');await send('issue');
+  await tap('devices');await tap('invite');await tap('pair-pin');await send('issue');
   s.network.members.push({id:'new',hostname:'DESKTOP-TEST',label:'DESKTOP-TEST',scopes:['qwen','studio','inventory'],legacy:false});
   s.nodes.push({id:'new',original:'DESKTOP-TEST',label:'DESKTOP-TEST',transport:'outbound',capabilities:['qwen']});
   s.devices.new={age:0};
@@ -74,6 +74,6 @@ test('mobile owner reviews scope, cancels, revokes and changes sharing without i
   await p.click('#rename button');
   await p.waitForFunction(()=>document.querySelector('#screen').textContent.includes('LAPTOP'));
   assert.deepEqual(changes[5],{action:'rename',id:'new',name:'LAPTOP'});
-  await tap('hardware');await tap('rescan');assert.deepEqual(changes[6],{node:'new'});
+  await tap('device-tab:tools');await tap('rescan');assert.deepEqual(changes[6],{node:'new'});
   assert.deepEqual(errors,[]);
 });

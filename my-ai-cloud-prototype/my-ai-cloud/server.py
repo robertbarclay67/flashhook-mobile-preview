@@ -369,7 +369,8 @@ class CloudHandler(Handler):
             self.send(500,{'error':'Print preparation failed; the original asset and provider jobs were not modified.'})
 
     def get(self):
-        files = {'/': ('index.html', 'text/html; charset=utf-8'),
+        files = {'/': ('phone.html', 'text/html; charset=utf-8'),
+                 '/director.html': ('index.html', 'text/html; charset=utf-8'),
                  '/phone.html': ('phone.html', 'text/html; charset=utf-8'),
                  '/phone.css': ('phone.css', 'text/css; charset=utf-8'),
                  '/phone.js': ('phone.js', 'text/javascript; charset=utf-8'),
@@ -383,7 +384,7 @@ class CloudHandler(Handler):
         if self.path in files:
             filename, mime = files[self.path]
             content = (WEB / filename).read_bytes()
-            if self.path in ('/', '/phone.html') and self.server.pin_mode:
+            if self.path in ('/', '/phone.html', '/director.html') and self.server.pin_mode:
                 content = (content.replace(b'Session passphrase', b'4-digit PIN')
                            .replace(b'Enter the session passphrase from the coordinator launch window.', b'Enter the PIN you set on the AI PC.')
                            .replace(b'minlength="12" maxlength="256"', b'inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4"'))

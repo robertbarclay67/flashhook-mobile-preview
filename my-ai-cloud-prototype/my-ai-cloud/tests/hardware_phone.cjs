@@ -8,7 +8,7 @@ test('hardware, stale readings and tool inventory are rendered without routing g
   let source=fs.readFileSync(path.join(__dirname,'../web/phone.js'),'utf8');
   const end=source.indexOf("$('#phone').addEventListener('click'");
   assert.ok(end>0);
-  source=source.slice(0,end)+`globalThis.fixture={set(v,id){data=v;deviceId=id;},devicePage,hardware,assetTools,detailMetrics,qwenMetrics,inviteForm,verifyDisplay,setupInvite(ids,until){invitationMembers=new Set(ids);invitationUntil=until;}};})();`;
+  source=source.slice(0,end)+`globalThis.fixture={set(v,id){data=v;deviceId=id;deviceTab="overview";},tab(t){deviceTab=t;},inventory(filter="",kind="detected",category=""){inventoryModule=filter;toolFilter=kind;inventoryCategory=category;toolPage=0;return inventoryPage();},devicePage,detailMetrics,qwenMetrics,inviteForm,verifyDisplay,setupInvite(ids,until){invitationMembers=new Set(ids);invitationUntil=until;}};})();`;
   vm.runInContext(source,ctx);
   const {fixture:f}=ctx, saved=Date.now()/1000;
   const device={age:0,load:{cpu:5,gpu:31,memory:27},inventory:{platform:'linux',arch:'x86_64',cpuThreads:12,
@@ -18,24 +18,23 @@ test('hardware, stale readings and tool inventory are rendered without routing g
     orca:{detected:true,compatible:false,shared:false,available:false}}},performance:{operation:'write',sampledAt:saved,evalCount:50,evalNs:2e9,totalNs:3e9}};
   f.set({nodes:[{id:'bc',label:'BC-250',transport:'outbound',capabilities:['qwen']}],devices:{bc:device},
     workflows:[]},'bc');
+  assert.doesNotMatch(f.devicePage(),/25\.0 tokens/);
+  f.tab("hardware");
   assert.match(f.devicePage(),/25\.0 tokens\/s/);
   assert.match(f.devicePage(),/55 °C/);
   assert.match(f.detailMetrics(device,false),/stale or offline/);
   assert.doesNotMatch(f.detailMetrics(device,false),/55 °C/);
-  f.hardware(); assert.match(el('.dialog').innerHTML,/40 CUs · Vulkan/);
-  assert.match(el('.dialog').innerHTML,/OrcaSlicer/);
-  f.assetTools(); assert.match(el('.dialog').innerHTML,/BC-250 · Shared · available/);
-  assert.match(el('.dialog').innerHTML,/BC-250 · Detected · adapter not qualified/);
-  assert.match(el('.dialog').innerHTML,/Meshmixer/);
-  assert.match(el('.dialog').innerHTML,/ComfyUI/);
+  assert.match(f.devicePage(),/40 CUs · Vulkan/);
+  f.tab('tools');assert.match(f.devicePage(),/OrcaSlicer/);
+  assert.match(f.inventory(),/BC-250 · Shared · available/);
+  assert.match(f.inventory(),/BC-250 · Detected · adapter not qualified/);
+  assert.match(f.inventory('', 'all', 'Mesh, modeling & CAD'),/Shapecast|Meshmixer|Blender/);
+  assert.match(f.inventory('', 'prospect'),/Videosly.ai/);
   f.set({nodes:[{id:'bc',label:'BC-250',transport:'outbound',capabilities:['qwen']}],devices:{bc:device},workflows:[],network:{members:[]}},'bc');
   f.inviteForm();assert.match(el('.dialog').innerHTML,/Create pairing PIN/);
   assert.doesNotMatch(el('.dialog').innerHTML,/type="checkbox"|name="hostname"/);
-  f.hardware();assert.match(el('.dialog').innerHTML,/Rescan tools/);
-  f.assetTools('flash'); assert.match(el('.dialog').innerHTML,/Wan2GP/);
-  assert.match(el('.dialog').innerHTML,/Whisper CLI/);
-  f.assetTools('cortex'); assert.match(el('.dialog').innerHTML,/xTool Studio/);
-  assert.match(el('.dialog').innerHTML,/not M2 control adapters/);
-  f.assetTools('r2'); assert.match(el('.dialog').innerHTML,/PlatformIO/);
-  assert.match(el('.dialog').innerHTML,/No automatic flash/);
+  f.tab('tools');assert.match(f.devicePage(),/Rescan tools/);
+  assert.match(f.inventory('flash','all'),/Flash-Hook/);
+  assert.match(f.inventory('cortex','all'),/not M2 control adapters/);
+  assert.match(f.inventory('r2','all'),/No automatic flash/);
 });

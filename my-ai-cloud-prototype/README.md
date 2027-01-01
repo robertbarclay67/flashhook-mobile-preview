@@ -1,4 +1,6 @@
-# My AI Cloud · two-task director prototype v0.2.7.1 candidate
+# My AI Cloud · v0.5.3 phone-first workspace
+
+**v0.5.3** — [Phone-first navigation and acceptance checklist](PHONE-FIRST.md). The private coordinator root now opens the phone workspace. Use Settings → AI Director for the full advanced workspace. Existing v0.5.2 Linux agents remain compatible; this is not a Linux OTA release.
 
 **v0.2.7.1** — [Managed Windows setup](MANAGED.md) adds saved PIN and private maintenance. The manual launcher below still prompts at each run.
 **Private PIN** — With the existing exact HTTPS Tailscale private origin, type four digits at launch and confirm privately. Longer passphrases remain supported. The phone shows a numeric keypad in PIN mode. Five wrong guesses in a rolling 15-minute window block further guesses across all sessions until the oldest expires. Success clears the counter. Each restart asks again. The app checks the configured origin but cannot verify Tailscale access rules or Funnel status. Verify Serve is tailnet-only before use. Never store the PIN in the launcher. The standalone bridge still requires a long passphrase.
@@ -43,7 +45,7 @@ Update both the coordinator and enrolled workers to the worker/2 protocol.
    `AppData/Roaming/Shapecast/settings.json`; it never leaves that PC.
 3. Double-click `my-ai-cloud/Start-My-AI-Cloud.cmd`. Create and confirm a new
    session passphrase in the launch window. Nothing is echoed or saved.
-4. Open **http://127.0.0.1:47841/** and unlock the coordinator.
+4. Open **http://127.0.0.1:47841/** and unlock the coordinator. For the full advanced workflow in the following steps, choose Settings → AI Director → Full advanced controls.
 5. Check nodes, describe a project, select its workers, and ask Qwen to plan.
 6. Read the worker's live Shapecast schema. Supply any desired supported request
    settings in the JSON editor; the director's prompt and your original locked

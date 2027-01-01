@@ -241,3 +241,12 @@ label.gpuRow {cursor:pointer}
 #batchAutoOptions,#batchQueueAll{margin:14px 0}
 
 .phone-link{display:inline-flex;align-items:center;min-height:44px;color:#96d9ff;font-weight:700}
+
+/* Route /director.html has explicit advanced sections. Legacy controls and
+   their input/review IDs remain mounted for the existing API handlers. */
+#directorSections{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+#directorSections button{min-width:0}
+#directorSections button[aria-pressed=true]{color:#bdf778;border-color:#83ae51;background:#263b27}
+[data-director-section="projects"] .workspace-toolbar,[data-director-section="projects"] #activityPanel{display:none}
+[data-director-section="resources"] .workspace-grid,[data-director-section="resources"] .workspace-toolbar{display:none}
+[data-director-section="settings"] .workspace-grid,[data-director-section="settings"] #activityPanel{display:none}

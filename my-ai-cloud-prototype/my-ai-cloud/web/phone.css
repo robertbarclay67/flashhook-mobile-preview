@@ -159,3 +159,31 @@ progress{width:100%;height:9px;accent-color:var(--accent)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 a.secondary{color:var(--title)}
 a.link{color:var(--blue)}
+
+/* Phone-first workspace: compact, focused screens; existing action styles remain. */
+#phone{max-width:760px;background:var(--bg)}
+#screen{padding-top:calc(env(safe-area-inset-top) + 10px)}
+.pagetop h1{white-space:normal;overflow-wrap:anywhere}
+.networkSummary{border-color:#527344;background:linear-gradient(115deg,#243724,#172127 74%)}
+.networkSummary h1{font-size:28px}
+.networkSummary .link{align-self:flex-start;justify-content:flex-start}
+.attention{padding:14px;border-color:#394a54}
+.attention h3{font-size:18px}
+.sectionTabs{margin-bottom:13px}
+.sectionTabs.n2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sectionTabs.n4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.sectionTabs button{min-width:0;min-height:44px;line-height:1.1}
+.flowProgress{display:flex;gap:4px;margin-top:6px}
+.flowProgress i{height:4px;border-radius:4px;flex:1;background:#35464e}
+.flowProgress .done{background:#67965b}.flowProgress .now{background:var(--accent)}
+.output{white-space:pre-wrap;overflow-wrap:anywhere;background:#101a20;border:1px solid var(--edge);border-radius:12px;padding:12px;margin:0;font:14px/1.55 ui-monospace,monospace;max-height:44dvh;overflow:auto}
+.referenceImage{width:100%;height:auto;max-height:36dvh;object-fit:contain;border-radius:10px;background:#101a20}
+.referenceChoice{display:block;border:1px solid var(--edge);background:#111b20;padding:8px;border-radius:12px}
+.referenceChoice:has(input:checked){border-color:var(--accent)}
+.referenceChoice input[type=radio]{width:22px;height:22px}
+.pager{margin-top:10px}.pager button{width:auto;min-width:88px;padding:9px 12px}
+#screen .status{white-space:normal;text-align:center}
+#screen .group .item{padding:12px 14px}
+#screen .ico{width:40px;height:40px}
+@media(max-width:374px){#screen .sectionTabs button{font-size:11.5px;padding:5px 1px}.item .name{font-size:14px}.item .sub{font-size:12px}}
+@media(min-width:660px){#screen{padding-inline:26px}.bar .logoWrap{font-size:20px}}
