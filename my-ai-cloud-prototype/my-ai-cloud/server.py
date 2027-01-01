@@ -184,7 +184,8 @@ class CloudHandler(Handler):
                 devices = self.server.paired.telemetry() if self.server.paired else {}
                 for node in result['nodes']:
                     if node['transport'] == 'local' and not result['demo']:
-                        devices[node['id']] = dict(load=telemetry.sample(), age=0, status='Coordinator')
+                        devices[node['id']] = dict(load=telemetry.sample(), age=0, status='Coordinator',
+                                                   revision=self.server.paired.release if self.server.paired else None)
                 for nid,monitor in cloud.resources.items():
                     devices[nid]['vram']=monitor.current
                 result['devices'] = devices

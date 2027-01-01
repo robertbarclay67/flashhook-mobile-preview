@@ -55,6 +55,11 @@ def sanitize(raw):
             'detected': detected,
             'compatible': detected and name in ADAPTERS and item.get('compatible') is True,
         }
+        # Installation metadata is evidence only, not a grant or workflow result.
+        from qualification import sanitize_evidence
+        evidence = sanitize_evidence(item.get('versionEvidence')) if detected else None
+        if evidence:
+            clean['tools'][name]['versionEvidence'] = evidence
         if name == 'comfyui' and detected and item.get('localApi') is True:
             clean['tools'][name]['localApi'] = True
     return clean
@@ -157,7 +162,7 @@ def _local_file(path):
         return False
 
 
-def _installs():
+def _installs(evidence=None):
     # Presence only. Never read profiles, keys, arbitrary directories or file contents.
     if os.name == 'nt':
         base = Path(os.environ.get('ProgramFiles', ''))
@@ -243,7 +248,7 @@ def _installs():
     found = {tool for tool, paths in candidates.items() if any(_local_file(path) for path in paths)}
     found.update(_attempt(_source_installs, set()))
     if os.name == 'nt':
-        found.update(_attempt(_windows_installed, set()))
+        found.update(_attempt(lambda: _windows_installed(evidence), set()))
     if sys.platform.startswith('linux'):
         for tool, app in [('orca','com.orcaslicer.OrcaSlicer'), ('bambu','com.bambulab.BambuStudio'),
                           ('blender','org.blender.Blender'), ('meshlab','net.meshlab.MeshLab'),
@@ -320,7 +325,7 @@ def _comfy_api():
         conn.close()
 
 
-def _windows_installed():
+def _windows_installed(evidence=None):
     """Uninstall registration is presence evidence only; never export raw registry data."""
     import winreg
     import re
@@ -341,6 +346,7 @@ def _windows_installed():
              'kicad':'KiCad', 'arduino':r'Arduino(?: IDE)?', 'arduinocli':'Arduino CLI',
              'platformio':'PlatformIO', 'espidf':r'(?:Espressif )?ESP-IDF(?: Tools)?'}
     found = set()
+    versions = {}
     for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
         for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
             try:
@@ -351,12 +357,28 @@ def _windows_installed():
                         try:
                             with winreg.OpenKey(key, winreg.EnumKey(key, i)) as entry:
                                 value = winreg.QueryValueEx(entry,'DisplayName')[0]
-                            if isinstance(value,str) and len(value) <= 200:
-                                found.update(k for k, pattern in names.items() if re.fullmatch(pattern+r'(?: v?\d[\w. -]*)?', value.strip(), re.I))
+                                if isinstance(value,str) and len(value) <= 200:
+                                    matched = {k for k, pattern in names.items() if re.fullmatch(pattern+r'(?: v?\d[\w. -]*)?', value.strip(), re.I)}
+                                    found.update(matched)
+                                    if evidence is not None and matched:
+                                        try:
+                                            version = winreg.QueryValueEx(entry,'DisplayVersion')[0]
+                                        except OSError:
+                                            continue
+                                        from qualification import sanitize_evidence
+                                        record = sanitize_evidence(dict(version=version, source='windows-registry'))
+                                        if record:
+                                            for tool in matched:
+                                                versions.setdefault(tool,set()).add(record['version'])
                         except OSError:
                             pass
             except OSError:
                 pass
+    if evidence is not None:
+        # Several versions installed: don't blindly select one.
+        for tool, values in versions.items():
+            if len(values)==1:
+                evidence[tool] = dict(version=next(iter(values)),source='windows-registry')
     return found
 
 
@@ -389,10 +411,13 @@ def _attempt(fn, fallback):
 def discover():
     """Inspect fixed local locations and loopback. No authority to share or run tools."""
     gpu, total, free = _attempt(_gpu, ('unknown', None, None))
-    names = _attempt(_installs, set())
+    evidence = {}
+    names = _attempt(lambda: _installs(evidence), set())
     names.update(_attempt(_qwen, set()))
     comfy_live = _attempt(_comfy_api, False)
     if comfy_live: names.add('comfyui')
+    from qualification import installed_versions
+    evidence.update(_attempt(lambda: installed_versions(names), {}))
     compatible = names & {'qwen'}
     if _attempt(_studio, False):
         names.add('bambu')
@@ -405,7 +430,7 @@ def discover():
         gpu=gpu, vramMiB=total, freeVramMiB=free,
         hardware=_attempt(hardware.report, {}),
         tools={k:dict(detected=k in names, compatible=k in compatible,
-                      localApi=(k == 'comfyui' and comfy_live)) for k in TOOLS}))
+                      localApi=(k == 'comfyui' and comfy_live), versionEvidence=evidence.get(k)) for k in TOOLS}))
 
 
 class Cache:

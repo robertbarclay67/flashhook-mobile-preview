@@ -26,3 +26,14 @@ the coordinator. BC-250's 40 CUs and local Qwen capability do not prove
 Vulkan/ROCm support for another model. Raspberry Pi ARM64 2 GB stays telemetry
 only for the existing Qwen worker; future lightweight CPU-only tools require
 separate evidence. Do not install unobserved tools simply to fill the list.
+
+## v0.5.5: first evidence pass
+Version evidence is gathered without starting installed applications: Windows
+uninstall registration DisplayVersion and fixed Linux package metadata queries.
+Ambiguous or absent records remain unreported (e.g. portable apps, custom
+installs, Flatpak-only packages, multiple versions). The phone shows source and
+version, the next proposed offline test for each device/tool, and a read-only
+fleet rescan for currently reporting devices. The private export carries this
+evidence. No model or user-provided command is executable through this feature;
+no new tool is compatible, shared, or available merely because it has version
+metadata. Ollama is shown as a dependency, not an additional Qwen execution slot.

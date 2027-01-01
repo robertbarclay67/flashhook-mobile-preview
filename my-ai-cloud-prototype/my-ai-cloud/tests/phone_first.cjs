@@ -13,8 +13,8 @@ test('phone-first route, four devices, direct planning, reference review, print 
     {id:'bc',label:'BC-250',transport:'outbound',capabilities:['qwen']}];
   const snapshot={nodes,workflows:[],demo:false,devices:Object.fromEntries(nodes.map(n=>[n.id,{age:0,load:{cpu:5,gpu:12,memory:22}}])),
     network:{members:[],pending:[],transport:'tailscale',state:'connected'},updates:{installed:old,offer:null,checked:Date.now()/1000,auto:false},
-    slicing:{enabled:true,coordinatorAgent:{version:'0.5.4',managed:true,startup:'registered'},workers:[
-      {id:'laptop',agent:{version:'0.5.4',online:true}},
+    slicing:{enabled:true,coordinatorAgent:{version:'0.5.5',managed:true,startup:'registered'},workers:[
+      {id:'laptop',agent:{version:'0.5.5',online:true}},
       {id:'pi',agent:{version:'0.5.2',online:true,platform:'linux'}},
       {id:'bc',agent:{version:'0.5.2',online:true,platform:'linux'}}],batches:{}}};
   snapshot.devices.bc.inventory={platform:'linux',arch:'x86_64',cpuThreads:12,ramMiB:16000,hardware:{activeCUs:40,cuSource:'driver',sampledAt:Date.now()/1000},tools:{qwen:{detected:true,compatible:true,shared:true,available:true},orca:{detected:true,compatible:false,shared:false,available:false}}};
@@ -65,7 +65,7 @@ test('phone-first route, four devices, direct planning, reference review, print 
   await tap('director-tab:resources');assert.match(await p.locator('#screen').innerText(),/Software and hardware discovery/);
   await tap('settings');await tap('asset-tools');await tap('qualification-queue');
   assert.match(await p.locator('#screen').innerText(),/OrcaSlicer · BC-250/);
-  assert.match(await p.locator('#screen').innerText(),/workflow qualification pending/);
+  assert.match(await p.locator('#screen').innerText(),/Installed version not reported|Installed version evidence/);
   const download=p.waitForEvent('download');
   await tap('export-inventory');const file=await download;
   assert.equal(file.suggestedFilename(),'MyAICloud-Qualification-Inventory.json');

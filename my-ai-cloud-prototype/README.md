@@ -1,4 +1,6 @@
-# My AI Cloud · v0.5.4 Linux OTA and qualification queue
+# My AI Cloud · v0.5.5 qualification evidence
+
+**v0.5.5** — Read-only installed version evidence from Windows registration and Linux package metadata. The phone qualification queue separates Ollama runtime dependencies from candidate adapters, gives the next offline test per tool, and offers a fleet rescan. Coordinator release revision is included in the private report. No new tool execution, sharing permissions or routing.
 
 **v0.5.4** — [Linux OTA setup](my-ai-cloud/LINUX-OTA.md) enables locally opted-in Linux agents to follow the managed coordinator revision through private authenticated source bundles after one local bootstrap. [Tool qualification](my-ai-cloud/TOOL-QUALIFICATION.md) adds the device/tool queue and export; no new execution grants.
 

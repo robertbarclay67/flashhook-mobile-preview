@@ -113,4 +113,4 @@ class CoordinatorAgent:
                 except RuntimeError:
                     self._startup = 'unverified'
                     self._next = time.monotonic() + 300
-            return dict(version='0.5.4', managed=self.home is not None, startup=self._startup)
+            return dict(version='0.5.5', managed=self.home is not None, startup=self._startup)

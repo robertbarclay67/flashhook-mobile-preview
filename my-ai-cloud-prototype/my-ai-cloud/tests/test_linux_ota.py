@@ -17,11 +17,14 @@ from test_linux_agent import ORIGIN
 from common import Problem
 
 
-def archive(commit='b'*40):
+def archive(commit='b'*40, version=None):
     root=Path(__file__).resolve().parents[2]
     files={str(p.relative_to(root).as_posix()):p.read_bytes()
            for folder in ('my-ai-cloud','local-bridge') for p in (root/folder).glob('*.py')}
     files['my-ai-cloud/tests/test_linux_agent.py']=(root/'my-ai-cloud/tests/test_linux_agent.py').read_bytes()
+    if version is not None:
+        files['my-ai-cloud/linux_agent.py'] = files['my-ai-cloud/linux_agent.py'].replace(
+            ('VERSION = '+repr(la.VERSION)).encode(), ('VERSION = '+repr(version)).encode(), 1)
     return rel.make_archive(commit,files)
 
 
@@ -29,7 +32,7 @@ class ArchiveTests(unittest.TestCase):
     def test_verified_archive_and_bounded_stage(self):
         raw=archive()
         m,files=rel.read_archive(raw,'b'*40,rel.digest(raw))
-        self.assertEqual(m['version'],'0.5.4')
+        self.assertEqual(m['version'],la.VERSION)
         self.assertIn('my-ai-cloud/linux_agent.py',files)
         self.assertTrue(all(rel.allowed(n) for n in files))
         for bad_commit,bad_sha in [('c'*40,rel.digest(raw)),('b'*40,'c'*64)]:
@@ -165,7 +168,7 @@ class BootstrapTests(unittest.TestCase):
             legacy.write_text("VERSION = '0.5.2'\n")
             profile=root/'state/pairing.json';profile.parent.mkdir();profile.write_bytes(b'fixture-private-pairing');profile.chmod(0o600)
             home=root/'ota';drop=root/'unit.d/70-managed-ota.conf'
-            raw=archive()
+            raw=archive(version='0.5.4')
             for name in ('linux_ota.py','linux_release.py'):shutil.copyfile(Path(b.__file__).with_name(name),kit/name)
             (kit/'release.zip').write_bytes(raw)
             (kit/'bootstrap.json').write_text(json.dumps(dict(commit='b'*40,sha256=rel.digest(raw),

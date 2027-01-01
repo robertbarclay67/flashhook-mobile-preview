@@ -279,15 +279,53 @@ function qualificationRows(){
   }
   return result;
 }
+const nextToolCheck={
+  ollama:'Local runtime · check model/backend with Qwen',
+  blender:'Headless cube export and mesh validation',
+  openscad:'Scripted 20 mm cube STL and dimension check',
+  freecad:'Headless solid creation and STEP export',
+  meshmixer:'Manual offline mesh repair and STL export',
+  meshlab:'Offline mesh validation and export',
+  prusa:'Offline slice with known printer profile; no print',
+  orca:'Offline slice with known printer profile; no print',
+  cura:'Offline slice with known printer profile; no print',
+  resolve:'Local short video import/export; check supported interface',
+  ffmpeg:'Tiny silent video encode and decode',
+  libreoffice:'Headless document-to-PDF conversion',
+  xtoolstudio:'Offline SVG import and artwork review; no laser',
+  xcs:'Offline artwork import; no laser',
+  cricut:'Offline SVG import and layout review; no cutting',
+  lightburn:'Offline artwork export; no machine control',
+  kicad:'Synthetic board validation and Gerber export',
+  arduino:'Compile a synthetic sketch; no upload',
+  arduinocli:'Compile with installed board core; no upload',
+  platformio:'Compile with installed toolchain; no upload',
+  espidf:'Compile with installed toolchain; no flash',
+  comfyui:'Check local API and installed model before sample',
+  ltxdesktop:'Local backend and short video sample',
+  wan2gp:'Local backend and short video sample',
+  pinokio:'Launcher only · qualify individual installed applications'
+};
+const versionEvidence=t=>{
+  const e=t?.versionEvidence;
+  const sources={'windows-registry':'Windows registration',rpm:'RPM package',dpkg:'Debian package'};
+  return e?.version&&Object.hasOwn(sources,e.source)?'Installed version '+esc(e.version)+' · '+sources[e.source]:'Installed version not reported';
+};
 function qualificationPage(){
   const rows=qualificationRows();
+  const runtimes=rows.filter(({k})=>k==='ollama');
+  const candidates=rows.filter(({k})=>k!=='ollama');
+  const versions=rows.filter(({t})=>t.versionEvidence).length;
   toolPage=Math.max(0,Math.min(toolPage,Math.ceil(rows.length/pageSize)-1));
-  return bar('inventory')+head('Qualification queue',rows.length+' detected device/tool combinations')+
-    '<div class="stack">'+(rows.length?group(...rows.slice(toolPage*pageSize,(toolPage+1)*pageSize).map(({n,k,t})=>
-      read('cube',esc(tools[k])+' · '+esc(n.label),t.localApi?'Local API detected · workflow qualification pending':'Installation detected · workflow qualification pending','amber'))):
+  const canScan=deviceAccess()&&devices().some(n=>connected(n)&&data.devices?.[n.id]?.inventory);
+  return bar('inventory')+head('Qualification queue',candidates.length+(candidates.length===1?' tool candidate':' tool candidates')+' · '+runtimes.length+(runtimes.length===1?' runtime dependency':' runtime dependencies'))+
+    '<div class="stack">'+group(read('check','Installed version evidence',versions+' of '+rows.length+' detections · workflow testing still required',versions?'green':'gray'),
+    canScan?item('rescan-fleet','refresh','Rescan reporting devices','Read-only inventory and package metadata'):'')+
+    (rows.length?group(...rows.slice(toolPage*pageSize,(toolPage+1)*pageSize).map(({n,k,t})=>
+      read('cube',esc(tools[k])+' · '+esc(n.label),versionEvidence(t)+' · '+(k==='ollama'?'Runtime dependency; Qwen is a separate adapter':(t.localApi?'Local API detected · ':'')+(nextToolCheck[k]||'Verify an offline sample and supported interface')),'amber'))):
       '<p>No unqualified detections in the currently reported inventory. Offline devices may need to reconnect and rescan.</p>')+
     pageActions(rows.length,toolPage,'tool-page')+action('export-inventory','Export qualification inventory','layers')+
-    '<p>Qualification needs a version/compatibility check, a safe sample workflow, and a separately approved adapter. No application is launched by this list.</p></div>';
+    '<p>Installed version evidence is not a qualification pass. Workflow checks and separately approved adapters are still required. This list never launches tools, installs packages, or sends jobs to equipment.</p></div>';
 }
 function exportInventory(){
   if(!data||!$('#offline').hidden||data.demo)return notify('Connect to the live coordinator before exporting inventory.');
@@ -301,7 +339,7 @@ function exportInventory(){
   notify('Private inventory export requested. No app launched.');
 }
 const gib=x=>Number.isFinite(x)?(x/1024).toFixed(1)+' GiB':'—';
-const toolLabel=t=>!t?'Not reported':!t.detected?'Not detected':!t.compatible?(t.localApi?'Detected · local API responding · adapter not qualified':'Detected · adapter not qualified'):!t.shared?'Detected · private':t.available?'Shared · available':'Shared · unavailable';
+const toolLabel=t=>!t?'Not reported':!t.detected?'Not detected':(!t.compatible?(t.localApi?'Detected · local API responding · adapter not qualified':'Detected · adapter not qualified'):!t.shared?'Detected · private':t.available?'Shared · available':'Shared · unavailable')+(t.versionEvidence?' · '+versionEvidence(t):'');
 const agentFor=n=>local(n)?data.slicing?.coordinatorAgent:worker(n.id)?.agent;
 const version=a=>a?.version?' · v'+esc(a.version):'';
 const role=n=>local(n)?'Coordinator':agentFor(n)?.platform==='linux'?'Linux agent':'Cloud agent';
@@ -910,6 +948,16 @@ async function dispatch(act){
   if(name==='layer')return layer(arg);
   if(act==='details')return details();
   if(act==='hardware')return hardware();
+  if(act==='rescan-fleet'&&deviceAccess()){
+    if(!$('#offline').hidden)throw Error('Reconnect before rescanning.');
+    let queued=0,failed=0;
+    for(const n of devices().filter(n=>connected(n)&&data.devices?.[n.id]?.inventory)){
+      try{await api('/api/cloud/inventory-refresh',{node:n.id});queued++;}
+      catch(e){failed++;}
+    }
+    notify(queued+' read-only rescans requested'+(failed?' · '+failed+' unavailable':'')+'. Refresh after devices report.');
+    return;
+  }
   if(act==='rescan'&&deviceAccess()){
     if(!$('#offline').hidden||!node(deviceId)||!connected(node(deviceId)))throw Error('Reconnect before rescanning.');
     await api('/api/cloud/inventory-refresh',{node:deviceId});

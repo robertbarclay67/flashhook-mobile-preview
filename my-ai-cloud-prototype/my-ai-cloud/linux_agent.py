@@ -21,7 +21,7 @@ from common import LocalTransport, MODEL, Problem, canonical, strict_json
 from laptop import origin_for, post, process
 from worker import Worker
 
-VERSION = '0.5.4'
+VERSION = '0.5.5'
 PROFILE = 'pairing.json'
 HOME = Path.home() / '.local/state/my-ai-cloud/linux-agent'
 UNIT = 'my-ai-cloud-agent.service'
