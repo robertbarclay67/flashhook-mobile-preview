@@ -245,26 +245,39 @@ class Directory:
                 scan=bound is None
                 if bound is not None and name.casefold()!=bound:
                     raise Problem(403,'Pairing code belongs to another device name.')
-            if len(self.cloud.config['nodes']) >= 16:
-                raise Problem(409, 'Directory full.')
-            if any(name.casefold() in (n['original'].casefold(), n['label'].casefold()) for n in self.cloud.config['nodes']):
-                raise Problem(409, 'Name already used. Check enrolled devices and display names.')
-            node = 'pull-' + secrets.token_hex(10)
-            secret = secrets.token_hex(32)
-            digest = hashlib.sha256(secret.encode()).hexdigest()
-            with self.cloud.store.connection() as db:
-                if grants is None:
-                    db.execute('INSERT INTO paired_qwen VALUES (?,?,?)', (node,name,digest))
-                else:
-                    db.execute('INSERT INTO private_agents VALUES (?,?,?,?)',
-                               (node,name,digest,json.dumps(grants)))
+            result=self._create_pair(name,grants,scan)
             self.code=None
             self.invitation=None
-            self.attach(node,name,digest,grants)
-            result=dict(id=node,token=secret)
-            if grants is not None:result['scopes']=grants
-            if scan:result['scanInventory']=True
             return result
+
+    def pair_workspace_pin(self, name):
+        # Handler verifies the reusable workspace PIN before reaching here.
+        # The PIN itself is never received or persisted by the directory.
+        if type(name) is not str or not re.fullmatch('[a-zA-Z0-9_.-]{1,63}',name):
+            raise Problem(400,'Invalid device name.')
+        with self.cloud._gate, self.lock:
+            return self._create_pair(name,sorted(enrollment.SCOPES),True)
+
+    def _create_pair(self, name, grants, scan):
+        # Called with the same directory locks by both enrollment paths.
+        if len(self.cloud.config['nodes']) >= 16:
+            raise Problem(409, 'Directory full.')
+        if any(name.casefold() in (n['original'].casefold(), n['label'].casefold()) for n in self.cloud.config['nodes']):
+            raise Problem(409, 'Name already used. Check enrolled devices and display names.')
+        node = 'pull-' + secrets.token_hex(10)
+        secret = secrets.token_hex(32)
+        digest = hashlib.sha256(secret.encode()).hexdigest()
+        with self.cloud.store.connection() as db:
+            if grants is None:
+                db.execute('INSERT INTO paired_qwen VALUES (?,?,?)', (node,name,digest))
+            else:
+                db.execute('INSERT INTO private_agents VALUES (?,?,?,?)',
+                           (node,name,digest,json.dumps(grants)))
+        self.attach(node,name,digest,grants)
+        result=dict(id=node,token=secret)
+        if grants is not None:result['scopes']=grants
+        if scan:result['scanInventory']=True
+        return result
 
     def refresh_inventory(self, node):
         with self.lock:

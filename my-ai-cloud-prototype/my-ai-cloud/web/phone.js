@@ -545,9 +545,15 @@ function privatePanel(){
     '<p>'+esc(linkBlurb())+'. Check each agent’s heartbeat separately.</p>'+
     '<p class="wrap">'+esc(location.origin)+'</p>'+
     action('invite','Pair a device','devices')+
+    action('tailscale-discovery','Find Tailscale devices','wire')+
     (pendingList().length?pendingRows():'')+
     (memberList().length?group(...memberList().map(m=>item('member:'+esc(m.id),'shield',esc(m.label),esc(m.hostname&&m.hostname!==m.label?m.hostname+' · '+scopeNames(m):scopeNames(m))))):'<p>No agents paired yet.</p>')+
-    btn('withdraw','Cancel open invitation','secondary'));
+    btn('legacy-options','Older agent / USB setup','secondary'));
+}
+function legacyOptions(){
+  return modal('Older agent / USB setup','<p>Current agents use your existing four-digit workspace PIN. These options are only for older agents or offline USB setup.</p>'+
+    btn('invite-legacy','Older agent: 12-character code','secondary')+btn('legacy-pin','Older agent: six-digit PIN','secondary')+
+    btn('setup-usb','Create USB setup file','secondary')+btn('withdraw','Cancel unused invitation','secondary'));
 }
 function inviteForm(legacy=false){
   modal('Pair a device',`<form class="stack" id="issue">
@@ -614,7 +620,7 @@ function verifyDisplay(){
       btn('close','Done'));
   }
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearCode();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){clearCode();if(formContext==='tailscale-peers')closeModal();}});
 window.addEventListener('pagehide',clearCode);
 async function storeAccess(form,fields){
   const id=form.id,device=fields.get('device');
@@ -686,11 +692,15 @@ function directorPage(){
     content+advanced('Full advanced controls')+btn('settings','Done · Return to Settings','secondary')+'</div>';
 }
 function pairPage(){
-  return bar('devices')+head('Pair a device','Choose an onboarding method')+'<div class="stack">'+
-    (canRegister()?'<div class="card stack tight"><h2>Phone, tablet or display</h2><p>Enroll the browser you are using. No worker installation needed.</p>'+btn('register-interface','Register this device')+'</div>':'')+
-    '<div class="card stack tight"><h2>Six-digit PIN</h2><p>For an installed agent. Its reported hostname appears after pairing.</p>'+btn('pair-pin','Create pairing PIN')+'</div>'+
-    '<div class="card stack tight"><h2>USB setup file</h2><p>One-use ticket for a headless Linux device.</p>'+btn('setup-usb','Create USB setup file','secondary')+'</div>'+
-    group(item('invite-legacy','shield','Older agents','Create 12-character code'),item('withdraw','close','Cancel open invitation','Revoke an unused credential'))+'</div>';
+  return bar('devices')+head('Pair a device','Connect privately, then enroll in My AI Cloud')+'<div class="stack">'+
+    '<div class="card stack tight"><h2>1. Private network</h2><p>'+esc(linkBlurb())+'. Connect the new device to your Tailscale network first, then confirm it is visible here.</p>'+
+    (deviceAccess()?btn('tailscale-discovery','Find Tailscale devices','primary'):'')+
+    '<p>New phone or tablet: open the installed Tailscale client, sign in and return to this workspace. Desktop or Linux: the guided installer checks the connection before pairing.</p></div>'+
+    '<div class="card stack tight"><h2>2. My AI Cloud enrollment</h2>'+
+    (canRegister()?btn('register-interface','Register this phone or tablet','primary'):'')+
+    '<p>Open the My AI Cloud Agent on the new device. Use this private address and the same four-digit PIN you chose when setting up this workspace. No separate code or approval is needed.</p><p class="wrap">'+esc(location.origin)+'</p>'+
+    '<p>The new device reports its hostname and installed tools automatically. Rename it in Devices.</p></div>'+
+    group(item('legacy-options','shield','Older agent / USB setup','Optional compatibility and headless setup'))+'</div>';
 }
 function createPage(){
   const pick=(field,label,c)=>`<label class="field">${label}<select name="${field}" required>
@@ -722,7 +732,7 @@ function render(force=false){
   if(force||dock.querySelector('[aria-current]')?.dataset.act!==currentPage){
     dock.innerHTML=Object.entries(navTitles).map(([k,label])=>btn(k,(k==='create'?'<span class="fab">'+ic(k,'lg')+'</span>':ic(k))+label,'',k===currentPage?'aria-current="page"':'')).join('');
   }
-  if(formContext){
+  if(formContext&&formContext!=='tailscale-peers'){
     const expected=formContext.startsWith('review:')?'review:'+reviewKey(project()):formContext.startsWith('reference:')?'reference:'+referenceKey(project()):formContext.startsWith('print-source:')?'print-source:'+printKey(project()):key();
     if(formContext!==expected){closeModal();notify('The project changed. Review the latest version.');}
   }
@@ -1056,7 +1066,12 @@ async function dispatch(act){
   if(deviceAccess()){
     if(name==='private')return privatePanel();
     if(name==='invite')return navigate('pair');
-    if(name==='pair-pin')return inviteForm();
+    if(name==='tailscale-discovery')return modal('Discover Tailscale devices',
+      '<p>Read the coordinator’s local Tailscale peer list. No network scan, settings change or device enrollment.</p><form class="stack" id="tailscale-discovery">'+pin+'<button class="primary">Find devices</button></form>','tailscale-peers');
+
+    if(name==='pair-pin')return navigate('pair');
+    if(name==='legacy-options')return legacyOptions();
+    if(name==='legacy-pin')return inviteForm();
     if(name==='invite-legacy')return inviteForm(true);
     if(name==='setup-usb')return modal('USB setup file',`<p>Creates a one-use Linux setup ticket. Save it privately to USB and select it in the installer within 30 minutes. Only the intended device should read it.</p><form id="usb-setup" class="stack">${pin}<button class="primary">Download setup file</button></form>`);
     if(name==='recover')return reconnectForm(arg);
@@ -1123,6 +1138,19 @@ async function submit(form){
   }
   if(!data||!$('#offline').hidden)throw Error('Reconnect before submitting.');
   if(deviceAccess()&&['issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup'].includes(id))return storeAccess(form,fields);
+  if(id==='tailscale-discovery'){
+    if(!deviceAccess()||!/^\d{4}$/.test(fields.get('pin')||''))throw Error('Enter your workspace PIN.');
+    const report=await api('/api/cloud/tailscale-discovery',{pin:fields.get('pin')});
+    if(document.hidden||!form.isConnected)return;
+    const rows=Array.isArray(report.peers)?report.peers.slice(0,64):[];
+    if(report.state!=='connected')return modal('Tailscale devices','<p>Private network discovery unavailable. Check Tailscale on the coordinator and try again.</p>'+btn('tailscale-discovery','Try again','secondary'));
+    const platformNames={windows:'Windows',linux:'Linux',android:'Android',ios:'iOS / iPadOS',macos:'macOS',freebsd:'FreeBSD',tvOS:'Apple TV'};
+    return modal('Tailscale devices','<p>Visible private peers · not proof of app enrollment or connection reachability.</p>'+
+      (rows.length?group(...rows.map(p=>read('devices',esc(p.name),esc((platformNames[p.platform]||'Other')+' · '+p.address+' · '+(p.online===true?'Reported online':p.online===false?'Reported offline':'Status unknown')),p.online===true?'green':'gray'))):'<p>No visible peer devices reported.</p>')+
+      (report.truncated?'<p>Showing the first 64 peers.</p>':'')+
+      '<p>Mobile: open the current private workspace URL on that device and register it. Windows/Linux: install the agent and enter your existing four-digit workspace PIN on the intended device. Network names are hints, not identity proof.</p>'+
+      btn('pair-pin','Continue to My AI Cloud setup','primary')+btn('tailscale-discovery','Refresh discovery','secondary'),'tailscale-peers');
+  }
   if(id==='interface-sharing'){
     const n=fleetNode(form.dataset.device),enabled=form.dataset.enable==='yes';
     if(!deviceAccess()||!interfaceNode(n)||!/^\d{4}$/.test(fields.get('pin')||''))throw Error('Review the device and enter your workspace PIN.');
@@ -1260,7 +1288,7 @@ $('#phone').addEventListener('click',event=>{
   else dispatch(act).catch(e=>notify(e.message));
 });
 $('#phone').addEventListener('submit',async event=>{
-  if(!['unlock','interface-sharing','register-interface','rename-interface','forget-interface','slice','approve','studio','rename','create','issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup','maintenance','queue-plan','start-plan','cancel-project','select-reference','prepare-print'].includes(event.target.id))return;
+  if(!['unlock','tailscale-discovery','interface-sharing','register-interface','rename-interface','forget-interface','slice','approve','studio','rename','create','issue','revoke','withdraw','rules','forget','recover','block-reconnect','usb-setup','maintenance','queue-plan','start-plan','cancel-project','select-reference','prepare-print'].includes(event.target.id))return;
   event.preventDefault();
   if(busy)return;
   busy=true;

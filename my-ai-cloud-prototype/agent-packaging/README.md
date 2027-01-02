@@ -17,14 +17,15 @@ model downloads, or a replacement for the existing OTA path. The independent
 checksum is for integrity; trust the reviewed Git revision and provenance.
 Windows requires Python/Tk/Git; Linux requires Python and a configured OS,
 network and SSH or a console. No installer disables host verification,
-changes drivers or installs third-party applications. Check Tailscale
-authorization separately. Fresh installs refuse existing state; use
+changes drivers or installs third-party applications. Guided onboarding first checks the local Tailscale client and offers the
+official installation/sign-in step. It does not elevate, install a VPN or
+reset network settings automatically. Verify the intended tailnet/coordinator. Fresh installs refuse existing state; use
 the reviewed compatible update path for enrolled machines.
 
-The helper supports --check (bounded read-only JSON for a future integrated
+The helper supports --check (bounded read-only JSON including tailscaleState for a future integrated
 SSH onboarding wizard), --install (copy checked source only), and --guide
 (explicit local/user-interactive install and pairing). Windows opens the
-existing agent GUI after installing. Linux guides the user through pairing
+existing agent GUI after installing. Linux guides the user through pairing with the existing four-digit coordinator workspace PIN
 and optional service registration; it does not modify systemd lingering.
 The future desktop SSH wizard will choose the correct package using the
 detected OS/architecture and package-index.json. The package is not
@@ -50,7 +51,7 @@ owner-approved action. Backup coordinator authority, failover and fully
 integrated SSH provisioning remain separate tracked work.
 
 
-A 30-minute PIN-authorized setup file can be downloaded from the coordinator
+Optional advanced compatibility: a 30-minute PIN-authorized setup file can be downloaded from the coordinator
 and copied to USB for Linux. Use `./install-agent.sh --install --setup-file
 /path/MyAICloud-Setup.json` in the matching fresh kit. This redeems a one-use
 ticket from a file without exposing it in shell arguments, then leaves the

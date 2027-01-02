@@ -17,11 +17,11 @@
   <span class="environment"><span class="dot"></span> <span id="hostName">Coordinator</span></span>
 </header>
 <main>
-  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.5.7</small><p class="muted">Personal Distributed AI · Your devices work together.</p><a class="phone-link" href="/#settings">Return to phone Settings</a></div></div>
+  <div class="page-title"><div><h1>AI Director</h1><small class="muted">My AI Cloud · v0.5.8</small><p class="muted">Personal Distributed AI · Your devices work together.</p><a class="phone-link" href="/#settings">Return to phone Settings</a></div></div>
   <p id="notice" role="status" aria-live="polite">Connecting to the coordinator…</p>
   <p id="demo" class="warning demo" hidden>Synthetic demo — no real engines or GPU jobs.</p>
   <section id="unlock" class="card">
-    <h2>Unlock My AI Cloud · v0.5.7</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
+    <h2>Unlock My AI Cloud · v0.5.8</h2><p class="muted">Enter the session passphrase from the coordinator launch window.</p>
     <form id="unlockForm"><label for="passphrase">Session passphrase</label><input id="passphrase" type="password" autocomplete="off" minlength="12" maxlength="256" required><button>Unlock workspace</button></form>
   </section>
   <div id="workspace" hidden>
@@ -55,23 +55,25 @@
             <p id="priorityResult" role="status"></p>
           </section>
           <details class="advanced" id="invitePanel" hidden>
-            <summary>Private connection &amp; device invitations</summary>
+            <summary>Private connection &amp; device setup</summary>
             <p id="inviteLink" class="muted" role="status"></p>
-            <h3>Invite a device</h3>
+            <h3>Connect a device</h3>
             <p class="muted">Use this private coordinator address on the new device.</p>
             <p id="inviteAddress"></p>
-            <p>Enter the code on the new agent. Its reported hostname appears after pairing; choose a display name in Device names.</p>
+            <p>Connect to Tailscale, then enter your existing four-digit workspace PIN on the new agent. Its hostname appears after pairing; choose a display name in Device names.</p>
             <p class="muted">Installed tools and hardware are discovered automatically. Execution requires the existing local sharing controls and supported adapters.</p>
             <label for="invitePin">4-digit workspace PIN for each action</label>
             <input type="password" autocomplete="off" id="invitePin" inputmode="numeric" maxlength="4">
+            <details class="advanced"><summary>Older agents and USB setup</summary>
             <div class="actions">
-              <button type="button" id="inviteIssue">Create six-digit PIN</button>
+              <button type="button" id="inviteIssue">Older agent: six-digit PIN</button>
               <button type="button" id="inviteLegacy" class="secondary">Older agent: 12-character code</button>
               <button type="button" id="inviteUsb" class="secondary">Create USB setup file</button>
               <button type="button" id="inviteCancel" class="secondary">Cancel pending invitation</button>
             </div>
             <p><strong id="inviteCode"></strong></p>
             <p id="inviteResult" role="status"></p>
+            </details>
             <h3>Paired devices</h3>
             <div class="nodes" id="inviteMembers"></div>
           </details>
@@ -110,16 +112,18 @@
             <button type="button" id="resetName" class="secondary">Use original name</button>
             <p id="nameResult" role="status"></p>
             <h3>Pair a laptop with My AI Cloud Agent</h3>
-            <p class="muted">On a new laptop, enter this private address and a one-time code in the agent. Qwen receives planning and writing prompts for tasks you send there. Allow Bambu Studio slicing separately.</p>
+            <p class="muted">On a new laptop, connect to Tailscale and enter this private address and your existing four-digit workspace PIN in the current agent. Qwen receives planning and writing prompts for tasks you send there. Allow Bambu Studio slicing separately.</p>
             <details class="advanced">
               <summary>Keep a paired laptop connected</summary>
               <p class="muted">On the laptop, enable <strong>Start at Windows sign-in</strong> and <strong>Resume sharing automatically</strong>. The agent reconnects when your private connection returns. A pause stays in effect until you resume sharing.</p>
               <p class="muted">With the tray icon available, closing the window keeps the agent running. Use the tray menu to reopen or exit the agent.</p>
             </details>
             <p id="pairOrigin"></p>
-            <button id="issueCode" type="button">Get pairing code</button>
+            <details class="advanced"><summary>Legacy pairing</summary>
+            <button id="issueCode" type="button">Get legacy pairing code</button>
             <button id="cancelCode" type="button" class="secondary" hidden>Cancel code</button>
             <p id="workerCode" role="status"></p>
+            </details>
             <div class="nodes" id="pullList"></div>
           </section>
         </div>

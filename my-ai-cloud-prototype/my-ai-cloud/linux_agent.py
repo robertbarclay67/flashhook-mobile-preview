@@ -21,7 +21,7 @@ from common import LocalTransport, MODEL, Problem, canonical, strict_json
 from laptop import origin_for, post, process
 from worker import Worker
 
-VERSION = '0.5.7'
+VERSION = '0.5.8'
 PROFILE = 'pairing.json'
 HOME = Path.home() / '.local/state/my-ai-cloud/linux-agent'
 UNIT = 'my-ai-cloud-agent.service'
@@ -92,9 +92,10 @@ def enroll(home, origin, name, code, *, share_inventory=False, post=post, setup=
     origin = origin_for(origin)
     if os.path.lexists(home / PROFILE):
         raise ValueError('Already paired')
-    if not re.fullmatch('[A-Z0-9_.-]{1,63}', name, re.I | re.ASCII) or not re.fullmatch(r'[A-F0-9]{64}' if setup else r'(?:[0-9]{6}|[A-F0-9]{12})', code):
+    if not re.fullmatch('[A-Z0-9_.-]{1,63}', name, re.I | re.ASCII) or not re.fullmatch(r'[A-F0-9]{64}' if setup else r'(?:[0-9]{4}|[0-9]{6}|[A-F0-9]{12})', code):
         raise ValueError('Check device name and code')
-    pair = post(origin, 'pair', code=code, name=name)
+    pair = (post(origin,'pair-workspace-pin',name=name,pin=code) if not setup and re.fullmatch('[0-9]{4}',code)
+            else post(origin,'pair',code=code,name=name))
     save(home, dict(origin=origin, id=pair['id'], token=pair['token'], paused=True,
                     digest=None, inventory=(share_inventory or (pair.get('scanInventory') is True and 'inventory' in pair.get('scopes',[]))),scopes=pair.get('scopes',['inventory','qwen'])))
 
@@ -439,7 +440,7 @@ def main():
                 else:
                     if not sys.stdin.isatty():
                         raise ValueError('Use an interactive terminal')
-                    enroll(HOME,args.origin,args.name,getpass.getpass('Pairing PIN or legacy code: ').strip().upper(),share_inventory=args.share_inventory)
+                    enroll(HOME,args.origin,args.name,getpass.getpass('4-digit workspace PIN: ').strip().upper(),share_inventory=args.share_inventory)
                 print('Paired and paused. Run resume when ready.')
             elif args.command == 'run':
                 from recovery_identity import Identity

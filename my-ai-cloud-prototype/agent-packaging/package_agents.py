@@ -86,10 +86,13 @@ not a bootable OS image or a bundled AI model. Obtain it from the trusted
 reviewed GitHub release and confirm the archive SHA-256 before extraction.
 
 {'Double-click Start-Agent.cmd to check, install, and open the Windows agent.' if osname=='win32' else 'Run ./install-agent.sh to perform a guided installation, or ./install-agent.sh --check for read-only preflight. The future Windows SSH wizard will run the same helper.'}
-Python 3.11+ and a private connection are prerequisites. Windows also needs
+Python 3.11+ is required. Guided setup checks Tailscale first, directs the
+owner to official installation or sign-in, and then continues into agent
+installation and pairing. Windows also needs
 Git and Tk for the managed agent and OTA; Linux requires the target architecture
 and existing systemd for startup. Use a regular user. The kit never installs
-drivers, Ollama/models or Tailscale, and never changes network settings or
+drivers, Ollama/models or Tailscale automatically. Tailscale sign-in starts
+only with local approval; it never resets existing network configuration or
 existing agent files by itself. Existing installations must use the reviewed
 upgrade path, not this fresh-install kit. It does not make a backup coordinator
 active. See the included agent documentation.

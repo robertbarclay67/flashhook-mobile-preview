@@ -36,6 +36,75 @@ def verified(root):
     return m
 
 
+def tailscale_executable():
+    """Fixed trusted install locations, not an inherited PATH or user command."""
+    if sys.platform=='win32':
+        roots=(os.environ.get('ProgramW6432'),os.environ.get('ProgramFiles'))
+        paths=[Path(d)/'Tailscale'/'tailscale.exe' for d in roots if d and Path(d).is_absolute()
+               and not d.startswith(('\\\\','//'))]
+    elif sys.platform=='linux':
+        paths=[Path('/usr/bin/tailscale'),Path('/usr/local/bin/tailscale')]
+    else:
+        paths=[]
+    return next((str(p) for p in paths if p.is_file()),None)
+
+
+def tailscale_state():
+    exe=tailscale_executable()
+    if not exe:return 'not-installed'
+    try:
+        result=subprocess.run([exe,'status','--json','--peers=false'],stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,shell=False,timeout=3,
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        if len(result.stdout)>2*1024*1024:return 'unknown'
+        data=json.loads(result.stdout)
+        if not isinstance(data,dict):return 'unknown'
+        state=data.get('BackendState')
+        if state=='NeedsLogin':return 'sign-in-required'
+        if state=='NeedsMachineAuth':return 'approval-required'
+        if state=='Stopped':return 'stopped'
+        dev=data.get('Self')
+        if state=='Running' and isinstance(dev,dict):
+            if dev.get('Expired') is True:return 'sign-in-required'
+            if not result.returncode and dev.get('Online') is True:return 'connected'
+        return 'unknown'
+    except (OSError,ValueError,TypeError,subprocess.TimeoutExpired):
+        return 'unknown'
+
+
+def guide_network():
+    """First step of a local installer. Never silently install or elevate."""
+    print('Step 1 — Connect this device to your private Tailscale network.')
+    for _ in range(4):
+        state=tailscale_state()
+        print('Tailscale:',state)
+        if state=='connected':
+            print('Private network connected. Verify the intended tailnet and coordinator address during pairing.')
+            return True
+        if state=='not-installed':
+            url='https://tailscale.com/docs/install/windows' if sys.platform=='win32' else 'https://tailscale.com/docs/install/linux'
+            print('Install the official Tailscale client using:',url)
+            if sys.platform=='win32' and input('Open official installation instructions? [y/N] ').strip().lower()=='y':
+                import webbrowser
+                webbrowser.open(url)
+        elif state in ('sign-in-required','stopped'):
+            if input('Connect now using Tailscale’s own sign-in? [y/N] ').strip().lower()=='y':
+                exe=tailscale_executable()
+                if exe:
+                    try:
+                        # No auth key, route, tag, reset, SSH, Funnel or admin changes.
+                        subprocess.run([exe,'up','--timeout=120s'],check=False,shell=False,timeout=130)
+                    except (OSError,subprocess.TimeoutExpired):
+                        print('Tailscale sign-in was not completed. Use the installed client.')
+        elif state=='approval-required':
+            print('Approve the device in your tailnet if required by its administrator.')
+        else:
+            print('Check the local Tailscale app or daemon. No network settings were reset.')
+        if input('Check the connection again and continue? [y/N] ').strip().lower()!='y':
+            return False
+    return False
+
+
 def diagnostic(m):
     arch={'amd64':'x86_64','arm64':'aarch64'}.get(platform.machine().lower(),platform.machine().lower())
     version_ok=sys.version_info>=(3,11)
@@ -53,7 +122,7 @@ def diagnostic(m):
     return dict(packageVersion=m['version'],sourceCommit=m['sourceCommit'],hostname=platform.node(),
                 platform=sys.platform,architecture=arch,python=platform.python_version(),regularUser=regular,
                 matchingPackage=matching,prerequisites=tools,tk=tk,readyToInstall=bool(ready),
-                networkAuthorized='not checked')
+                networkAuthorized='not checked',tailscaleState=tailscale_state())
 
 
 def identity_hints(net=Path('/sys/class/net')):
@@ -125,8 +194,8 @@ def guide_linux(dest):
     if not origin:
         print('Installed. Pairing has not started.')
         return
-    print('Generate a pairing code in My AI Cloud; the agent reports its own hostname.')
-    # Existing agent reads the pairing code privately from the interactive terminal.
+    print('Enter the same four-digit workspace PIN you chose on the coordinator. The agent reports its own hostname.')
+    # Agent reads the workspace PIN privately from the interactive terminal.
     run_agent(dest,'pair','--origin',origin,'--share-telemetry','--share-inventory')
     if input('Resume sharing and register the user service now? [y/N] ').strip().lower()!='y':
         print('Paired and paused. Start from the installed package when ready.')
@@ -174,6 +243,12 @@ def main():
         dest,state=destination(m)
         if args.guide:
             print('Target:',status['hostname'],'| Package:',m['version'],'| Destination:',dest)
+            if dest.exists() or state.is_symlink() or (state.exists() and (not state.is_dir() or any(state.iterdir()))):
+                raise ValueError('Existing agent found. Use the reviewed OTA or upgrade path.')
+            if not guide_network():
+                print('Private network setup not completed. No agent files installed.')
+                return 0
+            print('Step 2 — Install and pair My AI Cloud.')
             if input('Install agent files for this user? [y/N] ').strip().lower()!='y':
                 print('Cancelled. No changes.')
                 return 0

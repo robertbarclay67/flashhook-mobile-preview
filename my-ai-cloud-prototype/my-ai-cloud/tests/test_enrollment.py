@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import unittest
 import json
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import discovery
 import test_outbound
 from common import Problem
@@ -36,6 +36,97 @@ class EnrollmentTests(unittest.TestCase):
         self.assertEqual(result['scopes'],sorted(scopes))
         f.nid,f.token=result['id'],result['token']
         return code
+
+    def workspace_request(self,name='PIN-HOST',pin='1234',headers=None,expected=200,**extra):
+        status,_,raw=self.f.request('/api/worker',dict(action='pair-workspace-pin',
+            version='qwen-pull/1',name=name,pin=pin,**extra),headers)
+        self.assertEqual(status,expected,raw)
+        return json.loads(raw)
+
+    def workspace_verifier(self):
+        import hashlib
+        server=self.f.server
+        server.passhash=hashlib.scrypt(b'1234',salt=server.salt,n=16384,r=8,p=1)
+        server.attempts=[]
+
+    def test_workspace_pin_pairs_multiple_devices_without_invitation(self):
+        self.workspace_verifier()
+        f=self.f
+        self.assertIsNone(f.server.paired.code)
+        first=self.workspace_request('PIN-PI')
+        second=self.workspace_request('PIN-BC250')
+        self.assertTrue(first['scanInventory'])
+        self.assertEqual(first['scopes'],['inventory','qwen','studio'])
+        self.assertRegex(first['token'],'^[a-f0-9]{64}$')
+        self.assertNotEqual(first['token'],second['token'])
+        self.assertNotEqual(first['id'],second['id'])
+        self.assertIsNone(f.server.paired.code)
+        self.workspace_request('pin-pi',expected=409)
+        f.nid,f.token=first['id'],first['token']
+        f.agent('poll',ready=False)
+        self.assertNotEqual(f.ui('snapshot')['devices'][first['id']]['status'],'Ready')
+        with f.store.connection() as db:
+            rows=db.execute('SELECT digest FROM private_agents').fetchall()
+        import hashlib
+        self.assertIn((hashlib.sha256(first['token'].encode()).hexdigest(),),rows)
+        self.assertNotIn((first['token'],),rows)
+
+    def test_workspace_pin_shares_unlock_attempt_budget(self):
+        self.workspace_verifier()
+        f=self.f
+        for _ in range(4):
+            self.workspace_request(pin='9999',expected=401)
+        _,h,raw=f.request('/api/session')
+        auth={'Cookie':h['Set-Cookie'].split(';')[0],'X-FlashHook-CSRF':json.loads(raw)['csrf']}
+        self.assertEqual(f.request('/api/unlock',{'passphrase':'9999'},auth)[0],401)
+        self.workspace_request(expected=429)
+        self.assertEqual(f.request('/api/unlock',{'passphrase':'1234'},auth)[0],429)
+        self.assertFalse(f.server.paired.workers)
+        f.server.attempts=[t-901 for t in f.server.attempts]
+        self.workspace_request()
+        self.assertEqual(f.server.attempts,[])
+
+    def test_workspace_pin_boundary_and_exact_schema(self):
+        self.workspace_verifier()
+        f=self.f
+        self.workspace_request(headers={'Origin':'https://wrong.test'},expected=403)
+        self.workspace_request(headers=f.auth,expected=403)
+        self.workspace_request(headers={'Authorization':'Bearer '+'a'*64},expected=400)
+        self.workspace_request(pin='123456',expected=400)
+        self.workspace_request(name='bad/name',expected=400)
+        self.workspace_request(scopes=['admin'],expected=400)
+        f.server.pin_mode=False
+        self.workspace_request(expected=403)
+        f.server.pin_mode=True
+        control=f.server.control;f.server.control=None
+        self.workspace_request(expected=403)
+        f.server.control=control
+        self.assertFalse(f.server.paired.workers)
+
+    def test_windows_agent_uses_workspace_pin_and_stores_only_credential(self):
+        import laptop
+        from pathlib import Path
+        from threading import Event
+        from tempfile import TemporaryDirectory
+        self.workspace_verifier()
+        f=self.f
+        stop=Event();stop.set()
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            def pair_post(origin,action,**data):
+                self.assertEqual(action,'pair-workspace-pin')
+                self.assertEqual(data['pin'],'1234')
+                return self.workspace_request(data['name'],data['pin'])
+            # Synthetic DPAPI stand-in; verify the input without Windows calls.
+            with patch.object(laptop,'post',side_effect=pair_post) as sent, \
+                 patch.object(laptop,'protect',side_effect=lambda data,*args:data), \
+                 patch.object(laptop.socket,'gethostname',return_value='Windows-PIN-Test'), \
+                 patch.object(laptop,'Worker'):
+                laptop.share(root,'https://demo.test.ts.net','1234',stop,Mock())
+                profile=json.loads((root/'pair.dpapi').read_bytes())
+                self.assertEqual(set(profile),{'id','token','origin','scopes'})
+                self.assertRegex(profile['token'],'^[a-f0-9]{64}$')
+                self.assertEqual(sent.call_count,1)
 
     def test_scan_invitation_uses_reported_hostname_and_rename(self):
         f=self.f
@@ -220,3 +311,20 @@ class EnrollmentTests(unittest.TestCase):
         self.assertTrue(f.ui('snapshot')['network']['members'][0]['legacy'])
         f.ui('enrollment',id=f.nid,action='revoke',pin='1234')
         f.agent('poll',403,ready=True)
+
+    def test_tailscale_discovery_separate_owner_pin_no_enrollment(self):
+        f=self.f
+        result=dict(state='connected',peers=[dict(name='Tablet',platform='android',address='100.64.0.5',online=True)],truncated=False)
+        with patch('private_link.discover',return_value=result) as lookup:
+            self.assertEqual(f.request('/api/cloud/tailscale-discovery',{'pin':'1234'})[0],401)
+            f.ui('tailscale-discovery',403,pin='2222')
+            f.ui('tailscale-discovery',400,pin='1234',command='anything')
+            lookup.assert_not_called()
+            self.assertEqual(f.ui('tailscale-discovery',pin='1234'),result)
+            lookup.assert_called_once_with()
+            snapshot=f.ui('snapshot')
+            self.assertNotIn('100.64.0.5',json.dumps(snapshot))
+            self.assertFalse(snapshot['network']['members'])
+            self.assertEqual(len(snapshot['nodes']),1)
+            f.server.pin_mode=False
+            f.ui('tailscale-discovery',403,pin='1234')

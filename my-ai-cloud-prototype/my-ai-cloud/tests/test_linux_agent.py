@@ -77,6 +77,20 @@ class LinuxAgentTests(unittest.TestCase):
         self.client.pending = dict(id=key*32, operation=operation, data=data, taken=False,
                                    done=threading.Event(), result=None)
 
+    def test_workspace_pin_only_sent_on_enrollment(self):
+        new_home=self.home.parent/'pin'
+        response=dict(id='pull-'+'1'*20, token='b'*64,scopes=['inventory','qwen','studio'],scanInventory=True)
+        post=Mock(return_value=response)
+        la.enroll(new_home,ORIGIN,'NewPi','1234',post=post)
+        post.assert_called_once_with(ORIGIN,'pair-workspace-pin',name='NewPi',pin='1234')
+        profile=la.load(new_home)
+        self.assertEqual(profile['token'],'b'*64)
+        self.assertTrue(profile['inventory'])
+        self.assertTrue(profile['paused'])
+        self.assertNotIn('pin',profile)
+        self.assertNotIn('code',profile)
+        self.assertIsNone(profile['digest'])
+
     def test_new_scan_enrollment_enables_inventory_not_model_execution(self):
         new_home=self.home.parent/'new'
         code=self.hub.manage(dict(action='issue'))['code']

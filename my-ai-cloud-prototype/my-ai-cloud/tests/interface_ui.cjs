@@ -12,7 +12,7 @@ test('phone and tablet register separately, layouts persist and interface device
     {id:'bc',label:'BC-250',transport:'outbound',capabilities:['qwen']},
     {id:'pi',label:'RASPI',transport:'outbound',capabilities:[]}];
   const base={nodes,workflows:[],demo:false,devices:Object.fromEntries(nodes.map(n=>[n.id,{age:0,load:{}}])),
-    network:{state:'connected',members:[],pending:[]},updates:{installed:'a'.repeat(40)},slicing:{coordinatorAgent:{version:'0.5.7'},workers:[]}};
+    network:{state:'connected',members:[],pending:[]},updates:{installed:'a'.repeat(40)},slicing:{coordinatorAgent:{version:'0.5.8'},workers:[]}};
   const records=new Map(),posts=[],errors=[];
   const setup=async (size,ua)=>{
     const p=await browser.newPage({viewport:size,isMobile:true,hasTouch:true,userAgent:ua});
@@ -30,6 +30,10 @@ test('phone and tablet register separately, layouts persist and interface device
         const current=records.get(b.interfaceKey);
         if(current?.hardwareShared&&b.interfaceReport)current.browserHardware=b.interfaceReport;
         return r.fulfill({json:{...base,interfaces:{devices:[...records.values()],current:current?.id||null}}});
+      }
+      if(route==='/api/cloud/tailscale-discovery'){
+        assert.deepEqual(b,{pin:'1234'});
+        return r.fulfill({json:{state:'connected',peers:[{name:'TestLab',platform:'linux',address:'100.64.0.5',online:true}],truncated:false}});
       }
       if(route==='/api/cloud/interface-device'){
         posts.push(b);assert.equal(b.pin,'1234');
@@ -56,6 +60,19 @@ test('phone and tablet register separately, layouts persist and interface device
     await p.waitForSelector('#overlay[hidden]',{state:'attached'});
   };
   const phone=await setup({width:390,height:844},'Mozilla/5.0 (Linux; Android 16; Mobile) Chrome/140');
+  await tap(phone,'devices');await tap(phone,'invite');
+  assert.match(await phone.locator('#screen').innerText(),/same four-digit PIN/);
+  assert.doesNotMatch(await phone.locator('#screen').innerText(),/Create pairing PIN|Create 12-character code/);
+  await tap(phone,'tailscale-discovery');
+  await phone.locator('#tailscale-discovery [name=pin]').fill('1234');
+  await phone.locator('#tailscale-discovery button').click();
+  await phone.waitForSelector('#dialogTitle:has-text("Tailscale devices")');
+  assert.match(await phone.locator('#overlay').innerText(),/TestLab/);
+  assert.match(await phone.locator('#overlay').innerText(),/100.64.0.5/);
+  assert.equal(records.size,0);
+  await phone.evaluate(()=>window.refreshPhone());
+  assert.match(await phone.locator('#overlay').innerText(),/TestLab/);
+  await tap(phone,'close');assert.equal(await phone.locator('#overlay[hidden]').count(),1);
   await register(phone,'Bob Phone','phone');assert.match(await phone.locator('#screen').innerText(),/5 of 5 online/);
   const tablet=await setup({width:900,height:1200},'Mozilla/5.0 (Linux; Android 16; Tablet) Chrome/140');
   await register(tablet,'Workshop Tablet','tablet');

@@ -2,7 +2,8 @@
 
 Connected means the local Tailscale daemon reports control-plane connectivity.
 It says nothing about reachability of a specific phone, worker or HTTPS service.
-No discovery or network changes. Only the coarse state leaves the probe.
+Periodic probe exposes only coarse state. Explicit PIN-approved discovery provides
+a separate minimal peer list. No network configuration changes.
 """
 import json
 import os
@@ -108,3 +109,74 @@ _cache = _Cache()
 def snapshot():
     """Safe for a frequent UI refresh. Does no I/O on the caller's thread."""
     return {'transport': 'tailscale', 'state': _cache.get()}
+
+
+# Explicit owner-only discovery; never part of the frequent snapshot above.
+# Reports only peer names, platform categories and Tailscale-assigned IPs.
+# This is not identity verification, a host scan or proof of reachability.
+import ipaddress
+import re
+
+_PEER_LIMIT = 64
+_PEER_LOCK = threading.Lock()
+_PEER_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,62}\Z')
+_PEER_OS = frozenset(('windows','linux','android','ios','macos','freebsd','tvOS'))
+_TAILNET_V4 = ipaddress.ip_network('100.64.0.0/10')
+_TAILNET_V6 = ipaddress.ip_network('fd7a:115c:a1e0::/48')
+
+
+def _peer_address(values):
+    if not isinstance(values,list):return None
+    addresses=[]
+    for value in values[:16]:
+        if not isinstance(value,str) or len(value)>45 or '%' in value:continue
+        try:
+            ip=ipaddress.ip_address(value)
+        except ValueError:
+            continue
+        if ip in _TAILNET_V4 or ip in _TAILNET_V6:
+            addresses.append(ip)
+    return str(min(addresses,key=lambda x:(x.version,int(x)))) if addresses else None
+
+
+def _discovery_report(raw):
+    state=_classify(raw)
+    result=dict(state=state,peers=[],truncated=False)
+    if state!='connected':return result
+    peers=raw.get('Peer')
+    if peers is None:peers={}
+    if not isinstance(peers,dict) or len(peers)>512:
+        return dict(state='unknown',peers=[],truncated=False)
+    clean=[]
+    for value in peers.values():
+        if not isinstance(value,dict):continue
+        name=value.get('HostName')
+        if not isinstance(name,str) or not _PEER_NAME.fullmatch(name):continue
+        address=_peer_address(value.get('TailscaleIPs'))
+        if not address:continue
+        platform=value.get('OS')
+        if not isinstance(platform,str) or platform not in _PEER_OS:platform='other'
+        online=value.get('Online')
+        online=False if value.get('Expired') is True else online if type(online) is bool else None
+        clean.append(dict(name=name,platform=platform,address=address,online=online))
+    clean.sort(key=lambda p:(p['online'] is not True,p['name'].casefold(),p['address']))
+    result.update(peers=clean[:_PEER_LIMIT],truncated=len(clean)>_PEER_LIMIT)
+    return result
+
+
+def discover():
+    """One explicit bounded local daemon read. Never log or return raw JSON."""
+    unknown=dict(state='unknown',peers=[],truncated=False)
+    if not _PEER_LOCK.acquire(False):return dict(state='checking',peers=[],truncated=False)
+    try:
+        executable=_executable()
+        if not executable:return unknown
+        response=subprocess.run([executable,'status','--json'],
+            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            shell=False,timeout=_TIMEOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        if response.returncode or len(response.stdout)>_MAX_JSON:return unknown
+        return _discovery_report(json.loads(response.stdout))
+    except (OSError,ValueError,TypeError,subprocess.TimeoutExpired):
+        return unknown
+    finally:
+        _PEER_LOCK.release()

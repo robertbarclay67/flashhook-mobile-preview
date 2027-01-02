@@ -124,3 +124,42 @@ class PrivateLinkTests(unittest.TestCase):
         now[0] = link._TTL
         self.assertEqual(cache.get(), 'checking')
         self.assertEqual(self.settle(cache), 'offline')
+
+class ExplicitDiscoveryTests(unittest.TestCase):
+    def test_sanitized_only_private_network_peers(self):
+        raw={'BackendState':'Running','Self':{'Online':True},
+             'AuthURL':'https://secret.invalid','User':{'x':{'LoginName':'private@example.invalid'}},
+             'Peer':{'nodekey:private':{'HostName':'Workshop-Tablet','OS':'android',
+                'TailscaleIPs':['192.168.1.2','100.105.20.30','8.8.8.8'],
+                'Online':True,'PublicKey':'secret','DNSName':'private.ts.net','UserID':123},
+                'ignored':{'HostName':'<script>','TailscaleIPs':['100.64.0.6']},
+                'expired':{'HostName':'pi','OS':'linux','TailscaleIPs':['fd7a:115c:a1e0::abcd'],
+                           'Online':True,'Expired':True},
+                'public':{'HostName':'Public','OS':'linux','TailscaleIPs':['8.8.8.8']}}}
+        result=link._discovery_report(raw)
+        self.assertEqual(result,dict(state='connected',truncated=False,peers=[
+            dict(name='Workshop-Tablet',platform='android',address='100.105.20.30',online=True),
+            dict(name='pi',platform='linux',address='fd7a:115c:a1e0::abcd',online=False)]))
+        self.assertNotIn('secret',json.dumps(result))
+        self.assertNotIn('private@example.invalid',json.dumps(result))
+
+    def test_bounded_unknown_states_and_no_public_ips(self):
+        self.assertEqual(link._discovery_report({'BackendState':'NeedsLogin','Peer':{'a':{}}}),
+                         dict(state='offline',peers=[],truncated=False))
+        for address in ['192.168.1.1','127.0.0.1','::1','fe80::1','fd00::4','100.128.1.2','100.63.0.1']:
+            self.assertIsNone(link._peer_address([address]))
+        raw={'BackendState':'Running','Self':{'Online':True},
+             'Peer':{str(i):{'HostName':'peer-'+str(i),'OS':'linux','TailscaleIPs':['100.64.0.5']} for i in range(100)}}
+        report=link._discovery_report(raw)
+        self.assertEqual(len(report['peers']),64)
+        self.assertTrue(report['truncated'])
+
+    def test_fixed_cli_and_failure_no_leak(self):
+        response=SimpleNamespace(returncode=0,stdout=b'{"BackendState":"Running","Self":{"Online":true},"Peer":{}}')
+        with patch.object(link,'_executable',return_value='/fixed/tailscale'),patch.object(link.subprocess,'run',return_value=response) as run:
+            self.assertEqual(link.discover(),dict(state='connected',peers=[],truncated=False))
+            self.assertEqual(run.call_args.args[0],['/fixed/tailscale','status','--json'])
+            self.assertFalse(run.call_args.kwargs['shell'])
+            self.assertEqual(run.call_args.kwargs['timeout'],2)
+        with patch.object(link,'_executable',return_value='/fixed/tailscale'),patch.object(link.subprocess,'run',side_effect=PermissionError('secret')):
+            self.assertEqual(link.discover(),dict(state='unknown',peers=[],truncated=False))

@@ -533,7 +533,9 @@ class Handler(BaseHTTPRequestHandler):
                              cookie=f'fh_session={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800')
         raise Problem(404, 'Unknown bridge route.')
 
-    def unlock(self, sid, session, data):
+    def verify_unlock_secret(self, phrase):
+        # One retry budget for workspace unlock and managed native enrollment.
+        # Callers cannot bypass it by switching endpoint or browser session.
         with self.server.guard:
             now = time.monotonic()
             window = 900 if self.server.pin_mode else 60
@@ -543,7 +545,6 @@ class Handler(BaseHTTPRequestHandler):
                     raise Problem(429, 'Too many incorrect PINs. Try again in 15 minutes.')
                 raise Problem(429, 'Too many unlock attempts. Wait one minute.')
             self.server.attempts.append(now)
-            phrase = data.get('passphrase')
             if not isinstance(phrase, str) or len(phrase) > 256:
                 raise Problem(400, 'Enter the bridge session passphrase.')
             check = hashlib.scrypt(phrase.encode(), salt=self.server.salt, n=16384, r=8, p=1)
@@ -551,6 +552,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(401, 'Incorrect PIN.' if self.server.pin_mode else 'Incorrect session passphrase.')
             if self.server.pin_mode:
                 self.server.attempts.clear()
+    def unlock(self, sid, session, data):
+        with self.server.guard:
+            self.verify_unlock_secret(data.get('passphrase'))
             # Rotate both session ID and CSRF value after authentication.
             del self.server.sessions[sid]
             new_sid = secrets.token_urlsafe(32)

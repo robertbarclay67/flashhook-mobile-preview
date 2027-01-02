@@ -43,11 +43,13 @@ def post(origin, action, credentials=None, **data):
         response = conn.getresponse()
         if response.status != 200:
             message='Coordinator rejected request.'
-            if action=='pair':
+            if action in ('pair','pair-workspace-pin'):
                 try:
                     error=strict_json(response.read(4097)).get('error')
                     if error in ('Request a new pairing code.','Invalid pairing code.',
                                  'Invalid device name.','Pairing code belongs to another device name.',
+                                 'Incorrect PIN.','Too many incorrect PINs. Try again in 15 minutes.',
+                                 'Managed private HTTPS required.',
                                  'Directory full.','Name already used. Check enrolled devices and display names.'):
                         message=error
                 except (OSError, ValueError, AttributeError):
@@ -119,7 +121,8 @@ def share(folder, origin, code, stop, report, follow=None, studio=None, agent=No
     file = folder/'pair.dpapi'
     if not file.exists():
         name = re.sub('[^a-zA-Z0-9_.-]','-',socket.gethostname())[:63]
-        reply = post(origin,'pair',name=name,code=code)
+        reply = (post(origin,'pair-workspace-pin',name=name,pin=code) if re.fullmatch('[0-9]{4}',code)
+                 else post(origin,'pair',name=name,code=code))
         secret = dict(id=reply['id'],token=reply['token'],origin=origin)
         if 'scopes' in reply:secret['scopes']=reply['scopes']
         atomic(file,protect(canonical(secret).encode()))
@@ -286,11 +289,11 @@ def main():
     status = tk.StringVar(value='Ready to pair')
     ttk.Label(box,textvariable=status,wraplength=412,font=('Segoe UI',10,'bold')).pack(anchor='w',pady=(0,5))
     label('Private coordinator URL')
-    label('New pairing codes discover hardware and supported apps automatically. Local sharing controls remain available after pairing.')
+    label('Connect to Tailscale, then use the same four-digit workspace PIN you created on the coordinator. Hardware and apps are discovered automatically.')
     address = ttk.Entry(box,width=49)
     address.pack(fill='x')
     address.insert(0,os.environ.get('FLASHHOOK_ORIGIN',''))
-    code_label = ttk.Label(box,text='One-time pairing code from Settings → AI Directory')
+    code_label = ttk.Label(box,text='4-digit workspace PIN')
     pin = ttk.Entry(box,show='*')
     label('Shares Qwen 3 · 4B, load and battery status. Pause stops new work until you resume.')
     managed = bool(os.environ.get('FLASHHOOK_WORKER_REVISION'))
@@ -517,8 +520,8 @@ def main():
             status.set('Enter the full https:// device URL ending in .ts.net')
             return
         code = pin.get().strip().upper().replace('-','').replace(' ','')
-        if not file.exists() and not re.fullmatch(r'(?:[0-9]{6}|[0-9A-F]{12})',code):
-            status.set('Enter the six-digit pairing PIN or older 12-character code.')
+        if not file.exists() and not re.fullmatch(r'(?:[0-9]{4}|[0-9]{6}|[0-9A-F]{12})',code):
+            status.set('Enter your four-digit workspace PIN.')
             return
         if file.exists() and prefs.paused:
             try:

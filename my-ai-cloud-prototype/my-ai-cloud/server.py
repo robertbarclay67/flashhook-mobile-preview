@@ -89,7 +89,20 @@ class CloudHandler(Handler):
                 if not mutation or not self.server.paired or self.headers.get('Cookie') or self.headers.get('Sec-Fetch-Mode'):
                     raise Problem(403,'Private worker connection required.')
                 data = self.body()
-                result=self.server.paired.request(data,self.headers.get('Authorization',''))
+                if data.get('action')=='pair-workspace-pin':
+                    if not (self.server.control and self.server.secure_browser and self.server.pin_mode
+                            and not getattr(self.server.coordinator,'demo',False)):
+                        raise Problem(403,'Managed private HTTPS required.')
+                    from outbound import VERSION
+                    if (set(data)!={'action','version','name','pin'} or data['version']!=VERSION
+                            or type(data['pin']) is not str or not re.fullmatch('[0-9]{4}',data['pin'])
+                            or type(data['name']) is not str or not re.fullmatch('[a-zA-Z0-9_.-]{1,63}',data['name'])
+                            or self.headers.get('Authorization')):
+                        raise Problem(400,'Invalid workspace pairing request.')
+                    self.verify_unlock_secret(data['pin'])
+                    result=self.server.paired.pair_workspace_pin(data['name'])
+                else:
+                    result=self.server.paired.request(data,self.headers.get('Authorization',''))
                 if isinstance(result,bytes):
                     return self.send(200,result,'application/octet-stream')
                 return self.send(200,result)
@@ -149,6 +162,15 @@ class CloudHandler(Handler):
                         and not getattr(cloud,'demo',False)):
                     raise Problem(403,'Managed private HTTPS required.')
                 result=self.server.interfaces.manage(data,self.server.control.verify_desktop_pin)
+            elif route == 'tailscale-discovery':
+                if not (self.server.paired and self.server.control and self.server.secure_browser
+                        and self.server.pin_mode and not getattr(cloud,'demo',False)):
+                    raise Problem(403,'Managed private HTTPS required.')
+                if set(data)!={'pin'}:
+                    raise Problem(400,'Invalid discovery request.')
+                self.server.control.verify_desktop_pin(data['pin'])
+                from private_link import discover
+                result=discover()
             elif route == 'inventory-refresh':
                 if not (self.server.control and self.server.secure_browser and self.server.pin_mode
                         and not getattr(cloud,'demo',False)):

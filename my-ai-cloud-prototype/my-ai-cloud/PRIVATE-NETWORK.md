@@ -1,9 +1,71 @@
-# Private device invitations
+# Private device onboarding
 
-Use a private, managed workspace and open the device invitations panel under Settings. Enter the name shown on the agent. Select only the permissions the device needs. Confirm the name and permissions, enter the workspace PIN and give the one-time code directly to the person setting up the agent. Pair using the private coordinator address. A second eligible agent must have its own code. Phone and workstation access still depend on the existing private network and trusted HTTPS.
+Connect to the owner's private Tailscale network first. On the new agent,
+use the coordinator's exact private HTTPS address and the same four-digit
+workspace PIN selected on the initial coordinator setup. No generated
+invitation, second code, or separate owner approval is required for fresh
+enrollment. This is only enabled on a live managed private PIN-mode
+coordinator. Each successful enrollment generates an independent random
+256-bit device credential, stored by the agent with its existing protected
+profile; the workspace PIN is not stored in that profile. The coordinator
+stores only the device credential digest. The PIN retry budget is shared
+with workspace unlock: five incorrect attempts block further guesses for
+15 minutes, including across browser sessions, until the oldest expires.
+The counter is in memory and resets at coordinator restart. Keep Tailscale
+Serve private: do not expose the coordinator using Funnel or public forwarding.
+The owner trusts members of their tailnet who know the workspace PIN.
 
-* The code is valid for five minutes, has six attempts and is bound to one device name. Device names are self-reported. Keep the code private. This is not hardware identity verification.
-* All agents share basic activity, including supported load and power readings. Enable each of Qwen, Studio and hardware/software inventory separately. Studio still requires device-side permission and a compatible release. Each slice and any subsequent Studio handoff need their own approvals.
-* Revocation prevents future claims. It cannot remove data already received or cancel an external job already in progress. Enroll again to change permissions.
-* Existing pairings remain compatible. Their existing permissions persist until revoked. Use scoped invitations for new members. Restricted agents are stored separately so an older coordinator does not silently treat them as legacy pairings. A rollback can require re-enrollment or reapplying a revocation if an old database backup is restored.
-* Link status summarizes the coordinator's Tailscale daemon. Check each device heartbeat separately. The integration leaves existing routes and firewall settings alone. No new VPN, peer scans or public listeners are included.
+The current agent automatically shares inventory after enrollment. Existing
+local permissions and qualification still control Qwen and Studio execution,
+and specific jobs retain their approvals. Pairing does not prove verified
+hardware identity; choose the friendly display name after the reported
+hostname appears. Existing credentials and sharing settings are unchanged.
+Revoking a device rejects its old credential. A person with the workspace
+PIN and tailnet access can intentionally enroll again from a fresh install.
+Historical recovery with an existing revoked credential still requires the
+existing owner approval. Legacy six/12-character invitations and USB files
+remain optional compatibility mechanisms under advanced setup only.
+
+## Connectivity-first onboarding (v0.5.8 candidate)
+
+New agent setup starts with the guided local Tailscale status check. A connected
+client proceeds without changes. If missing, the helper directs the owner to the
+official installation instructions; on Windows it can open those instructions
+with permission. An installed client needing sign-in or reconnection can run
+the fixed Tailscale sign-in command only after the local user agrees. There is
+no password capture, auto-elevation, reset, tag/routing/SSH/Serve/Funnel change,
+or automatic third-party package installation. On Android, the official client
+still handles its sign-in and VPN permission. Once connected, proceed with the
+same workspace PIN. A one-use USB ticket is optional for headless setup.
+
+On an already private coordinator, Devices → Pair a device first shows the
+network step, followed by agent/browser enrollment. The explicit, separate
+PIN-protected Find Tailscale devices request reads the local daemon's status.
+It shows only bounded peer hostnames, platform categories, Tailscale IPs and
+reported online status. No raw daemon data, keys, account email, public address,
+network routes or peer identity data are returned, stored or included in the
+normal snapshot/export. The result is not proof of app enrollment, address
+reachability or authorization; no peer receives an agent credential merely
+by appearing. Do not use a hostname as verified device identity.
+
+## Next: optional API-assisted provisioning
+
+For a personal tailnet, prefer the supported user-authorized OAuth app
+device provisioning flow with one-time auth-key scope
+`auth_keys:create:once`, explicit user consent and no refresh token. It is
+restricted to the tailnet where the app is configured. An alternative for
+dedicated headless tagged workers is a separately approved, narrowly
+tag-scoped OAuth client issuing a single-use, non-ephemeral enrollment key
+with the shortest practical permitted expiry. Neither makes a device a
+My AI Cloud agent. Preserve administrator device approval by default.
+Never store the Tailscale login password, embed OAuth secrets in agent
+packages, pass reusable keys to the phone/browser, or expose them in logs.
+A new device cannot contact a tailnet-only OAuth callback before it joins;
+a deliberate bootstrap/return-channel design and administrator approval
+are prerequisites, not an implicit public listener. Android still requires
+the OS VPN authorization. Use the official supported Tailscale client.
+
+References: https://tailscale.com/docs/features/oauth-apps/device-provisioning ,
+https://tailscale.com/docs/features/oauth-clients ,
+https://tailscale.com/docs/reference/tailscale-cli/up ,
+https://tailscale.com/docs/install/android .

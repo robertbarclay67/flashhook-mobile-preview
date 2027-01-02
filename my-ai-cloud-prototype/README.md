@@ -1,6 +1,8 @@
-# My AI Cloud · v0.5.7 mobile coordinators and fleet views
+# My AI Cloud · v0.5.8 connectivity-first onboarding candidate
 
-**v0.5.7 candidate** — [Mobile coordinators](my-ai-cloud/INTERFACE-DEVICES.md) with four device tabs, optional limited browser hardware and web capability reporting, and explicit distinctions between remote project control and native AI execution. Linux OTA pause recovery guidance; native Android agents and independent failover remain separate milestones.
+**v0.5.8 candidate** — [Tailscale-first onboarding](my-ai-cloud/PRIVATE-NETWORK.md) with a local network preflight, explicit owner-only peer discovery, and a fixed local [qualification sample runner](my-ai-cloud/TOOL-QUALIFICATION.md) for OpenSCAD and FFmpeg. OAuth-assisted device provisioning and phone-dispatched qualification samples are future stages; no new tool execution grants.
+
+**v0.5.7** — [Mobile coordinators](my-ai-cloud/INTERFACE-DEVICES.md) with four device tabs, optional limited browser hardware and web capability reporting, and explicit distinctions between remote project control and native AI execution. Linux OTA pause recovery guidance; native Android agents and independent failover remain separate milestones.
 
 **v0.5.6** — [Browser interface device registration](my-ai-cloud/INTERFACE-DEVICES.md), four device layouts and tablet-responsive workspace. Interface registrations never grant native app access or scheduling rights.
 
@@ -11,7 +13,9 @@
 **v0.5.3** — [Phone-first navigation and acceptance checklist](PHONE-FIRST.md). The private coordinator root now opens the phone workspace. Use Settings → AI Director for the full advanced workspace. Existing v0.5.2 Linux agents remain compatible; this is not a Linux OTA release.
 
 **v0.2.7.1** — [Managed Windows setup](MANAGED.md) adds saved PIN and private maintenance. The manual launcher below still prompts at each run.
-**Private PIN** — With the existing exact HTTPS Tailscale private origin, type four digits at launch and confirm privately. Longer passphrases remain supported. The phone shows a numeric keypad in PIN mode. Five wrong guesses in a rolling 15-minute window block further guesses across all sessions until the oldest expires. Success clears the counter. Each restart asks again. The app checks the configured origin but cannot verify Tailscale access rules or Funnel status. Verify Serve is tailnet-only before use. Never store the PIN in the launcher. The standalone bridge still requires a long passphrase.
+**Private PIN** — With the existing exact HTTPS Tailscale private origin, type four digits at launch and confirm privately. Longer passphrases remain supported. The phone shows a numeric keypad in PIN mode. Five wrong guesses in a rolling 15-minute window block further guesses across all sessions and current native agent enrollments until the oldest expires. Success clears the counter. Each restart asks again. The app checks the configured origin but cannot verify Tailscale access rules or Funnel status. Verify Serve is tailnet-only before use. Never store the PIN in the launcher. The standalone bridge still requires a long passphrase.
+
+**New device setup (v0.5.8):** Connect to private Tailscale first, enter the coordinator address and the same four-digit workspace PIN on the new agent. No temporary code or second owner approval. A distinct device token is generated internally; existing agents retain credentials. Older invitations and USB setup remain optional compatibility paths. Keep Serve private.
 
 **v0.2.6** adds [Prepare for Manufacturing](MANUFACTURING.md). Install its additional dependencies in the coordinator environment for horizontal cutting. Other workflows retain their prior requirements.
 Qwen decomposes one project into two independent tasks. After you review and

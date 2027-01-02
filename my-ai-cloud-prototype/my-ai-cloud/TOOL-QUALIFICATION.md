@@ -37,3 +37,34 @@ fleet rescan for currently reporting devices. The private export carries this
 evidence. No model or user-provided command is executable through this feature;
 no new tool is compatible, shared, or available merely because it has version
 metadata. Ollama is shown as a dependency, not an additional Qwen execution slot.
+
+## First sample qualification runner (v0.5.8 candidate)
+
+The fixed local runner `qualification_checks.py` runs only explicit built-in
+tests. No inventory field supplies an executable path, shell command, options
+or user data. It finds known installed Windows/Linux executable locations, uses
+private temporary files, bounded execution and reports fixed reason codes
+rather than paths or subprocess output.
+
+* OpenSCAD: generate a 20 × 20 × 20 mm cube STL, check exactly 12 triangles,
+  8 vertices, consistent winding, watertight edges and 8,000 mm³ volume.
+* FFmpeg: encode eight original silent 64 × 48 frames to FFV1/Matroska and
+  decode them, verify each pixel byte-for-byte. CPU only, no codec/model fetch.
+
+Both were exercised successfully on the development Linux machine, not the
+owner's physical agents. Start with OpenSCAD on DAMIEN and Laptop, FFmpeg on
+BC-250 and RASPI if fresh shared inventory still confirms detection.
+Locally run `python3 -I -B qualification_checks.py all` (Windows Python
+launcher `py -3 -I -B qualification_checks.py all`) after explicit approval.
+The JSON result distinguishes passed, failed and unavailable. A passed sample
+does not change compatible/shared/available or add scheduling permission.
+Live application smoke tests are opted in via
+`MYAICLOUD_LIVE_QUALIFICATION=1` only in a controlled development test;
+normal OTA preflight never launches these apps.
+
+The phone queue still does not dispatch these sample tests. The next step is
+a separate bounded qualification request/result protocol with owner review,
+per-agent opt-in, idle checks, no duplicate dispatch, durable per-device
+version evidence and no new general execution permission. Native mobile apps
+require the Android agent; the phone and tablet can coordinate and review
+results but are not yet native execution workers.
