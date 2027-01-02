@@ -1,0 +1,25 @@
+{
+  "version": "0.5.9",
+  "sourceCommit": "c6135c739568765b508fbbee21e609f08215a68c",
+  "preview": true,
+  "packages": [
+    {
+      "filename": "MyAICloud-Windows-v0.5.9-Setup.zip",
+      "sha256": "ff93bf3dda8fcc9b89d93f3f8ac4912fc1bdad1864a6e8f381a86333a6dcf270",
+      "bytes": 5094,
+      "architecture": "x86_64"
+    },
+    {
+      "filename": "MyAICloud-Linux-v0.5.9-Setup.zip",
+      "sha256": "feff318d7bf1e9c29d8fccc76e0d877071e0ad53dbe502dd34971086ae7e18f3",
+      "bytes": 4717,
+      "architecture": "x86_64"
+    },
+    {
+      "filename": "MyAICloud-RaspberryPi-v0.5.9-Setup.zip",
+      "sha256": "ca6ccdf9bdf1f389cc147622f400357c04a0b1bfc0dc09a0063c293985500c69",
+      "bytes": 4720,
+      "architecture": "arm64"
+    }
+  ]
+}
