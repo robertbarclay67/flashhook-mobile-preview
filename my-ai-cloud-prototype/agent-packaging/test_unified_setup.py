@@ -20,6 +20,37 @@ class UnifiedSetupTests(unittest.TestCase):
                 p.write_text(json.dumps(dict(good,**changes)))
                 with self.assertRaises(u.SetupError):u.ticket_read(p,100)
 
+    def test_raw_auth_key_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'key.txt'
+            for encoding in ('utf-8','utf-8-sig','utf-16'):
+                p.write_bytes((' '+KEY+'\r\n').encode(encoding))
+                self.assertEqual(u.ticket_read(p),{'origin':None,'authKey':KEY})
+            for value in ('tskey-client-abc',KEY+'\n'+KEY,'authorization: '+KEY,
+                          json.dumps({'authKey':KEY}), 'x'*8193):
+                p.write_text(value)
+                with self.assertRaises(u.SetupError):u.ticket_read(p)
+
+    def test_raw_key_requires_approval_and_uses_private_file(self):
+        ticket={'origin':None,'authKey':KEY}
+        with patch.object(u,'ensure_tailscale'),patch.object(u,'status',side_effect=[
+                ({'BackendState':'NeedsLogin'},None),({},'tailnet.ts.net')]),patch.object(u,'tailscale_executable',return_value='tailscale'),patch.object(u,'WIN',True),patch.object(u,'command') as run,patch.object(u,'yes',return_value=True):
+            def check(args,timeout):
+                self.assertNotIn(KEY,' '.join(map(str,args)))
+                self.keyfile=Path(args[2].split('file:',1)[1])
+                self.assertEqual(self.keyfile.read_text(),KEY)
+            run.side_effect=check
+            self.assertEqual(u.connect(ticket),'tailnet.ts.net')
+            self.assertFalse(self.keyfile.exists())
+        with patch.object(u,'ensure_tailscale'),patch.object(u,'status',return_value=({'BackendState':'NeedsLogin'},None)),patch.object(u,'tailscale_executable',return_value='tailscale'),patch.object(u,'WIN',True),patch.object(u,'command') as run,patch.object(u,'yes',return_value=False):
+            with self.assertRaises(u.SetupError):u.connect(ticket)
+            run.assert_not_called()
+
+    def test_already_connected_preserves_key(self):
+        with patch.object(u,'ensure_tailscale'),patch.object(u,'status',return_value=({},'tailnet.ts.net')),patch.object(u,'command') as run:
+            self.assertEqual(u.connect({'origin':None,'authKey':KEY}),'tailnet.ts.net')
+            run.assert_not_called()
+
     def test_peer_discovery_scope(self):
         d={'Peer':{str(i):{'DNSName':host,'Online':online} for i,(host,online) in enumerate([
             ('damien.tailnet.ts.net.',True),('other.untrusted.ts.net.',True),

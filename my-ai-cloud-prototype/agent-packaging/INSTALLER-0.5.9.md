@@ -11,13 +11,26 @@ Extract the entire ZIP to a local folder and double-click Start-MyAICloud.cmd.
 Use a normal Windows account; approve the vendor installation prompts as needed.
 Requires Windows 10/11 with WinGet/App Installer and internet access. Python
 3.12, Git and Tailscale are acquired as missing prerequisites. Select Join
-existing workspace. If you have a one-time USB setup file, select it; otherwise
+existing workspace. If you have a one-time USB setup file or a plain-text, single-use Tailscale auth key file, select it; otherwise
 the integrated Tailscale sign-in uses your account's official browser flow.
 The wizard discovers eligible private HTTPS coordinators; choose yours.
 The existing agent window will request the workspace PIN once. Hardware and
 tool inventory are shared on pairing. Enable the agent's sign-in startup and
 automatic resume if desired. Leave OTA following off during this preview.
 Do not send your PIN or OAuth credentials to anyone.
+
+## Fast test: existing Tailscale single-use auth key file
+
+Create a non-reusable auth key in the Tailscale admin Keys page (not ephemeral
+for a persistent device). Copy only the key to a local plain-text file or
+trusted USB drive. On the new device choose Join existing workspace, select
+the auth key file, approve the authorization and select DAMIEN from the
+detected coordinators. Enter the normal workspace PIN. The file is never
+uploaded to GitHub or placed on the command line. Tailscale verifies expiry
+and one-time use; if its device approval policy is enabled, approve the device
+as usual. This path does not require OAuth or a new tag. Only use a key from
+your own network. After successful onboarding, remove the file and revoke any
+unused copy/key. If already connected, the wizard does not consume the key.
 
 ## Optional no-second-login setup
 

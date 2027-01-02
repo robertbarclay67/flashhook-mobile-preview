@@ -72,19 +72,31 @@ def origin_ok(origin, suffix=None):
 
 
 def ticket_read(path, now=None):
+    """Accept either a My AI Cloud ticket or a plain Tailscale auth key.
+    Raw keys have no embedded coordinator or expiry: Tailscale checks validity,
+    and the owner must select the coordinator after network authorization.
+    """
     if not path.is_file() or path.is_symlink() or path.stat().st_size > 8192:
-        raise SetupError('Select the one-time My AI Cloud setup file.')
+        raise SetupError('Select your one-time setup file or Tailscale auth key text file.')
     try:
-        d = json.loads(path.read_bytes())
+        with path.open('rb') as stream:
+            raw = stream.read(8193)
+        if len(raw)>8192:
+            raise ValueError()
+        encoding = 'utf-16' if raw.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig'
+        value = raw.decode(encoding).strip()
+        if KEY.fullmatch(value):
+            return {'origin':None,'authKey':value}
+        d = json.loads(value)
         now = time.time() if now is None else now
-        if (set(d) != {'schema','origin','authKey','expiresAt'} or d['schema'] != 1
+        if (not isinstance(d,dict) or set(d) != {'schema','origin','authKey','expiresAt'} or d['schema'] != 1
             or not origin_ok(d['origin']) or not isinstance(d['authKey'],str)
             or not KEY.fullmatch(d['authKey']) or type(d['expiresAt']) is not int
             or not now < d['expiresAt'] <= now + 3600):
             raise ValueError()
         return d
     except (ValueError, TypeError, KeyError):
-        raise SetupError('Setup file invalid or expired. Prepare a new one on your trusted PC.') from None
+        raise SetupError('File invalid or expired. Select a one-use auth key text file or a valid My AI Cloud setup file.') from None
 
 
 def ensure_tailscale():
@@ -108,14 +120,20 @@ def connect(ticket=None):
     ensure_tailscale()
     d, suffix = status()
     if suffix:
-        if ticket and not origin_ok(ticket['origin'], suffix):
+        if ticket and ticket.get('origin') and not origin_ok(ticket['origin'], suffix):
             raise SetupError('Already connected to a different tailnet. No network settings changed.')
+        if ticket:
+            print('Already connected to Tailscale; the supplied key will not be used.')
         return suffix
     exe = tailscale_executable()
     if not WIN and not d:
         if yes('Start the Tailscale service?'):
             command(['sudo','systemctl','enable','--now','tailscaled'])
             d, suffix = status()
+            if suffix:
+                if ticket and ticket.get('origin') and not origin_ok(ticket['origin'],suffix):
+                    raise SetupError('Already connected to a different tailnet. No pairing attempted.')
+                return suffix
     if d.get('BackendState') == 'NeedsMachineAuth':
         raise SetupError('Tailnet device approval is pending. Approve this device and rerun.')
     if d.get('BackendState') not in ('NeedsLogin','Stopped'):
@@ -124,6 +142,10 @@ def connect(ticket=None):
         raise SetupError('An existing Tailscale profile is stopped. Reconnect it before using a setup file.')
     prefix = [] if WIN else ['sudo']
     if ticket:
+        if not ticket.get('origin'):
+            print('Use only a single-use auth key created for your own Tailscale network.')
+            if not yes('Authorize this device with the selected key file?'):
+                raise SetupError('Cancelled.')
         # Key stays out of command line arguments and logs. One-off key is read by CLI from file.
         with tempfile.TemporaryDirectory(prefix='my-ai-cloud-key-') as tmp:
             path = Path(tmp)/'key'
@@ -140,7 +162,7 @@ def connect(ticket=None):
     for _ in range(20):
         d, suffix = status()
         if suffix:
-            if ticket and not origin_ok(ticket['origin'],suffix):
+            if ticket and ticket.get('origin') and not origin_ok(ticket['origin'],suffix):
                 raise SetupError('Connected tailnet does not match the setup file. No pairing attempted.')
             return suffix
         if d.get('BackendState') == 'NeedsMachineAuth':
@@ -234,8 +256,8 @@ def choose_file(save=False):
             return (filedialog.asksaveasfilename(title='Save one-time setup file on your USB drive',
                         initialfile='MyAICloud-Setup.json',defaultextension='.json',
                         filetypes=[('My AI Cloud setup file','*.json')]) if save else
-                    filedialog.askopenfilename(title='Select the one-time setup file from your USB drive',
-                        filetypes=[('My AI Cloud setup file','*.json')]))
+                    filedialog.askopenfilename(title='Select setup file or one-time Tailscale auth key',
+                        filetypes=[('Setup JSON or auth key text','*.json *.txt *.key'),('All files','*.*')]))
         finally:root.destroy()
     return input('Path to the one-time USB setup file: ').strip().strip('"')
 
@@ -377,14 +399,14 @@ def main(revision):
     if choice=='1':
         if WIN:fresh_windows()
         else:fresh_paths(Path.home())
-        file=choose_file() if yes('Use a one-time USB setup file to skip Tailscale sign-in?') else ''
+        file=choose_file() if yes('Use a one-time setup file or Tailscale auth key file to skip sign-in?') else ''
         if not file and yes('No setup file selected. Cancel instead of continuing?'):
             raise SetupError('Cancelled.')
         path=Path(file) if file else None
         ticket=ticket_read(path) if path else None
         suffix=connect(ticket)
-        origin=choose_origin(suffix,ticket['origin'] if ticket else None)
-        if ticket and yes('Remove the used setup file from the USB drive?'):
+        origin=choose_origin(suffix,ticket.get('origin') if ticket else None)
+        if ticket and yes('Remove the selected setup/auth key file now? (Revoke the key in Tailscale if it was not used.)'):
             path.unlink()
         if WIN:worker(origin,revision)
         else:install_agent(origin)
