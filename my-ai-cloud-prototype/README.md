@@ -1,6 +1,6 @@
-# My AI Cloud · v0.5.8 connectivity-first onboarding
+# My AI Cloud · v0.5.9 unified installer preview
 
-**v0.5.8 test release** — [Tailscale-first onboarding](my-ai-cloud/PRIVATE-NETWORK.md) with a local network preflight, explicit owner-only peer discovery, one reusable workspace PIN, a Windows SSH setup wizard for fresh Linux agents with managed OTA, and a fixed local [qualification sample runner](my-ai-cloud/TOOL-QUALIFICATION.md) for OpenSCAD and FFmpeg. OAuth-assisted device provisioning and phone-dispatched qualification samples are future stages; no new tool execution grants.
+**v0.5.9 installer preview** — [fresh setup guide](agent-packaging/INSTALLER-0.5.9.md). Integrated official Tailscale installation, private coordinator discovery, optional one-time USB provisioning using scoped Tailscale OAuth, first-coordinator setup, and existing four-digit PIN pairing. No change to the managed OTA branch or tool execution grants.
 
 **v0.5.7** — [Mobile coordinators](my-ai-cloud/INTERFACE-DEVICES.md) with four device tabs, optional limited browser hardware and web capability reporting, and explicit distinctions between remote project control and native AI execution. Linux OTA pause recovery guidance; native Android agents and independent failover remain separate milestones.
 

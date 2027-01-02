@@ -12,7 +12,7 @@ test('phone and tablet register separately, layouts persist and interface device
     {id:'bc',label:'BC-250',transport:'outbound',capabilities:['qwen']},
     {id:'pi',label:'RASPI',transport:'outbound',capabilities:[]}];
   const base={nodes,workflows:[],demo:false,devices:Object.fromEntries(nodes.map(n=>[n.id,{age:0,load:{}}])),
-    network:{state:'connected',members:[],pending:[]},updates:{installed:'a'.repeat(40)},slicing:{coordinatorAgent:{version:'0.5.8'},workers:[]}};
+    network:{state:'connected',members:[],pending:[]},updates:{installed:'a'.repeat(40)},slicing:{coordinatorAgent:{version:'0.5.9'},workers:[]}};
   const records=new Map(),posts=[],errors=[];
   const setup=async (size,ua)=>{
     const p=await browser.newPage({viewport:size,isMobile:true,hasTouch:true,userAgent:ua});

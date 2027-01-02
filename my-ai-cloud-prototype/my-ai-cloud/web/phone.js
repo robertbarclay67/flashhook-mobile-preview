@@ -1067,7 +1067,7 @@ async function dispatch(act){
     if(!res.ok||res.headers.get('Content-Type')!=='application/zip')throw Error('Setup wizard is not available on this coordinator.');
     const blob=await res.blob();if(!blob.size||blob.size>1048576)throw Error('Invalid setup download.');
     const url=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=url;a.download='MyAICloud-Headless-Setup-v0.5.8.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    a.href=url;a.download='MyAICloud-Headless-Setup-v0.5.9.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     notify('Extract on Windows, then double-click Start-Headless-Setup.cmd.');
     return;
   }
