@@ -1,0 +1,13 @@
+{
+  "version": "0.5.9",
+  "sourceCommit": "164ece1d9185ebf9eeddd232b058439f32a932b3",
+  "preview": true,
+  "packages": [
+    {
+      "filename": "MyAICloud-Windows-v0.5.9-Desktop-Repair-Setup.zip",
+      "sha256": "ec3d6084d5de8fdd8e639239dae43dcf0b4f1b41e6a6b4ca091adac2ac55e3c2",
+      "bytes": 5815,
+      "architecture": "x86_64"
+    }
+  ]
+}
