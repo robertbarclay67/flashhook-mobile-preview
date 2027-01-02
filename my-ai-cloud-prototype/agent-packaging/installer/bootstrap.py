@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 REPO='https://github.com/robertbarclay67/flashhook-mobile-preview.git'
-BRANCH='review/my-ai-cloud-v0.5.9-auth-key-file'
+BRANCH='review/my-ai-cloud-v0.5.9-desktop-repair'
 WIN=sys.platform=='win32'
 
 

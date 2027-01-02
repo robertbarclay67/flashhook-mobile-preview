@@ -19,6 +19,25 @@ tool inventory are shared on pairing. Enable the agent's sign-in startup and
 automatic resume if desired. Leave OTA following off during this preview.
 Do not send your PIN or OAuth credentials to anyone.
 
+## Desktop shortcut and repair / relaunch
+
+New Windows agents receive a **My AI Cloud Agent** desktop shortcut and Start
+menu shortcut. The launcher reads the current managed pointer and starts the
+agent without a visible CMD window. Close the setup window after the agent
+opens. Use the agent's normal Exit command to stop it, or close its interface
+to minimize/hide it. Start at Windows sign-in and automatic resume remain
+your own sharing choices.
+
+For an already installed Windows agent, double-click this updated installer
+and choose **4. Repair / relaunch existing Windows agent**. This rebuilds the
+launcher and links, then requests the current agent to open. It does not
+change the current code revision, pairing, credentials, update preference, or
+Tailscale. It does not reinstall missing agent source or reset a broken
+pairing. If the agent was launched from an old CMD window, finish its work
+and select Exit agent first, then open the new desktop shortcut. Repair
+does not force-stop the old process. The old installer ZIP remains usable.
+
+
 ## Fast test: existing Tailscale single-use auth key file
 
 Create a non-reusable auth key in the Tailscale admin Keys page (not ephemeral

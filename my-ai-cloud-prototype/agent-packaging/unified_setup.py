@@ -311,18 +311,31 @@ def worker(origin,revision):
     home.mkdir()
     with (home/'worker.json').open('x',encoding='utf-8') as f:
         json.dump({'package':str(APP.parent),'commit':revision},f)
-    menu=Path(os.environ['APPDATA'])/'Microsoft/Windows/Start Menu/Programs'/'My AI Cloud Agent.cmd'
-    if not menu.exists() and '%' not in str(sys.executable) and '%' not in str(APP):
-        menu.parent.mkdir(parents=True,exist_ok=True)
-        with menu.open('x',encoding='utf-8') as f:
-            f.write('@echo off\n"'+sys.executable+'" -E -s -B "'+str(APP/'worker_launcher.py')+'"\n')
-    env=dict(os.environ,FLASHHOOK_ORIGIN=origin,FLASHHOOK_SIGNIN='0')
-    # The preview remains pinned until the owner enables follow after the coordinator upgrade.
-    subprocess.Popen([sys.executable,'-E','-s','-B',str(APP/'worker_launcher.py')],
-                     cwd=APP,env=env,creationflags=subprocess.CREATE_NEW_CONSOLE)
+    launch_windows_agent(home,origin)
     print('In the My AI Cloud Agent window, enter your existing 4-digit PIN and select Pair device.')
-    print('Reopen from Start menu: My AI Cloud Agent.')
     print('Enable Start at Windows sign-in and Auto-resume sharing if desired. Preview OTA following is off initially.')
+
+
+def launch_windows_agent(home,origin=None):
+    from windows_shortcuts import repair_and_launch
+    try:
+        links=repair_and_launch(home,Path(sys.executable),origin)
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+        raise SetupError('Could not open the managed agent. Existing pairing was retained. Check the local Python or agent installation.') from None
+    if links:
+        print('Desktop and Start menu shortcuts are ready: My AI Cloud Agent.')
+    else:
+        print('Agent launch requested, but Windows could not create both shortcuts. Use Repair / relaunch again to retry.')
+    print('The new agent launch is independent of this setup window. You may close setup.')
+
+
+def repair_windows_agent():
+    home=Path(os.environ['LOCALAPPDATA'])/'FlashHookQwen'
+    if not (home/'worker.json').is_file():
+        raise SetupError('No existing managed Windows agent found. Choose Join existing workspace only for a new device.')
+    print('Repairing launcher and shortcuts only. Existing registration, PIN, settings and Tailscale are preserved.')
+    launch_windows_agent(home)
+    print('If already running in an old CMD window, Exit agent after current work finishes, then open the new desktop shortcut.')
 
 
 def serve_setup(origin):
@@ -393,8 +406,9 @@ def main(revision):
     if WIN:
         print('2. Set up the first coordinator')
         print('3. Prepare one-time USB setup file for another device (trusted PC)')
+        print('4. Repair / relaunch existing Windows agent')
     choice=input('Select: ').strip()
-    if choice not in (('1','2','3') if WIN else ('1',)):
+    if choice not in (('1','2','3','4') if WIN else ('1',)):
         raise SetupError('Cancelled.')
     if choice=='1':
         if WIN:fresh_windows()
@@ -413,6 +427,8 @@ def main(revision):
     elif choice=='2':
         fresh_windows()
         coordinator(revision,connect())
+    elif choice=='4':
+        repair_windows_agent()
     else:
         _,suffix=status()
         if not suffix:raise SetupError('Prepare setup only on an already connected, trusted Windows PC.')
