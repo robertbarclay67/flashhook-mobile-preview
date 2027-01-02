@@ -29,12 +29,8 @@ remain optional compatibility mechanisms under advanced setup only.
 ## Connectivity-first onboarding (v0.5.8 candidate)
 
 New agent setup starts with the guided local Tailscale status check. A connected
-client proceeds without changes. If missing, the helper directs the owner to the
-official installation instructions; on Windows it can open those instructions
-with permission. An installed client needing sign-in or reconnection can run
-the fixed Tailscale sign-in command only after the local user agrees. There is
-no password capture, auto-elevation, reset, tag/routing/SSH/Serve/Funnel change,
-or automatic third-party package installation. On Android, the official client
+client proceeds without changes. If missing, the Windows helper offers the official download page; the Linux helper can download and run the official Linux installer after consent. An installed client needing sign-in or reconnection can run
+the fixed Tailscale sign-in command only after the local user agrees. There is no My AI Cloud password capture, unattended privilege elevation, reset, tag/routing/SSH/Serve/Funnel change, or silent third-party package installation. On Android, the official client
 still handles its sign-in and VPN permission. Once connected, proceed with the
 same workspace PIN. A one-use USB ticket is optional for headless setup.
 
@@ -48,7 +44,27 @@ normal snapshot/export. The result is not proof of app enrollment, address
 reachability or authorization; no peer receives an agent credential merely
 by appearing. Do not use a hostname as verified device identity.
 
-## Next: optional API-assisted provisioning
+## Headless setup wizard (v0.5.8)
+
+On Windows, use the installed Agent’s Add Linux device control, or open the
+private workspace → Devices → Pair a device → Headless Linux and download the
+wizard. Extract the ZIP and double-click Start-Headless-Setup.cmd. Choose the
+fresh Linux device’s private LAN/Tailscale IPv4 address and non-root SSH user.
+Native Windows OpenSSH verifies the host key and prompts for credentials.
+The wizard is a fixed setup flow, not an SSH shell exposed to the phone. It
+checks the remote OS and architecture, installs the vendor Tailscale Linux
+client with approval if absent, guides official sign-in, verifies tailnet
+suffix, then prompts privately for the existing workspace PIN. The PIN
+authorizes the current bounded Linux source bundle and fresh pairing; it is
+never in arguments or a file. The exact managed release is hash checked and
+its Linux tests run in a temporary directory before installing the user
+service. Optional lingering enables startup after logout/reboot. Pairing
+automatically enables inventory and OTA; execution grants still follow local
+qualification. Existing installs and pairings are refused, not reset. The
+native SSH password and any sudo/Tailscale prompts are provided to the OS,
+not collected by the web coordinator.
+
+## Optional future API-assisted provisioning
 
 For a personal tailnet, prefer the supported user-authorized OAuth app
 device provisioning flow with one-time auth-key scope

@@ -38,7 +38,7 @@ evidence. No model or user-provided command is executable through this feature;
 no new tool is compatible, shared, or available merely because it has version
 metadata. Ollama is shown as a dependency, not an additional Qwen execution slot.
 
-## First sample qualification runner (v0.5.8 candidate)
+## First sample qualification runner (v0.5.8)
 
 The fixed local runner `qualification_checks.py` runs only explicit built-in
 tests. No inventory field supplies an executable path, shell command, options
@@ -58,9 +58,7 @@ Locally run `python3 -I -B qualification_checks.py all` (Windows Python
 launcher `py -3 -I -B qualification_checks.py all`) after explicit approval.
 The JSON result distinguishes passed, failed and unavailable. A passed sample
 does not change compatible/shared/available or add scheduling permission.
-Live application smoke tests are opted in via
-`MYAICLOUD_LIVE_QUALIFICATION=1` only in a controlled development test;
-normal OTA preflight never launches these apps.
+Live application smoke tests are opted in when executing the test file directly with `MYAICLOUD_LIVE_QUALIFICATION=1` in a controlled development test; ordinary unittest discovery contains only synthetic checks, and normal OTA preflight never launches these apps.
 
 The phone queue still does not dispatch these sample tests. The next step is
 a separate bounded qualification request/result protocol with owner review,

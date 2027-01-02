@@ -82,9 +82,9 @@ def guide_network():
             print('Private network connected. Verify the intended tailnet and coordinator address during pairing.')
             return True
         if state=='not-installed':
-            url='https://tailscale.com/docs/install/windows' if sys.platform=='win32' else 'https://tailscale.com/docs/install/linux'
+            url='https://tailscale.com/download/windows' if sys.platform=='win32' else 'https://tailscale.com/docs/install/linux'
             print('Install the official Tailscale client using:',url)
-            if sys.platform=='win32' and input('Open official installation instructions? [y/N] ').strip().lower()=='y':
+            if sys.platform=='win32' and input('Open official Tailscale download page? [y/N] ').strip().lower()=='y':
                 import webbrowser
                 webbrowser.open(url)
         elif state in ('sign-in-required','stopped'):
@@ -245,6 +245,12 @@ def main():
             print('Target:',status['hostname'],'| Package:',m['version'],'| Destination:',dest)
             if dest.exists() or state.is_symlink() or (state.exists() and (not state.is_dir() or any(state.iterdir()))):
                 raise ValueError('Existing agent found. Use the reviewed OTA or upgrade path.')
+            if m['platform']=='linux':
+                origin=input('Private coordinator HTTPS address: ').strip()
+                # Same reviewed setup program as Windows SSH wizard: direct
+                # installation of the managed Linux service, not legacy source.
+                run_agent_file=root/'my-ai-cloud/headless_remote.py'
+                return subprocess.run([sys.executable,'-I','-B',str(run_agent_file),origin]).returncode
             if not guide_network():
                 print('Private network setup not completed. No agent files installed.')
                 return 0
@@ -262,7 +268,7 @@ def main():
             if m['platform']=='linux':
                 guide_linux(dest)
             else:
-                # Existing managed agent GUI handles the private code and opt-ins.
+                # Existing managed agent GUI handles the workspace PIN and opt-ins.
                 pythonw=Path(sys.executable).with_name('pythonw.exe')
                 if not pythonw.is_file():
                     raise ValueError('Python GUI interpreter missing. Run Start-Managed-Worker.cmd from the installed source.')

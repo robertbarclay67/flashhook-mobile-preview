@@ -6,6 +6,8 @@ from pathlib import Path
 import queue
 import re
 import socket
+import subprocess
+import sys
 import ssl
 import time
 import threading
@@ -602,6 +604,15 @@ def main():
             else:
                 status.set(value)
         app.after(200,tick)
+    def add_linux():
+        try:
+            origin=origin_for(address.get())
+            script=Path(__file__).resolve().with_name('headless_wizard.py')
+            subprocess.Popen([sys.executable,'-I','-B',str(script),origin],
+                             creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        except (OSError,ValueError):
+            messagebox.showerror('Add Linux device','Enter your coordinator private HTTPS address and check the local agent installation.')
+    ttk.Button(box,text='Add Linux device (SSH setup)',command=add_linux).pack(anchor='w',pady=(8,0))
     forget = ttk.Button(box,text='Forget local pairing',command=remove)
     forget.pack(anchor='w',pady=(8,0))
     start = ttk.Button(actions,command=connect)

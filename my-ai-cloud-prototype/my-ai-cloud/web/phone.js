@@ -700,6 +700,7 @@ function pairPage(){
     (canRegister()?btn('register-interface','Register this phone or tablet','primary'):'')+
     '<p>Open the My AI Cloud Agent on the new device. Use this private address and the same four-digit PIN you chose when setting up this workspace. No separate code or approval is needed.</p><p class="wrap">'+esc(location.origin)+'</p>'+
     '<p>The new device reports its hostname and installed tools automatically. Rename it in Devices.</p></div>'+
+    '<div class="card stack tight"><h2>Headless Linux</h2><p>From a Windows PC, open the setup wizard. Enter the Pi or Linux PC’s private IP and SSH username. It handles Tailscale and agent installation, then asks for your workspace PIN.</p>'+btn('headless-wizard','Download Windows setup wizard','secondary')+'</div>'+
     group(item('legacy-options','shield','Older agent / USB setup','Optional compatibility and headless setup'))+'</div>';
 }
 function createPage(){
@@ -1060,6 +1061,16 @@ async function dispatch(act){
   if(act==='references')return referencePicker();
   if(act==='prepare-print')return preparePrint();
   if(act==='download-print')return downloadPrint();
+  if(act==='headless-wizard'){
+    if(!deviceAccess() || !$('#offline').hidden)throw Error('Connect to the private workspace before downloading.');
+    const res=await fetch('/api/cloud/headless-wizard',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','X-FlashHook-CSRF':csrf},body:'{}'});
+    if(!res.ok||res.headers.get('Content-Type')!=='application/zip')throw Error('Setup wizard is not available on this coordinator.');
+    const blob=await res.blob();if(!blob.size||blob.size>1048576)throw Error('Invalid setup download.');
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='MyAICloud-Headless-Setup-v0.5.8.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    notify('Extract on Windows, then double-click Start-Headless-Setup.cmd.');
+    return;
+  }
   if(act==='reconcile'){if(!$('#offline').hidden)throw Error('Reconnect before checking.');if(!project()?.dispatchId)return;await api('/api/cloud/reconcile',{workflowId:projectId});await refresh(true);return notify('Checked existing job. No resubmission.');}
   if(act==='cancel-project'){const w=project();if(w)return modal('Cancel before dispatch',`<form id="cancel-project" class="stack"><p>Cancel this request before dispatch. This does not retry or cancel a provider job already submitted.</p><label class="choice"><input type="checkbox" name="confirm" required><span>Confirm cancellation</span></label><button class="secondary">Cancel project</button></form>`,'review:'+reviewKey(w));}
   if(act.startsWith('ext-'))return window.phoneExtension?.action?.(act,data);
@@ -1284,7 +1295,7 @@ $('#phone').addEventListener('click',event=>{
   if(!button||busy||button.disabled||!button.isConnected)return;
   event.preventDefault();
   const act=button.dataset.act;
-  if(['rescan','rescan-fleet','reconcile','lock','references','prepare-print','download-print'].includes(act)){busy=true;Promise.resolve(dispatch(act)).catch(e=>notify(e.message)).finally(()=>{busy=false;});}
+  if(['rescan','rescan-fleet','reconcile','lock','references','prepare-print','download-print','headless-wizard'].includes(act)){busy=true;Promise.resolve(dispatch(act)).catch(e=>notify(e.message)).finally(()=>{busy=false;});}
   else dispatch(act).catch(e=>notify(e.message));
 });
 $('#phone').addEventListener('submit',async event=>{

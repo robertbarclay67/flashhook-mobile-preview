@@ -85,15 +85,11 @@ Reviewed source revision: `{sha}`. This is a source-based onboarding kit,
 not a bootable OS image or a bundled AI model. Obtain it from the trusted
 reviewed GitHub release and confirm the archive SHA-256 before extraction.
 
-{'Double-click Start-Agent.cmd to check, install, and open the Windows agent.' if osname=='win32' else 'Run ./install-agent.sh to perform a guided installation, or ./install-agent.sh --check for read-only preflight. The future Windows SSH wizard will run the same helper.'}
-Python 3.11+ is required. Guided setup checks Tailscale first, directs the
-owner to official installation or sign-in, and then continues into agent
-installation and pairing. Windows also needs
+{'Double-click Start-Agent.cmd to check, install, and open the Windows agent.' if osname=='win32' else 'Run ./install-agent.sh to perform a guided installation, or ./install-agent.sh --check for read-only preflight. Alternatively, launch the Windows SSH setup wizard from your private workspace on a PC.'}
+Python 3.11+ is required. Guided setup checks Tailscale first, offers the official Linux installer or Windows download and sign-in, then continues into agent installation and pairing. Windows also needs
 Git and Tk for the managed agent and OTA; Linux requires the target architecture
-and existing systemd for startup. Use a regular user. The kit never installs
-drivers, Ollama/models or Tailscale automatically. Tailscale sign-in starts
-only with local approval; it never resets existing network configuration or
-existing agent files by itself. Existing installations must use the reviewed
+and existing systemd for startup. Use a regular user. The kit never installs drivers or Ollama/models. Linux Tailscale installation requires explicit approval; Windows uses its official installer. Tailscale sign-in starts only with local approval; it never resets existing network configuration or
+existing agent files by itself. Linux guided setup retrieves the exact managed release and enables OTA. Existing installations must use the reviewed
 upgrade path, not this fresh-install kit. It does not make a backup coordinator
 active. See the included agent documentation.
 """.encode()

@@ -16,20 +16,12 @@ These are source-based onboarding kits, not signed installers, OS images,
 model downloads, or a replacement for the existing OTA path. The independent
 checksum is for integrity; trust the reviewed Git revision and provenance.
 Windows requires Python/Tk/Git; Linux requires Python and a configured OS,
-network and SSH or a console. No installer disables host verification,
-changes drivers or installs third-party applications. Guided onboarding first checks the local Tailscale client and offers the
-official installation/sign-in step. It does not elevate, install a VPN or
-reset network settings automatically. Verify the intended tailnet/coordinator. Fresh installs refuse existing state; use
+network and SSH or a console. No installer disables host verification, changes drivers or installs unrelated third-party applications. Guided onboarding first checks the local Tailscale client. With explicit consent, fresh Linux installs can run the official Linux Tailscale installer and sign in via its official URL or QR code; Windows opens the official download page. It never resets existing network settings. Verify the intended tailnet/coordinator. Fresh installs refuse existing state; use
 the reviewed compatible update path for enrolled machines.
 
-The helper supports --check (bounded read-only JSON including tailscaleState for a future integrated
-SSH onboarding wizard), --install (copy checked source only), and --guide
+The helper supports --check (bounded read-only JSON including tailscaleState for local diagnostics), --install (copy checked source only), and --guide
 (explicit local/user-interactive install and pairing). Windows opens the
-existing agent GUI after installing. Linux guides the user through pairing with the existing four-digit coordinator workspace PIN
-and optional service registration; it does not modify systemd lingering.
-The future desktop SSH wizard will choose the correct package using the
-detected OS/architecture and package-index.json. The package is not
-permission to expose an SSH server or execute arbitrary AI-generated commands.
+existing agent GUI after installing. Linux guided setup and the Windows SSH wizard use the same reviewed fresh setup program. They check 64-bit Linux and Python, retrieve the exact managed release over private HTTPS using the existing four-digit PIN, enable a user service, and optionally enable lingering with the owner’s consent. The SSH wizard is launched locally from the Windows Agent or downloaded from Devices → Pair a device. It accepts a private IP and regular SSH username; OpenSSH prompts securely for the password/host key. No arbitrary commands or new SSH server are exposed.
 
 ## Existing device recognition (future onboarding UI)
 Use a locally observed NIC MAC address as a hint alongside OS/hostname and
@@ -47,8 +39,7 @@ worker polling authorizes re-enrollment.
 The packaging workflow creates a review artifact only. A maintainer verifies
 the source commit, checksums and actual platform smoke tests before
 publishing these archives as GitHub release assets. OTA remains a separate
-owner-approved action. Backup coordinator authority, failover and fully
-integrated SSH provisioning remain separate tracked work.
+owner-approved action. Backup coordinator authority, failover, optional OAuth-assisted Tailscale provisioning and native mobile installation remain separate tracked work.
 
 
 Optional advanced compatibility: a 30-minute PIN-authorized setup file can be downloaded from the coordinator
